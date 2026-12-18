@@ -11,12 +11,14 @@ from __future__ import annotations
 
 import ctypes
 import sys
+import time
 from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
+    QGuiApplication,
     QKeyEvent,
     QKeySequence,
     QMouseEvent,
@@ -277,7 +279,8 @@ class VideoSurface(QWidget):
         # at once, a double-click toggles it back and switches fullscreen.
         self.on_activity: Callable[[], None] | None = None
         self.on_click: Callable[[], None] | None = None
-        self._double_click = False
+        self._double_click = False  # until the release of a double-click's second click
+        self._last_press: tuple[float, QPointF] | None = None  # first click: time, place
 
         lay = QVBoxLayout(self)
         lay.addStretch(1)
@@ -330,6 +333,11 @@ class VideoSurface(QWidget):
         self.setFocus()
         self._move_to(event.position())
         self._show_cursor()
+        if event.button() == Qt.MouseButton.LeftButton:
+            if self._is_second_click(event.position()):
+                self._double(event)
+                return
+            self._last_press = (time.monotonic(), event.position())
         if name := MOUSE_BUTTONS.get(event.button()):
             self._send("keydown", name)
         elif event.button() == Qt.MouseButton.BackButton:
@@ -344,14 +352,33 @@ class VideoSurface(QWidget):
             else:
                 self.on_click()  # at once: waiting for a possible double-click felt slow
 
-    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def _is_second_click(self, pos: QPointF) -> bool:
+        """Our own double-click detection: the first click pauses at once, which shows
+        the controls' windows over the video, and Qt then misses the double-click (the
+        second press comes as a plain press)."""
+        if self._last_press is None:
+            return False
+        when, where = self._last_press
+        hints = QGuiApplication.styleHints()
+        near = (pos - where).manhattanLength() <= max(4, hints.mouseDoubleClickDistance())
+        return near and time.monotonic() - when <= hints.mouseDoubleClickInterval() / 1000
+
+    def _double(self, event: QMouseEvent) -> None:
         self._move_to(event.position())
+        self._last_press = None  # a third click starts over
+        if self.on_click is not None:
+            self._double_click = True
+            self.on_click()  # undo the first click's pause toggle (as YouTube does)
+        self._send("cycle", "fullscreen")  # as the button: mpv's property, Qt follows
+        self._send("keydown", "MBTN_LEFT")
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        # Qt saw the double-click (then no mousePressEvent for the second press).
         if event.button() == Qt.MouseButton.LeftButton:
-            if self.on_click is not None:
-                self._double_click = True
-                self.on_click()  # undo the first click's pause toggle (as YouTube does)
-            self._send("keypress", "MBTN_LEFT_DBL")  # mpv: toggle fullscreen
-            self._send("keydown", "MBTN_LEFT")
+            if not self._double_click:
+                self._double(event)
+        else:
+            self.mousePressEvent(event)
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
         self._show_cursor()

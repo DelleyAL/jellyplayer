@@ -148,4 +148,25 @@ def test_click_on_video_toggles_pause_at_once(qapp) -> None:
     v.mouseDoubleClickEvent(dbl)
     press(v, 50, QMouseEvent.Type.MouseButtonRelease)
     assert clicks == [True, True]  # pause toggled back; the second release does nothing
-    assert ("keypress", "MBTN_LEFT_DBL") in sent  # fullscreen
+    assert ("cycle", "fullscreen") in sent  # fullscreen
+
+
+def test_double_click_seen_as_two_plain_presses(qapp) -> None:
+    # The controls' windows show up after the first click: Qt then sends the second
+    # press as a plain press, not as a double-click.
+    from jellyplayer.ui.player_page import VideoSurface
+
+    v = VideoSurface()
+    clicks: list[bool] = []
+    sent: list[tuple[str, ...]] = []
+    v.on_click = lambda: clicks.append(True)
+    v.send = lambda *a: sent.append(a)
+    for _ in range(2):
+        press(v, 50)
+        press(v, 50, QMouseEvent.Type.MouseButtonRelease)
+    assert clicks == [True, True]  # paused, then playing again
+    assert sent.count(("cycle", "fullscreen")) == 1  # fullscreen
+    v._last_press = None
+    press(v, 50)
+    press(v, 50, QMouseEvent.Type.MouseButtonRelease)
+    assert clicks == [True, True, True]  # a later click is a plain click again
