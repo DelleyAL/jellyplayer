@@ -1,0 +1,10 @@
+.venv/
+vendor/*.dll
+docs/openapi.json
+dist/
+build/
+config.json
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc

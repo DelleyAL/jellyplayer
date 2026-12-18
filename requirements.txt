@@ -1,0 +1,7 @@
+PySide6==6.12.1
+python-mpv==1.0.8
+httpx==0.29.0
+platformdirs==4.16.0
+pytest==9.2.0
+respx==0.23.1
+ruff==0.17.8
