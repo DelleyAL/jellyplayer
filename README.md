@@ -18,6 +18,22 @@ curl.exe -o docs\openapi.json http://jellyfin.local/api-docs/openapi.json
 .venv\Scripts\python -m jellyplayer
 ```
 
+## Version installable (JellyPlayer.exe)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1
+```
+
+- construit `dist\JellyPlayer\JellyPlayer.exe` (PyInstaller, un dossier d'environ 240 Mo,
+  libmpv incluse ; Python n'est pas nécessaire pour le lancer) ;
+- crée le raccourci **JellyPlayer** sur le Bureau (`-NoShortcut` pour ne pas le créer).
+
+Relancer le script après chaque modification du code. Le dossier `dist\JellyPlayer` peut
+être copié ailleurs (le raccourci pointe vers celui du projet). Les réglages et la
+connexion restent dans `%APPDATA%\JellyPlayer\config.json` et sont partagés avec la
+version lancée depuis les sources. Journal : `%LOCALAPPDATA%\JellyPlayer\logs\jellyplayer.log`.
+L'icône est dessinée par `scripts\make_icon.py` (→ `assets\jellyplayer.ico`).
+
 ## CLI
 
 ```powershell
@@ -62,7 +78,8 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
     segment, le bouton n'apparaît jamais ;
   - menu ☰ → **Réglages** : VO / VF, sous-titres aucun / automatiques, plein écran au lancement, épisode suivant automatique,
     décodage matériel (auto-safe, d3d11va, nvdec, désactivé).
-- [ ] Phase 5 — packaging PyInstaller.
+- [ ] **Phase 5** — packaging : **construit, à valider sur le PC** (`scripts\build.ps1`,
+  raccourci Bureau, journal dans un fichier, icône).
 
 ## Notes techniques (découvertes en route)
 
