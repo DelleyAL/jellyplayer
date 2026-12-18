@@ -117,6 +117,7 @@ class JellyfinClient:
         *,
         params: dict[str, Any] | None = None,
         json: Any = None,
+        timeout: float | None = None,
     ) -> httpx.Response:
         clean = {k: v for k, v in (params or {}).items() if v is not None}
         try:
@@ -129,6 +130,7 @@ class JellyfinClient:
                         params=clean or None,
                         json=json,
                         headers={"Authorization": self.auth_header()},
+                        **({"timeout": httpx.Timeout(timeout, connect=5.0)} if timeout else {}),
                     )
                     break
                 except httpx.ConnectError:
@@ -311,6 +313,14 @@ class JellyfinClient:
             f"{self.base_url}/Videos/{item_id}/{media_source_id}/Subtitles/"
             f"{stream['Index']}/Stream.{fmt}"
         )
+
+    def subtitle(
+        self, item_id: str, media_source_id: str, stream: dict[str, Any], timeout: float = 600.0
+    ) -> bytes:
+        """Download a subtitle stream. For an embedded one, the server first extracts it
+        (once: it reads the whole file, which can take minutes), hence the long timeout."""
+        path = urlsplit(self.subtitle_url(item_id, media_source_id, stream)).path
+        return self._request("GET", path, timeout=timeout).content
 
     # -- playback -----------------------------------------------------------------
 

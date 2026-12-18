@@ -272,6 +272,10 @@ class FakeClient:
         idx = stream["Index"]
         return f"{self.base_url}/Videos/{item_id}/{media_source_id}/Subtitles/{idx}/Stream.srt"
 
+    def subtitle(self, item_id: str, media_source_id: str, stream: dict[str, Any]) -> bytes:
+        self._log("subtitle", (item_id, media_source_id, stream["Index"]), {})
+        return b"1\n00:00:01,000 --> 00:00:02,000\nBonjour\n"
+
     def report_start(self, *a: Any, **kw: Any) -> None:
         self._log("report_start", a, kw)
 

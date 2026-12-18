@@ -103,6 +103,18 @@ def test_external_subtitle_mapped_by_url() -> None:
     assert tr.jellyfin_index(AVATAR_STREAMS, tracks, tracks[3]) is None
 
 
+def test_local_copy_of_embedded_subtitle_wins() -> None:
+    # Tron's English subtitle (Index 4) also loaded as a local file (SubtitlePrefetch).
+    path = r"C:\Temp\jellyplayer-subs-x\4.srt"
+    copy = {"type": "sub", "id": 3, "external": True, "external-filename": path,
+            "selected": True}
+    tracks = [*TRON_TRACKS, copy]
+    ext = {path: 4}
+    assert tr.mpv_track_id(TRON_STREAMS, tracks, 4, ext) == 3  # no network to show it
+    assert tr.mpv_track_id(TRON_STREAMS, tracks, 3, ext) == 1  # not copied: embedded
+    assert tr.selected_jellyfin_index(TRON_STREAMS, tracks, "sub", ext) == 4
+
+
 # -- automatic choice VF / VO -----------------------------------------------------------
 
 

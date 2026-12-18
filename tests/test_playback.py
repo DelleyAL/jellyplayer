@@ -233,3 +233,50 @@ def test_embedded_playback_uses_own_controls() -> None:
     run_playback(client, PlayRequest(item=client.movies[0]), play=play,  # type: ignore[arg-type]
                  on_property=lambda n, v: None)
     assert play.calls[0][2]["osc"] is True and play.calls[0][2]["on_property"] is None
+
+
+def test_subtitle_prefetch_loads_embedded_text_subtitles(tmp_path) -> None:
+    import os
+    import time
+
+    from jellyplayer.ui.playback import SubtitlePrefetch
+
+    streams = [
+        {"Index": 0, "Type": "Video"},
+        {"Index": 1, "Type": "Subtitle", "Codec": "subrip", "IsTextSubtitleStream": True,
+         "Language": "fre", "DisplayTitle": "Français"},
+        {"Index": 2, "Type": "Subtitle", "Codec": "PGSSUB", "IsTextSubtitleStream": False},
+        {"Index": 3, "Type": "Subtitle", "Codec": "srt", "IsExternal": True,
+         "IsTextSubtitleStream": True},
+        {"Index": 4, "Type": "Subtitle", "Codec": "ass", "IsTextSubtitleStream": True},
+    ]
+
+    class Client:
+        def subtitle(self, item_id: str, source_id: str, stream: dict) -> bytes:
+            return f"sub {stream['Index']}".encode()
+
+    class Handle:
+        def __init__(self) -> None:
+            self.commands: list[tuple] = []
+
+        def command(self, *args) -> None:
+            self.commands.append(args)
+
+    external: dict[str, int] = {"http://x/ext.srt": 3}
+    handle = Handle()
+    pf = SubtitlePrefetch(Client(), "it", "src", streams, external, handle,  # type: ignore[arg-type]
+                          delay=0)
+    assert [s["Index"] for s in pf.wanted] == [1, 4]  # not PGS, not already external
+    pf.start()
+    deadline = time.monotonic() + 5
+    while len(pf.loaded) < 2 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    paths = pf.loaded
+    assert [external[p] for p in paths] == [1, 4]
+    assert paths[1].endswith("4.ass") and open(paths[0]).read() == "sub 1"
+    assert handle.commands[0] == ("sub-add", paths[0], "auto", "Français", "fre")
+    pf.stop()
+    deadline = time.monotonic() + 5
+    while os.path.exists(paths[0]) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert not os.path.exists(paths[0])  # deleted when playback ends

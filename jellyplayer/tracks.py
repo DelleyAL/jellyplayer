@@ -99,11 +99,19 @@ def mpv_track_id(
     index: int,
     external: Mapping[str, int] | None = None,
 ) -> int | None:
-    """mpv track id (value for aid/sid) of the Jellyfin stream `index`, None if not found."""
+    """mpv track id (value for aid/sid) of the Jellyfin stream `index`, None if not found.
+
+    An embedded subtitle may also be loaded as a local copy (external track, see
+    `ui.playback.SubtitlePrefetch`): the copy wins, selecting it needs no network.
+    """
+    found: int | None = None
     for t in tracks:
         if jellyfin_index(streams, tracks, t, external) == index:
-            return int(t["id"])
-    return None
+            if t.get("external"):
+                return int(t["id"])
+            if found is None:
+                found = int(t["id"])
+    return found
 
 
 # -- automatic choice (preference VF / VO) --------------------------------------------

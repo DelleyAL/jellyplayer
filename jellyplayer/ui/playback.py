@@ -8,15 +8,18 @@ only through Signals of this QObject (which lives in the UI thread).
 from __future__ import annotations
 
 import logging
+import shutil
+import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, Signal, Slot
 
 from jellyplayer import player
-from jellyplayer.api import JellyfinClient, JellyfinError, ticks_to_seconds
+from jellyplayer.api import SUBTITLE_FORMATS, JellyfinClient, JellyfinError, ticks_to_seconds
 from jellyplayer.player import Event, ExternalSub, PlaybackState, PlayerHandle
 from jellyplayer.segments import Zone, ZoneKind, episode_zones
 from jellyplayer.tracks import choose_streams, mpv_track_id, selected_jellyfin_index
@@ -25,6 +28,10 @@ from jellyplayer.ui.labels import audio_options, playback_title, subtitle_option
 log = logging.getLogger(__name__)
 
 Item = dict[str, Any]
+
+# Seconds of playback before the subtitles are downloaded: the stream fills mpv's
+# cache first (the server may have to read the whole file to extract them).
+SUBTITLE_PREFETCH_DELAY = 10.0
 
 
 @dataclass
@@ -68,6 +75,81 @@ class TrackSwitch:
 
     def mpv_id(self, index: int) -> int | None:
         return mpv_track_id(self.streams, self.state.tracks, index, self.external)
+
+
+class SubtitlePrefetch:
+    """Loads the embedded text subtitles into mpv as local files, in the background.
+
+    Selecting an embedded subtitle makes mpv re-read the file from the server, from 10 s
+    before the current position (about 0.6 s, or more, before it shows). A local copy
+    shows at once: `mpv_track_id` prefers it. Each copy is added to `external` (path ->
+    Jellyfin Index) before mpv gets it, so that reports and the menu map it back. The
+    files are deleted when playback ends.
+    """
+
+    def __init__(
+        self,
+        client: JellyfinClient,
+        item_id: str,
+        source_id: str,
+        streams: list[dict[str, Any]],
+        external: dict[str, int],
+        handle: PlayerHandle,
+        delay: float = SUBTITLE_PREFETCH_DELAY,
+    ) -> None:
+        self.client = client
+        self.ids = (item_id, source_id)
+        self.external = external
+        self.handle = handle
+        self.delay = delay
+        self.wanted = [
+            s for s in streams
+            if s.get("Type") == "Subtitle"
+            and not s.get("IsExternal")
+            and s.get("IsTextSubtitleStream")
+            and (s.get("Codec") or "").lower() in SUBTITLE_FORMATS
+        ]
+        self.loaded: list[str] = []
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        if self.wanted and self._thread is None:
+            self._thread = threading.Thread(
+                target=self._run, name="jellyplayer-subtitles", daemon=True
+            )
+            self._thread.start()
+
+    def stop(self) -> None:
+        """Playback ended: give up and delete the files (without waiting for a download)."""
+        self._stop.set()
+
+    def _run(self) -> None:
+        if self._stop.wait(self.delay):
+            return
+        folder = Path(tempfile.mkdtemp(prefix="jellyplayer-subs-"))
+        try:
+            for s in self.wanted:
+                if self._stop.is_set():
+                    return
+                ext = SUBTITLE_FORMATS[(s.get("Codec") or "").lower()]
+                path = str(folder / f"{s['Index']}.{ext}")
+                try:
+                    Path(path).write_bytes(self.client.subtitle(*self.ids, s))
+                except (JellyfinError, OSError) as e:
+                    log.info("Sous-titre #%s non préchargé : %s", s.get("Index"), e)
+                    continue
+                self.external[path] = int(s["Index"])
+                if self._stop.is_set():
+                    return
+                self.handle.command(
+                    "sub-add", path, "auto", s.get("DisplayTitle") or "", s.get("Language") or ""
+                )
+                self.loaded.append(path)
+            log.info("%d sous-titres préchargés", len(self.loaded))
+            self._stop.wait()  # mpv may read the files until playback ends
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
 
 
 def find_zones(client: JellyfinClient, item: Item) -> list[Zone]:
@@ -141,11 +223,18 @@ def run_playback(
         log.info("Zone %s : %.0f → %.0f s", z.kind, z.start, z.end)
 
     reporter = player.Reporter(client, item_id, source_id, info.play_session_id, streams, external)
+    prefetch = (
+        SubtitlePrefetch(client, item_id, source_id, streams, external, handle)
+        if handle is not None
+        else None
+    )
     state = PlaybackState(position=req.start)
     menu = TrackMenu(audio_options(src), subtitle_options(src))
 
     def on_event(event: Event, st: PlaybackState) -> None:
         reporter(event, st)
+        if event is Event.LOADED and prefetch is not None:
+            prefetch.start()
         if on_tracks is not None and event in (Event.LOADED, Event.TRACK):
             menu.audio_index = selected_jellyfin_index(streams, st.tracks, "audio", external)
             menu.subtitle_index = selected_jellyfin_index(streams, st.tracks, "sub", external)
@@ -175,6 +264,8 @@ def run_playback(
             volume=req.volume,
         )
     finally:
+        if prefetch is not None:
+            prefetch.stop()
         reporter.stop(reporter.last_state or state)
     return state
 

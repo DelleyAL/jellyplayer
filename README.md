@@ -133,7 +133,14 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
   passe en plein écran, comme YouTube). **Changer de piste audio** oblige mpv à relire le
   fichier sur le serveur depuis la position courante (les pistes non choisies ne sont pas
   gardées en cache, et aucune option ne le permet) : environ 1,2 s de gel ici, dont
-  0,4 s avant le premier octet. « Changement de langue… » s'affiche pendant ce temps. mpv transmet `time-pos`, `pause`, `volume`… par `on_property` ; les commandes
+  0,4 s avant le premier octet. « Changement de langue… » s'affiche pendant ce temps.
+  Pour les **sous-titres** intégrés, mpv relit même depuis 10 s avant la position (0,6 s ou
+  plus avant l'affichage) : 10 s après le début de la lecture, les sous-titres texte sont
+  téléchargés (`/Videos/{id}/{source}/Subtitles/{index}/Stream.srt`) et chargés dans mpv
+  comme fichiers locaux (`SubtitlePrefetch`), qui sont choisis en priorité : le
+  changement est alors instantané. La première fois, le serveur extrait les sous-titres en
+  relisant tout le fichier (plus de 30 s pour 1,6 Go), d'où un délai d'attente de 10 min ;
+  ensuite il les garde en cache (0,4 s). Les sous-titres image (PGS) restent intégrés. mpv transmet `time-pos`, `pause`, `volume`… par `on_property` ; les commandes
   partent sans attendre (`command_async`).
 - **Barre de titre** (`ui/titlebar.py`) : la barre de l'appli remplace celle de Windows.
   La fenêtre est sans cadre pour Qt mais garde les styles Windows (ombre, coins arrondis,
