@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import socket
+import time
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlencode
@@ -20,6 +21,7 @@ from jellyplayer import __version__
 CLIENT_NAME = "JellyPlayer"
 TICKS_PER_SECOND = 10_000_000
 DEFAULT_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
+CONNECT_RETRY_DELAYS: tuple[float, ...] = (0.5, 1.5)
 
 log = logging.getLogger(__name__)
 
@@ -117,13 +119,23 @@ class JellyfinClient:
     ) -> httpx.Response:
         clean = {k: v for k, v in (params or {}).items() if v is not None}
         try:
-            resp = self._http.request(
-                method,
-                path,
-                params=clean,
-                json=json,
-                headers={"Authorization": self.auth_header()},
-            )
+            for attempt, delay in enumerate((*CONNECT_RETRY_DELAYS, None)):
+                try:
+                    resp = self._http.request(
+                        method,
+                        path,
+                        params=clean,
+                        json=json,
+                        headers={"Authorization": self.auth_header()},
+                    )
+                    break
+                except httpx.ConnectError:
+                    # Nothing was sent (DNS failure, refused connection): safe to retry,
+                    # even for POST. Covers intermittent name resolution failures.
+                    if delay is None:
+                        raise
+                    log.debug("Connexion impossible (essai %d), nouvel essai", attempt + 1)
+                    time.sleep(delay)
         except httpx.TimeoutException as e:
             raise JellyfinError(f"Délai dépassé en contactant {self.base_url}") from e
         except httpx.HTTPError as e:

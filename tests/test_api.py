@@ -65,6 +65,36 @@ def test_authenticate_401() -> None:
         c.authenticate("alice", "bad")
 
 
+@pytest.fixture(autouse=True)
+def no_retry_sleep(monkeypatch) -> None:
+    monkeypatch.setattr(api.time, "sleep", lambda _s: None)
+
+
+@respx.mock
+def test_connect_error_is_retried(client: api.JellyfinClient) -> None:
+    route = respx.post(f"{BASE}/Sessions/Playing/Progress").mock(
+        side_effect=[httpx.ConnectError("getaddrinfo failed"), httpx.Response(204)]
+    )
+    client.report_progress("it", "s1", "ps", position_ticks=1, is_paused=False)
+    assert route.call_count == 2
+
+
+@respx.mock
+def test_connect_error_gives_up_after_retries(client: api.JellyfinClient) -> None:
+    route = respx.get(f"{BASE}/UserViews").mock(side_effect=httpx.ConnectError("down"))
+    with pytest.raises(api.JellyfinError, match="injoignable"):
+        client.user_views()
+    assert route.call_count == 1 + len(api.CONNECT_RETRY_DELAYS)
+
+
+@respx.mock
+def test_timeout_is_not_retried(client: api.JellyfinClient) -> None:
+    route = respx.get(f"{BASE}/UserViews").mock(side_effect=httpx.ReadTimeout("slow"))
+    with pytest.raises(api.JellyfinError, match="Délai"):
+        client.user_views()
+    assert route.call_count == 1
+
+
 @respx.mock
 def test_404_and_network_errors(client: api.JellyfinClient) -> None:
     respx.get(f"{BASE}/Items/nope").mock(return_value=httpx.Response(404))
