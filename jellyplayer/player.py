@@ -21,6 +21,7 @@ from types import ModuleType
 from typing import Any, Protocol
 
 from jellyplayer.api import JellyfinError, seconds_to_ticks
+from jellyplayer.tracks import selected_jellyfin_index
 
 log = logging.getLogger(__name__)
 
@@ -66,20 +67,9 @@ class PlaybackState:
     position: float = 0.0
     duration: float | None = None
     paused: bool = False
-    audio_index: int | None = None  # Jellyfin/ffprobe index (mpv ff-index)
-    subtitle_index: int | None = None
     tracks: list[dict[str, Any]] = field(default_factory=list)
     reached_end: bool = False
     error: str | None = None
-
-
-def selected_ff_index(tracks: list[dict[str, Any]], kind: str) -> int | None:
-    """ff-index of the selected track of `kind` ("audio" / "sub"), None if none/external."""
-    for t in tracks:
-        if t.get("type") == kind and t.get("selected") and not t.get("external"):
-            idx = t.get("ff-index")
-            return int(idx) if idx is not None else None
-    return None
 
 
 def play(
@@ -188,8 +178,6 @@ def play(
             return
         if tracks:
             state.tracks = list(tracks)
-            state.audio_index = selected_ff_index(state.tracks, "audio")
-            state.subtitle_index = selected_ff_index(state.tracks, "sub")
 
     try:
         player.play(url)
@@ -230,9 +218,15 @@ class Reporter:
     """
 
     def __init__(
-        self, client: ReportingClient, item_id: str, media_source_id: str, play_session_id: str
+        self,
+        client: ReportingClient,
+        item_id: str,
+        media_source_id: str,
+        play_session_id: str,
+        media_streams: list[dict[str, Any]],
     ) -> None:
         self.client = client
+        self.media_streams = media_streams
         self.ids = (item_id, media_source_id, play_session_id)
         self.started = False
         self.last_state: PlaybackState | None = None
@@ -250,8 +244,12 @@ class Reporter:
         kw: dict[str, Any] = {
             "position_ticks": seconds_to_ticks(state.position),
             "is_paused": state.paused,
-            "audio_stream_index": state.audio_index,
-            "subtitle_stream_index": state.subtitle_index,
+            "audio_stream_index": selected_jellyfin_index(
+                self.media_streams, state.tracks, "audio"
+            ),
+            "subtitle_stream_index": selected_jellyfin_index(
+                self.media_streams, state.tracks, "sub"
+            ),
         }
         if event is Event.LOADED or not self.started:
             self.started = self._safe(self.client.report_start, **kw)

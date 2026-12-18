@@ -20,6 +20,7 @@ from typing import Any
 
 from jellyplayer import api, config
 from jellyplayer.api import JellyfinClient, JellyfinError
+from jellyplayer.tracks import jellyfin_index
 
 DEFAULT_SERVER = "http://jellyfin.local"
 
@@ -178,12 +179,14 @@ def describe_source(src: dict[str, Any]) -> None:
         )
 
 
-def print_mpv_tracks(tracks: list[dict[str, Any]]) -> None:
-    print("Pistes vues par mpv :")
+def print_mpv_tracks(tracks: list[dict[str, Any]], streams: list[dict[str, Any]]) -> None:
+    print("Pistes vues par mpv (→ index Jellyfin) :")
     for t in tracks:
         sel = "*" if t.get("selected") else " "
+        jf = jellyfin_index(streams, tracks, t)
         print(
             f" {sel} {t.get('type'):<5} id={t.get('id')} ff-index={t.get('ff-index')} "
+            f"→ #{'-' if jf is None else jf}  "
             f"lang={t.get('lang') or '-'} codec={t.get('codec')} {t.get('title') or ''}"
         )
 
@@ -225,11 +228,12 @@ def cmd_play(args: argparse.Namespace, cfg: config.Config) -> None:
 
         url = client.stream_url(args.item_id, source_id, api_key=args.api_key)
         headers = [] if args.api_key else [client.mpv_auth_header()]
-        reporter = player.Reporter(client, args.item_id, source_id, info.play_session_id)
+        streams = src.get("MediaStreams") or []
+        reporter = player.Reporter(client, args.item_id, source_id, info.play_session_id, streams)
 
         def on_event(event: player.Event, state: player.PlaybackState) -> None:
             if event is player.Event.LOADED:
-                print_mpv_tracks(state.tracks)
+                print_mpv_tracks(state.tracks, streams)
             reporter(event, state)
             if event is player.Event.LOADED and reporter.started:
                 print("Lecture signalée au serveur (Direct Play).")

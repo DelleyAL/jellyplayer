@@ -5,7 +5,7 @@ import pytest
 
 from jellyplayer import cli
 from jellyplayer.api import JellyfinError
-from jellyplayer.player import Event, PlaybackState, Reporter, selected_ff_index
+from jellyplayer.player import Event, PlaybackState, Reporter
 
 
 class FakeClient:
@@ -28,10 +28,24 @@ class FakeClient:
         self._record("stopped", *a, **kw)
 
 
+# Avatar layout: external FR subtitle first in Jellyfin, so embedded indexes are shifted.
+STREAMS = [
+    {"Index": 0, "Type": "Subtitle", "IsExternal": True},
+    {"Index": 1, "Type": "Video"},
+    {"Index": 2, "Type": "Audio"},
+    {"Index": 3, "Type": "Subtitle"},
+]
+MPV_TRACKS = [
+    {"type": "video", "id": 1, "ff-index": 0, "selected": True},
+    {"type": "audio", "id": 1, "ff-index": 1, "selected": True},
+    {"type": "sub", "id": 1, "ff-index": 2, "selected": False},
+]
+
+
 def test_reporter_lifecycle() -> None:
     client = FakeClient()
-    rep = Reporter(client, "it", "src", "ps")
-    state = PlaybackState(position=1200.0, audio_index=1, subtitle_index=None)
+    rep = Reporter(client, "it", "src", "ps", STREAMS)
+    state = PlaybackState(position=1200.0, tracks=MPV_TRACKS)
 
     rep(Event.LOADED, state)
     state.paused = True
@@ -48,7 +62,7 @@ def test_reporter_lifecycle() -> None:
     assert kw == {
         "position_ticks": 12_000_000_000,
         "is_paused": False,
-        "audio_stream_index": 1,
+        "audio_stream_index": 2,  # Jellyfin index, not mpv ff-index 1
         "subtitle_stream_index": None,
     }
     assert client.calls[1][2]["is_paused"] is True
@@ -57,7 +71,7 @@ def test_reporter_lifecycle() -> None:
 
 def test_reporter_retries_start_and_swallows_errors() -> None:
     client = FakeClient(fail=True)
-    rep = Reporter(client, "it", "src", "ps")
+    rep = Reporter(client, "it", "src", "ps", STREAMS)
     rep(Event.LOADED, PlaybackState())
     assert not rep.started
     client.fail = False
@@ -68,23 +82,8 @@ def test_reporter_retries_start_and_swallows_errors() -> None:
 
 def test_reporter_stop_without_start_does_nothing() -> None:
     client = FakeClient()
-    Reporter(client, "it", "src", "ps").stop(PlaybackState())
+    Reporter(client, "it", "src", "ps", STREAMS).stop(PlaybackState())
     assert client.calls == []
-
-
-TRACKS = [
-    {"type": "video", "id": 1, "ff-index": 0, "selected": True},
-    {"type": "audio", "id": 1, "ff-index": 1, "lang": "fre", "selected": False},
-    {"type": "audio", "id": 2, "ff-index": 2, "lang": "eng", "selected": True},
-    {"type": "sub", "id": 1, "ff-index": 3, "selected": False},
-    {"type": "sub", "id": 2, "selected": True, "external": True},
-]
-
-
-def test_selected_ff_index() -> None:
-    assert selected_ff_index(TRACKS, "audio") == 2
-    assert selected_ff_index(TRACKS, "video") == 0
-    assert selected_ff_index(TRACKS, "sub") is None  # external: no Jellyfin embedded index
 
 
 def _args(resume: bool = False, from_start: bool = False) -> argparse.Namespace:
