@@ -298,3 +298,21 @@ def test_details_follow_the_settings(qapp, wait_until, tmp_path: Path, cfg_path:
     shell.session.prefs_changed.emit()
     assert page.audio_combo.currentData() == 2  # VF, without leaving the page
     win.close()
+
+
+def test_credits_card_background_is_opaque(qapp) -> None:
+    from PySide6.QtWidgets import QWidget
+
+    from jellyplayer.ui.player_page import PlayerPage
+
+    host = QWidget()
+    page = PlayerPage(host)
+    host.resize(1000, 600)
+    host.show()
+    page.offer_during_credits({"Name": "Suite", "ParentIndexNumber": 1, "IndexNumber": 2})
+    card = page.credits_card
+    assert card is not None
+    img = card.grab().toImage()
+    assert img.pixelColor(card.width() // 2, card.height() // 2).alpha() == 255
+    page.hide_credits_offer()
+    host.close()

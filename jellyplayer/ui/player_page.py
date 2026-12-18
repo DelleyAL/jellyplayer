@@ -35,6 +35,7 @@ CURSOR_HIDE_MS = 2000
 NEXT_COUNTDOWN = 10  # seconds before the next episode starts
 WINDOW_POLL_MS = 150
 OVERLAY_MARGIN = (40, 110)  # right, bottom: above mpv's seek bar
+FLOATING_BACKGROUND = "#101216"  # opaque: the card stays readable over bright credits
 
 # Qt keys without text -> mpv key names (see mpv's input.conf documentation).
 MPV_KEYS: dict[Qt.Key, str] = {
@@ -198,6 +199,7 @@ class UpNext(QFrame):
         lay.addSpacing(8)
         lay.addLayout(buttons)
 
+        self.floating = False  # own window over the video: paints its own background
         self.remaining = 0
         self._timer = QTimer(self)
         self._timer.setInterval(1000)
@@ -221,6 +223,17 @@ class UpNext(QFrame):
     @property
     def active(self) -> bool:
         return self._timer.isActive()
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        if not self.floating:
+            super().paintEvent(event)
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(theme.BORDER), 1.0))
+        p.setBrush(QColor(FLOATING_BACKGROUND))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12)
+        p.end()
 
     def _render(self) -> None:
         self.countdown.setText(f"Lecture dans {self.remaining} s")
@@ -441,6 +454,9 @@ class PlayerPage(QWidget):
             | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowDoesNotAcceptFocus
         )
+        # Transparent window (rounded corners): UpNext paints its dark card itself, the
+        # style sheet background is not drawn on a translucent top-level window.
+        card.floating = True
         card.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         card.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         card.play_now.connect(self._on_credits_play)
