@@ -78,8 +78,9 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
     segment, le bouton n'apparaît jamais ;
   - menu ☰ → **Réglages** : VO / VF, sous-titres aucun / automatiques, plein écran au lancement, épisode suivant automatique,
     décodage matériel (auto-safe, d3d11va, nvdec, désactivé).
-- [ ] **Phase 5** — packaging : **construit, à valider sur le PC** (`scripts\build.ps1`,
-  raccourci Bureau, journal dans un fichier, icône).
+- [x] **Phase 5** — packaging. Validée : `JellyPlayer.exe` lancé depuis le raccourci du Bureau,
+  lecture en Direct Play (`scripts\build.ps1`, journal dans un fichier, icône, barre de
+  titre intégrée).
 
 ## Notes techniques (découvertes en route)
 
