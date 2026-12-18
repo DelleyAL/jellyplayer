@@ -1,0 +1,83 @@
+"""Persistent configuration: %APPDATA%\\JellyPlayer\\config.json.
+
+Stores the server URL, user id, access token, a stable device id and user preferences.
+The password is never stored.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import uuid
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+from platformdirs import user_config_dir
+
+APP_NAME = "JellyPlayer"
+
+DEFAULT_PREFS: dict[str, Any] = {"lang": "vf", "fullscreen": False}
+
+
+def config_path() -> Path:
+    return Path(user_config_dir(APP_NAME, appauthor=False, roaming=True)) / "config.json"
+
+
+@dataclass
+class Config:
+    server_url: str = ""
+    user_id: str = ""
+    token: str = ""
+    device_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    prefs: dict[str, Any] = field(default_factory=lambda: dict(DEFAULT_PREFS))
+
+    def __repr__(self) -> str:
+        token = "***" if self.token else ""
+        return (
+            f"Config(server_url={self.server_url!r}, user_id={self.user_id!r}, "
+            f"token={token!r}, device_id={self.device_id!r}, prefs={self.prefs!r})"
+        )
+
+    @property
+    def is_logged_in(self) -> bool:
+        return bool(self.server_url and self.user_id and self.token)
+
+    def clear_auth(self) -> None:
+        self.user_id = ""
+        self.token = ""
+
+    def save(self, path: Path | None = None) -> None:
+        path = path or config_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".config-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(asdict(self), f, indent=2)
+            os.replace(tmp, path)
+        except BaseException:
+            Path(tmp).unlink(missing_ok=True)
+            raise
+
+
+def load(path: Path | None = None) -> Config:
+    """Load the config, creating it (with a fresh stable device id) if missing."""
+    path = path or config_path()
+    if not path.exists():
+        cfg = Config()
+        cfg.save(path)
+        return cfg
+    data = json.loads(path.read_text(encoding="utf-8"))
+    prefs = dict(DEFAULT_PREFS)
+    prefs.update(data.get("prefs") or {})
+    cfg = Config(
+        server_url=data.get("server_url", ""),
+        user_id=data.get("user_id", ""),
+        token=data.get("token", ""),
+        device_id=data.get("device_id") or uuid.uuid4().hex,
+        prefs=prefs,
+    )
+    if not data.get("device_id"):
+        cfg.save(path)
+    return cfg
