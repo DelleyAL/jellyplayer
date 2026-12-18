@@ -68,11 +68,17 @@ def test_track_options() -> None:
     ]
 
 
-def test_default_tracks_follow_server_then_flags() -> None:
-    assert lb.default_audio_index(SOURCE) == 3  # IsDefault
-    assert lb.default_audio_index({**SOURCE, "DefaultAudioStreamIndex": 2}) == 2
-    assert lb.default_audio_index({**SOURCE, "DefaultAudioStreamIndex": 9}) == 3  # unknown
-    assert lb.default_subtitle_index(SOURCE) is None
-    assert lb.default_subtitle_index({**SOURCE, "DefaultSubtitleStreamIndex": -1}) is None
-    assert lb.default_subtitle_index({**SOURCE, "DefaultSubtitleStreamIndex": 4}) == 4
-    assert lb.default_audio_index({"MediaStreams": []}) is None
+
+def test_next_episode_skips_specials() -> None:
+    eps = [
+        {"Id": "s0e1", "ParentIndexNumber": 0},
+        {"Id": "s1e1", "ParentIndexNumber": 1},
+        {"Id": "s1e2", "ParentIndexNumber": 1},
+        {"Id": "s0e2", "ParentIndexNumber": 0},
+        {"Id": "s2e1", "ParentIndexNumber": 2},
+    ]
+    assert lb.next_episode(eps, "s1e1")["Id"] == "s1e2"
+    assert lb.next_episode(eps, "s1e2")["Id"] == "s2e1"
+    assert lb.next_episode(eps, "s0e1")["Id"] == "s1e1"
+    assert lb.next_episode(eps, "s2e1") is None
+    assert lb.next_episode(eps, "unknown") is None

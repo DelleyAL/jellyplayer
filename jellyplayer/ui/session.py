@@ -13,7 +13,7 @@ from jellyplayer import config
 from jellyplayer.api import AuthError, JellyfinClient
 from jellyplayer.ui import workers
 from jellyplayer.ui.images import ImageCache, ImageRef
-from jellyplayer.ui.playback import PlaybackController
+from jellyplayer.ui.playback import PlaybackController, PlayRequest
 
 log = logging.getLogger(__name__)
 
@@ -66,6 +66,15 @@ class Session(QObject):
                 log.warning("%s", exc)
 
         workers.run(fn, on_done, error, owner=owner)
+
+    def play(self, req: PlayRequest) -> bool:
+        """Start playback with the user's preferences; False if one is already running."""
+        prefs = self.cfg.prefs
+        req.lang = "vo" if prefs.get("lang") == "vo" else "vf"
+        req.hwdec = str(prefs.get("hwdec") or "auto-safe")
+        if req.fullscreen is None:
+            req.fullscreen = bool(prefs.get("fullscreen"))
+        return self.playback.play(req)
 
     def close(self) -> None:
         self._closed = True

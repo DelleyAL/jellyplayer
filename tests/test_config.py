@@ -24,7 +24,7 @@ def test_round_trip(tmp_path: Path) -> None:
     assert loaded.server_url == "http://jellyfin.local"
     assert loaded.user_id == "u1"
     assert loaded.token == "secret-token"
-    assert loaded.prefs == {"lang": "vo", "fullscreen": False}
+    assert loaded.prefs == {**config.DEFAULT_PREFS, "lang": "vo"}
     assert loaded.is_logged_in
 
 

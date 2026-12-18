@@ -18,7 +18,8 @@ from PySide6.QtCore import QObject, Signal, Slot
 from jellyplayer import player
 from jellyplayer.api import JellyfinClient
 from jellyplayer.player import ExternalSub, PlaybackState, PlayerHandle
-from jellyplayer.ui.labels import default_audio_index, default_subtitle_index, playback_title
+from jellyplayer.tracks import choose_streams
+from jellyplayer.ui.labels import playback_title
 
 log = logging.getLogger(__name__)
 
@@ -32,10 +33,12 @@ class PlayRequest:
     audio_index: int | None = None
     subtitle_index: int | None = None
     start: float = 0.0
-    fullscreen: bool = False
-    # True: ignore audio/subtitle_index and use the server's defaults for the source
-    # (DefaultAudioStreamIndex / DefaultSubtitleStreamIndex, which follow user settings).
-    server_defaults: bool = False
+    fullscreen: bool | None = None  # None: the user's preference (Session.play)
+    # True: ignore audio/subtitle_index and choose the tracks from `lang` once the
+    # source is known (« Lire » without the details page, next episode).
+    auto_tracks: bool = False
+    lang: str = "vf"  # "vf" or "vo"
+    hwdec: str = "auto-safe"
     # Native window to draw the video in (set by the controller); None = own mpv window.
     wid: int | None = None
 
@@ -54,8 +57,8 @@ def run_playback(
     source_id = src["Id"]
     streams: list[dict[str, Any]] = src.get("MediaStreams") or []
     audio_index, subtitle_index = req.audio_index, req.subtitle_index
-    if req.server_defaults:
-        audio_index, subtitle_index = default_audio_index(src), default_subtitle_index(src)
+    if req.auto_tracks:
+        audio_index, subtitle_index = choose_streams(streams, req.lang)
 
     external_subs: list[ExternalSub] = []
     external: dict[str, int] = {}
@@ -85,7 +88,8 @@ def run_playback(
             [client.mpv_auth_header()],
             title=playback_title(req.item),
             start=req.start,
-            fullscreen=req.fullscreen,
+            fullscreen=bool(req.fullscreen),
+            hwdec=req.hwdec,
             on_event=reporter,
             on_loaded=on_loaded,
             handle=handle,

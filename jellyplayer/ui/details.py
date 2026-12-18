@@ -20,14 +20,13 @@ from PySide6.QtWidgets import (
 )
 
 from jellyplayer.api import JellyfinError
+from jellyplayer.tracks import choose_streams
 from jellyplayer.ui import theme
 from jellyplayer.ui.grid import THUMB, CardView, ItemsModel, draw_cover, draw_placeholder
 from jellyplayer.ui.images import ImageRef, backdrop_ref, poster_ref, thumb_ref
 from jellyplayer.ui.labels import (
     PLAYABLE_TYPES,
     audio_options,
-    default_audio_index,
-    default_subtitle_index,
     episode_code,
     fmt_time,
     genres_line,
@@ -226,8 +225,7 @@ class InfoPage(QScrollArea):
         return b
 
     def _start(self, req: PlayRequest) -> None:
-        req.fullscreen = bool(self.session.cfg.prefs.get("fullscreen"))
-        if not self.session.playback.play(req):
+        if not self.session.play(req):
             self.show_message("Une lecture est déjà en cours.")
         else:
             self.show_message("")
@@ -355,10 +353,11 @@ class DetailsPage(InfoPage):
             self.audio_combo.addItem(label, index)
         for label, sub_index in subtitle_options(src):
             self.subtitle_combo.addItem(label, sub_index)
-        a = self.audio_combo.findData(default_audio_index(src))
+        lang = "vo" if self.session.cfg.prefs.get("lang") == "vo" else "vf"
+        audio, sub = choose_streams(src.get("MediaStreams") or [], lang)
+        a = self.audio_combo.findData(audio)
         self.audio_combo.setCurrentIndex(max(a, 0))
-        default_sub = default_subtitle_index(src)
-        s = self.subtitle_combo.findData(default_sub) if default_sub is not None else 0
+        s = self.subtitle_combo.findData(sub) if sub is not None else 0
         self.subtitle_combo.setCurrentIndex(max(s, 0))
         self.audio_combo.setEnabled(self.audio_combo.count() > 1)
         self.subtitle_combo.setEnabled(self.subtitle_combo.count() > 1)
@@ -387,7 +386,7 @@ class DetailsPage(InfoPage):
     def _play(self, start: float) -> None:
         src = self._source()
         if src is None:
-            req = PlayRequest(item=self.item, start=start, server_defaults=True)
+            req = PlayRequest(item=self.item, start=start, auto_tracks=True)
         else:
             req = PlayRequest(
                 item=self.item,
@@ -570,7 +569,7 @@ class SeriesPage(InfoPage):
         if self.next_episode is None:
             return
         ep = self.next_episode
-        self._start(PlayRequest(item=ep, start=resume_seconds(ep), server_defaults=True))
+        self._start(PlayRequest(item=ep, start=resume_seconds(ep), auto_tracks=True))
 
     def _toggle_played(self) -> None:
         client, series_id = self.session.client, self.item["Id"]

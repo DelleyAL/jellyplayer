@@ -191,29 +191,6 @@ def subtitle_options(source: dict[str, Any]) -> list[tuple[str, int | None]]:
     return opts
 
 
-def default_audio_index(source: dict[str, Any]) -> int | None:
-    """Server's choice (DefaultAudioStreamIndex, which follows the user's settings), else
-    the default-flagged stream, else the first one."""
-    audio = _streams(source, "Audio")
-    indexes = {int(s["Index"]) for s in audio}
-    default = source.get("DefaultAudioStreamIndex")
-    if default is not None and int(default) in indexes:
-        return int(default)
-    for s in audio:
-        if s.get("IsDefault"):
-            return int(s["Index"])
-    return int(audio[0]["Index"]) if audio else None
-
-
-def default_subtitle_index(source: dict[str, Any]) -> int | None:
-    """Server's choice (DefaultSubtitleStreamIndex; -1 or missing means none)."""
-    default = source.get("DefaultSubtitleStreamIndex")
-    if default is None or int(default) < 0:
-        return None
-    indexes = {int(s["Index"]) for s in _streams(source, "Subtitle")}
-    return int(default) if int(default) in indexes else None
-
-
 def source_label(source: dict[str, Any]) -> str:
     name = source.get("Name") or source.get("Container") or "Version"
     size = source.get("Size") or 0
@@ -227,3 +204,19 @@ def playback_title(item: Item) -> str:
         parts = [item.get("SeriesName") or "", code, item.get("Name") or ""]
         return " — ".join(p for p in parts if p)
     return item.get("Name") or ""
+
+
+def next_episode(episodes: list[Item], current_id: str) -> Item | None:
+    """Episode after `current_id` in a series' episode list (seasons in order).
+
+    Specials (season 0) are skipped unless the current episode is one.
+    """
+    ids = [e.get("Id") for e in episodes]
+    if current_id not in ids:
+        return None
+    pos = ids.index(current_id)
+    in_specials = episodes[pos].get("ParentIndexNumber") == 0
+    for ep in episodes[pos + 1 :]:
+        if in_specials or ep.get("ParentIndexNumber") != 0:
+            return ep
+    return None

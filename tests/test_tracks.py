@@ -101,3 +101,59 @@ def test_external_subtitle_mapped_by_url() -> None:
     assert tr.mpv_track_id(AVATAR_STREAMS, tracks, 3, ext) == 1
     # without the url map the external track stays unmapped
     assert tr.jellyfin_index(AVATAR_STREAMS, tracks, tracks[3]) is None
+
+
+# -- automatic choice VF / VO -----------------------------------------------------------
+
+
+MULTI = [
+    {"Index": 0, "Type": "Video"},
+    {"Index": 1, "Type": "Audio", "Language": "fre", "IsDefault": True},
+    {"Index": 2, "Type": "Audio", "Language": "eng", "IsOriginal": True},
+    {"Index": 3, "Type": "Subtitle", "Language": "fre", "IsForced": True},
+    {"Index": 4, "Type": "Subtitle", "Language": "fre", "IsHearingImpaired": True},
+    {"Index": 5, "Type": "Subtitle", "Language": "fre"},
+    {"Index": 6, "Type": "Subtitle", "Language": "eng"},
+]
+
+
+def test_vf_french_audio_and_forced_french_subtitles() -> None:
+    assert tr.choose_streams(MULTI, "vf") == (1, 3)
+
+
+def test_vo_original_audio_and_full_french_subtitles() -> None:
+    # full French, not forced, hearing-impaired only as a last resort
+    assert tr.choose_streams(MULTI, "vo") == (2, 5)
+
+
+def test_vf_without_forced_subtitles_shows_none() -> None:
+    streams = [s for s in MULTI if s["Index"] != 3]
+    assert tr.choose_streams(streams, "vf") == (1, None)
+
+
+def test_vf_without_french_audio_falls_back_to_english_with_french_subtitles() -> None:
+    streams = [
+        {"Index": 0, "Type": "Audio", "Language": "jpn", "IsDefault": True},
+        {"Index": 1, "Type": "Audio", "Language": "eng"},
+        {"Index": 2, "Type": "Subtitle", "Language": "fre"},
+    ]
+    assert tr.choose_streams(streams, "vf") == (1, 2)
+
+
+def test_vo_without_original_flag_takes_the_non_french_track() -> None:
+    streams = [
+        {"Index": 0, "Type": "Audio", "Language": "fre", "IsDefault": True},
+        {"Index": 1, "Type": "Audio", "Language": "eng"},
+        {"Index": 2, "Type": "Subtitle", "Language": "fra", "IsForced": True},
+    ]
+    # only forced French subtitles: better than nothing with English audio
+    assert tr.choose_streams(streams, "vo") == (1, 2)
+
+
+def test_french_film_in_vo_keeps_french_audio_without_subtitles() -> None:
+    streams = [
+        {"Index": 0, "Type": "Audio", "Language": "fre"},
+        {"Index": 1, "Type": "Subtitle", "Language": "fre"},
+    ]
+    assert tr.choose_streams(streams, "vo") == (0, None)
+    assert tr.choose_streams([], "vf") == (None, None)

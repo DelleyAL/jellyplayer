@@ -168,6 +168,7 @@ def play(
     title: str | None = None,
     start: float | None = None,
     fullscreen: bool = False,
+    hwdec: str = "auto-safe",
     on_event: Callable[[Event, PlaybackState], None] | None = None,
     on_loaded: Callable[[Any], None] | None = None,
     handle: PlayerHandle | None = None,
@@ -199,7 +200,7 @@ def play(
 
     options: dict[str, Any] = {
         "vo": "gpu-next",
-        "hwdec": "auto-safe",
+        "hwdec": hwdec,
         "cache": "yes",
         "demuxer_max_bytes": "512MiB",
         "demuxer_readahead_secs": 60,

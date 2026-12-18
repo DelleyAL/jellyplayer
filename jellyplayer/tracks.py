@@ -104,3 +104,79 @@ def mpv_track_id(
         if jellyfin_index(streams, tracks, t, external) == index:
             return int(t["id"])
     return None
+
+
+# -- automatic choice (preference VF / VO) --------------------------------------------
+
+FRENCH = {"fre", "fra", "fr", "french", "français", "francais"}
+ENGLISH = {"eng", "en", "english"}
+
+
+def _lang(s: Stream) -> str:
+    return (s.get("Language") or "").strip().lower()
+
+
+def _by_type(streams: list[Stream], jf_type: str) -> list[Stream]:
+    return sorted(
+        (s for s in streams if s.get("Type") == jf_type), key=lambda s: int(s.get("Index", 0))
+    )
+
+
+def _first(candidates: list[Stream]) -> Stream | None:
+    """Default-flagged candidate first, else the first one."""
+    for s in candidates:
+        if s.get("IsDefault"):
+            return s
+    return candidates[0] if candidates else None
+
+
+def choose_audio(streams: list[Stream], pref: str) -> int | None:
+    """Jellyfin Index of the audio stream to play.
+
+    VF: French, else English, else the original / default / first track.
+    VO: the track flagged original (Matroska FlagOriginal, `IsOriginal`), else the first
+    non-French track (a French track next to another language is usually the dub), else
+    the default / first one.
+    """
+    audio = _by_type(streams, "Audio")
+    if not audio:
+        return None
+    original = [s for s in audio if s.get("IsOriginal")]
+    if pref == "vf":
+        order = [
+            [s for s in audio if _lang(s) in FRENCH],
+            [s for s in audio if _lang(s) in ENGLISH],
+            original,
+        ]
+    else:
+        order = [original, [s for s in audio if _lang(s) not in FRENCH]]
+    for candidates in [*order, audio]:
+        chosen = _first(candidates)
+        if chosen is not None:
+            return int(chosen["Index"])
+    return None
+
+
+def choose_subtitle(streams: list[Stream], audio_index: int | None) -> int | None:
+    """Jellyfin Index of the subtitles to show with `audio_index`, None for none.
+
+    French audio: only French forced subtitles (foreign-language parts), else none.
+    Other audio: full French subtitles (not forced, hearing-impaired last), else the
+    French forced ones, else none.
+    """
+    audio = next((s for s in streams if s.get("Index") == audio_index), None)
+    french_subs = [s for s in _by_type(streams, "Subtitle") if _lang(s) in FRENCH]
+    forced = [s for s in french_subs if s.get("IsForced")]
+    if audio is None or _lang(audio) in FRENCH:
+        chosen = _first(forced)
+    else:
+        full = [s for s in french_subs if not s.get("IsForced")]
+        full.sort(key=lambda s: bool(s.get("IsHearingImpaired")))
+        chosen = (full[0] if full else None) or _first(forced)
+    return int(chosen["Index"]) if chosen is not None else None
+
+
+def choose_streams(streams: list[Stream], pref: str) -> tuple[int | None, int | None]:
+    """(audio, subtitle) Jellyfin indexes for the language preference "vf" or "vo"."""
+    audio = choose_audio(streams, pref)
+    return audio, choose_subtitle(streams, audio)
