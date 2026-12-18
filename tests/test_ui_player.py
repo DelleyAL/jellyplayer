@@ -163,6 +163,8 @@ def test_video_surface_forwards_input_to_mpv(qapp) -> None:
     surface.mouseMoveEvent(mouse(QEvent.Type.MouseMove, Qt.MouseButton.NoButton))
     surface.mousePressEvent(mouse(QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton))
     surface.mouseReleaseEvent(mouse(QEvent.Type.MouseButtonRelease, Qt.MouseButton.LeftButton))
+    surface.mousePressEvent(mouse(QEvent.Type.MouseButtonPress, Qt.MouseButton.RightButton))
+    surface.mouseReleaseEvent(mouse(QEvent.Type.MouseButtonRelease, Qt.MouseButton.RightButton))
     surface.wheelEvent(wheel(0, 120))
     surface.keyPressEvent(
         QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier, " ")
@@ -170,9 +172,10 @@ def test_video_surface_forwards_input_to_mpv(qapp) -> None:
     pos = (str(int(100 * ratio)), str(int(50 * ratio)))
     assert sent == [
         ("mouse", *pos),
+        ("mouse", *pos),  # left click: the app's own (pause), not sent to mpv
         ("mouse", *pos),
-        ("keydown", "MBTN_LEFT"),
-        ("keyup", "MBTN_LEFT"),
+        ("keydown", "MBTN_RIGHT"),
+        ("keyup", "MBTN_RIGHT"),
         ("keypress", "WHEEL_UP"),
         ("keypress", "SPACE"),
     ]

@@ -166,6 +166,9 @@ def test_double_click_seen_as_two_plain_presses(qapp) -> None:
         press(v, 50, QMouseEvent.Type.MouseButtonRelease)
     assert clicks == [True, True]  # paused, then playing again
     assert sent.count(("cycle", "fullscreen")) == 1  # fullscreen
+    # mpv never gets the left button: it would detect the double-click too, and its
+    # fullscreen toggle would cancel ours
+    assert not any("MBTN_LEFT" in a for a in sent)
     v._last_press = None
     press(v, 50)
     press(v, 50, QMouseEvent.Type.MouseButtonRelease)

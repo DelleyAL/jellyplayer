@@ -338,13 +338,22 @@ class VideoSurface(QWidget):
                 self._double(event)
                 return
             self._last_press = (time.monotonic(), event.position())
-        if name := MOUSE_BUTTONS.get(event.button()):
+        if name := self._mpv_button(event):
             self._send("keydown", name)
         elif event.button() == Qt.MouseButton.BackButton:
             event.ignore()  # the main window stops playback
 
+    @staticmethod
+    def _mpv_button(event: QMouseEvent) -> str | None:
+        """mpv's name for a button to forward. Not the left one: clicks are the app's
+        (pause, double-click = fullscreen), and mpv would detect double-clicks itself
+        (300 ms): its fullscreen toggle and ours then cancelled out on a quick one."""
+        if event.button() == Qt.MouseButton.LeftButton:
+            return None
+        return MOUSE_BUTTONS.get(event.button())
+
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if name := MOUSE_BUTTONS.get(event.button()):
+        if name := self._mpv_button(event):
             self._send("keyup", name)
         if event.button() == Qt.MouseButton.LeftButton and self.on_click is not None:
             if self._double_click:  # release of a double-click's second click
@@ -370,7 +379,6 @@ class VideoSurface(QWidget):
             self._double_click = True
             self.on_click()  # undo the first click's pause toggle (as YouTube does)
         self._send("cycle", "fullscreen")  # as the button: mpv's property, Qt follows
-        self._send("keydown", "MBTN_LEFT")
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         # Qt saw the double-click (then no mousePressEvent for the second press).
