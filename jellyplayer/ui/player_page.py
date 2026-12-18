@@ -27,7 +27,6 @@ from PySide6.QtGui import (
     QWheelEvent,
 )
 from PySide6.QtWidgets import (
-    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -274,13 +273,11 @@ class VideoSurface(QWidget):
         self.send: Callable[..., None] | None = None
         # Gets key presses first (True = handled, not sent to mpv).
         self.key_hook: Callable[[QKeyEvent], bool] | None = None
-        # The app's own controls: told about mouse / key activity; a single click (not
-        # the first half of a double-click) toggles pause.
+        # The app's own controls: told about mouse / key activity; a click toggles pause
+        # at once, a double-click toggles it back and switches fullscreen.
         self.on_activity: Callable[[], None] | None = None
         self.on_click: Callable[[], None] | None = None
-        self._click_timer = QTimer(self)
-        self._click_timer.setSingleShot(True)
-        self._click_timer.timeout.connect(self._single_click)
+        self._double_click = False
 
         lay = QVBoxLayout(self)
         lay.addStretch(1)
@@ -315,10 +312,6 @@ class VideoSurface(QWidget):
         if self.on_activity is not None:
             self.on_activity()
 
-    def _single_click(self) -> None:
-        if self.on_click is not None:
-            self.on_click()
-
     def stop_input(self) -> None:
         self._cursor_timer.stop()
         self.unsetCursor()
@@ -346,15 +339,17 @@ class VideoSurface(QWidget):
         if name := MOUSE_BUTTONS.get(event.button()):
             self._send("keyup", name)
         if event.button() == Qt.MouseButton.LeftButton and self.on_click is not None:
-            if self._click_timer.isActive():  # second click of a double-click
-                self._click_timer.stop()
+            if self._double_click:  # release of a double-click's second click
+                self._double_click = False
             else:
-                self._click_timer.start(QApplication.doubleClickInterval())
+                self.on_click()  # at once: waiting for a possible double-click felt slow
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         self._move_to(event.position())
         if event.button() == Qt.MouseButton.LeftButton:
-            self._click_timer.stop()  # not a pause toggle
+            if self.on_click is not None:
+                self._double_click = True
+                self.on_click()  # undo the first click's pause toggle (as YouTube does)
             self._send("keypress", "MBTN_LEFT_DBL")  # mpv: toggle fullscreen
             self._send("keydown", "MBTN_LEFT")
 

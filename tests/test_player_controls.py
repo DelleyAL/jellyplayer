@@ -115,3 +115,37 @@ def test_player_controls_drive_mpv(qapp, wait_until, tmp_path: Path, cfg_path: P
     assert "season1-ep3" in play.calls[1][0]
     assert not any(c[0] == "set_played" for c in client.calls)
     win.close()
+
+
+def test_audio_switch_shows_indicator_until_playback_moves(qapp) -> None:
+    c = ControlsOverlay()
+    c.set_property("time-pos", 100.0)
+    c.audio_selected.emit(2)
+    assert not c.switching.isHidden()
+    c.set_property("time-pos", 100.2)  # mpv still fetching the new track
+    assert not c.switching.isHidden()
+    c.set_property("time-pos", 100.5)
+    assert c.switching.isHidden()
+    c.set_property("pause", True)
+    c.audio_selected.emit(1)  # paused: nothing to wait for
+    assert c.switching.isHidden()
+
+
+def test_click_on_video_toggles_pause_at_once(qapp) -> None:
+    from jellyplayer.ui.player_page import VideoSurface
+
+    v = VideoSurface()
+    clicks: list[bool] = []
+    sent: list[tuple[str, ...]] = []
+    v.on_click = lambda: clicks.append(True)
+    v.send = lambda *a: sent.append(a)
+    press(v, 50)
+    press(v, 50, QMouseEvent.Type.MouseButtonRelease)
+    assert clicks == [True]  # no wait for a possible double-click
+    dbl = QMouseEvent(QMouseEvent.Type.MouseButtonDblClick, QPointF(50, 10), QPointF(50, 10),
+                      Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton,
+                      Qt.KeyboardModifier.NoModifier)
+    v.mouseDoubleClickEvent(dbl)
+    press(v, 50, QMouseEvent.Type.MouseButtonRelease)
+    assert clicks == [True, True]  # pause toggled back; the second release does nothing
+    assert ("keypress", "MBTN_LEFT_DBL") in sent  # fullscreen

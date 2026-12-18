@@ -129,8 +129,11 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
   l'autre), temps, épisode suivant, menu Audio / Sous-titres (noms Jellyfin), plein écran ;
   en plein écran, bande du haut avec « Retour » et le titre. Ce sont des fenêtres `Tool`
   translucides au-dessus de la vidéo, qui apparaissent quand la souris bouge et se masquent
-  après 3 s de lecture (jamais en pause). Clic sur la vidéo = pause, double-clic = plein
-  écran. mpv transmet `time-pos`, `pause`, `volume`… par `on_property` ; les commandes
+  après 3 s de lecture (jamais en pause). Clic sur la vidéo = pause immédiate (un double-clic l'annule et
+  passe en plein écran, comme YouTube). **Changer de piste audio** oblige mpv à relire le
+  fichier sur le serveur depuis la position courante (les pistes non choisies ne sont pas
+  gardées en cache, et aucune option ne le permet) : environ 1,2 s de gel ici, dont
+  0,4 s avant le premier octet. « Changement de langue… » s'affiche pendant ce temps. mpv transmet `time-pos`, `pause`, `volume`… par `on_property` ; les commandes
   partent sans attendre (`command_async`).
 - **Barre de titre** (`ui/titlebar.py`) : la barre de l'appli remplace celle de Windows.
   La fenêtre est sans cadre pour Qt mais garde les styles Windows (ombre, coins arrondis,

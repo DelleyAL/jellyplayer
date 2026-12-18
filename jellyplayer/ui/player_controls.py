@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QElapsedTimer, QEvent, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QElapsedTimer, QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -37,6 +37,12 @@ from PySide6.QtWidgets import (
 
 from jellyplayer.ui import theme
 from jellyplayer.ui.labels import fmt_time
+
+# Switching audio track makes mpv fetch the new track from the server (a new HTTP
+# request, about 1 s here): « Changement de langue… » shows meanwhile, until playback
+# has moved on again.
+SWITCH_DONE_SECS = 0.4
+SWITCH_TIMEOUT_MS = 6000
 
 ICON_FONT = ("Segoe Fluent Icons", "Segoe MDL2 Assets")
 ICONS = {
@@ -335,6 +341,9 @@ class ControlsOverlay(Overlay):
         self.volume.setCursor(Qt.CursorShape.PointingHandCursor)
         self.time = QLabel("0:00 / 0:00")
         self.time.setObjectName("PlayerTime")
+        self.switching = QLabel("Changement de langue…")
+        self.switching.setObjectName("PlayerTime")
+        self.switching.hide()
         self.next_button = IconButton("next", "Épisode suivant")
         self.next_button.hide()
         self.tracks_button = IconButton("tracks", "Audio et sous-titres")
@@ -343,6 +352,8 @@ class ControlsOverlay(Overlay):
             row.addWidget(w)
         row.addSpacing(10)
         row.addWidget(self.time)
+        row.addSpacing(16)
+        row.addWidget(self.switching)
         row.addStretch(1)
         for w in (self.next_button, self.tracks_button, self.full_button):
             row.addWidget(w)
@@ -367,6 +378,12 @@ class ControlsOverlay(Overlay):
         self.seek_bar.seek_requested.connect(lambda s, final: self.seek_to.emit(s, final))
         self.seek_bar.hovered.connect(self._show_bubble)
         self.seek_bar.hover_left.connect(self.bubble.hide)
+        self.audio_selected.connect(self._begin_switch)
+        self._switch_timer = QTimer(self)
+        self._switch_timer.setSingleShot(True)
+        self._switch_timer.setInterval(SWITCH_TIMEOUT_MS)
+        self._switch_timer.timeout.connect(self._end_switch)
+        self._switch_from: float | None = None
 
         self.paused = False
         self._muted = False
@@ -381,11 +398,16 @@ class ControlsOverlay(Overlay):
         if name == "time-pos":
             bar.set_position(value)
             self._render_time()
+            start = self._switch_from
+            if start is not None and value is not None and value >= start + SWITCH_DONE_SECS:
+                self._end_switch()
         elif name == "duration":
             bar.set_duration(value)
             self._render_time()
         elif name == "pause":
             self.paused = bool(value)
+            if self.paused:
+                self._end_switch()
             self.play_button.set_icon("play" if self.paused else "pause")
             self.play_button.setToolTip("Lecture (espace)" if self.paused else "Pause (espace)")
         elif name == "volume" and value is not None:
@@ -420,6 +442,18 @@ class ControlsOverlay(Overlay):
         """TrackMenu from the playback controller."""
         self._menu = menu
         self.tracks_button.setEnabled(bool(menu.audio) or len(menu.subtitles) > 1)
+
+    def _begin_switch(self, _index: int) -> None:
+        if self.paused:  # nothing to wait for: the switch is done when playback resumes
+            return
+        self._switch_from = self.seek_bar.position
+        self.switching.show()
+        self._switch_timer.start()
+
+    def _end_switch(self) -> None:
+        self._switch_from = None
+        self._switch_timer.stop()
+        self.switching.hide()
 
     def _render_time(self) -> None:
         bar = self.seek_bar
