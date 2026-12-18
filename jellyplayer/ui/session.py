@@ -37,6 +37,11 @@ class Session(QObject):
         self.images = ImageCache(self._fetch_image, cache_dir)
         self.playback = playback or PlaybackController(client)
         self._closed = False
+        # The volume set in the player is kept for the next playback.
+        self._volume: float | None = None
+        self.playback.property_changed.connect(self._on_property)
+        self.playback.finished.connect(self._save_volume)
+        self.playback.failed.connect(self._save_volume)
 
     def _fetch_image(self, ref: ImageRef) -> bytes:
         url = self.client.image_url(
@@ -74,9 +79,25 @@ class Session(QObject):
         req.lang = "vf" if prefs.get("lang") == "vf" else "vo"
         req.subtitles = "auto" if prefs.get("subtitles") == "auto" else "none"
         req.hwdec = str(prefs.get("hwdec") or "auto-safe")
+        volume = prefs.get("volume")
+        if isinstance(volume, (int, float)):
+            req.volume = float(volume)
         if req.fullscreen is None:
             req.fullscreen = bool(prefs.get("fullscreen"))
         return self.playback.play(req)
+
+    def _on_property(self, name: str, value: object) -> None:
+        if name == "volume" and isinstance(value, (int, float)):
+            self._volume = float(value)
+
+    def _save_volume(self, *_args: object) -> None:
+        volume, self._volume = self._volume, None
+        if volume is not None and volume != self.cfg.prefs.get("volume"):
+            self.cfg.prefs["volume"] = round(volume, 1)
+            try:
+                self.cfg.save()
+            except OSError as e:
+                log.warning("Volume non enregistré : %s", e)
 
     def close(self) -> None:
         self._closed = True

@@ -86,6 +86,33 @@ QToolButton#RowArrow {{
 }}
 QToolButton#RowArrow:hover {{ background: rgba(0, 164, 220, 210); }}
 #PlayerBar {{ background: #000; }}
+QToolButton#PlayerIcon {{
+    background: transparent; border: none; border-radius: 22px; color: {TEXT}; padding: 0;
+}}
+QToolButton#PlayerIcon:hover {{ background: rgba(255, 255, 255, 30); }}
+QToolButton#PlayerIcon:pressed {{ background: rgba(255, 255, 255, 50); }}
+QToolButton#PlayerIcon:disabled {{ color: rgba(255, 255, 255, 80); }}
+QLabel#PlayerTime {{ color: {TEXT}; font-size: 10.5pt; background: transparent; }}
+QLabel#PlayerTitle {{
+    color: {TEXT}; font-size: 12pt; font-weight: 600; background: transparent;
+}}
+QLabel#PlayerBubble {{
+    background: rgba(16, 18, 22, 235); color: {TEXT}; border: 1px solid {BORDER};
+    border-radius: 6px; padding: 3px 9px; font-weight: 600;
+}}
+QSlider#PlayerVolume::groove:horizontal {{
+    height: 4px; background: rgba(255, 255, 255, 60); border-radius: 2px;
+}}
+QSlider#PlayerVolume::sub-page:horizontal {{ background: {TEXT}; border-radius: 2px; }}
+QSlider#PlayerVolume::handle:horizontal {{
+    background: {TEXT}; width: 12px; height: 12px; margin: -4px 0; border-radius: 6px;
+}}
+QMenu#PlayerMenu {{ background: rgb(16, 18, 22); border: 1px solid {BORDER}; padding: 6px; }}
+QMenu#PlayerMenu::item {{ padding: 7px 28px 7px 28px; border-radius: 4px; }}
+QMenu#PlayerMenu::item:selected {{ background: {SURFACE_2}; }}
+QMenu#PlayerMenu::item:disabled {{ color: {MUTED}; padding-left: 12px; }}
+QMenu#PlayerMenu::separator {{ height: 1px; background: {BORDER}; margin: 6px 4px; }}
+QMenu#PlayerMenu::indicator {{ width: 14px; height: 14px; left: 8px; }}
 QToolButton#WindowButton, QToolButton#WindowClose {{
     background: transparent; border: none; border-radius: 0; color: {TEXT};
     min-width: 42px; max-width: 42px; min-height: 30px; max-height: 30px; padding: 0;

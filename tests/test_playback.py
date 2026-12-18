@@ -111,6 +111,10 @@ class FakePlay:
         kw["on_loaded"](self.mpv)
         state = PlaybackState(position=kw.get("start") or 0.0, tracks=self.mpv.track_list)
         kw["on_event"](Event.LOADED, state)
+        if kw.get("on_property") is not None:  # the app's own controls (embedded)
+            for name, value in (("duration", 3000.0), ("time-pos", state.position),
+                                ("pause", False), ("volume", 80.0)):
+                kw["on_property"](name, value)
         if kw.get("on_zone") is not None:  # each zone in turn (mpv's thread in reality)
             for zone in kw["zones"]:
                 kw["on_zone"](zone)
@@ -206,3 +210,26 @@ def test_run_playback_passes_the_episode_zones() -> None:
     play = FakePlay()  # movies: no lookup, no zones
     run_playback(client, PlayRequest(item=client.movies[0]), play=play, on_zone=seen.append)  # type: ignore[arg-type]
     assert play.calls[0][2]["zones"] == [] and play.calls[0][2]["on_zone"] is None
+
+
+def test_embedded_playback_uses_own_controls() -> None:
+    client = FakeClient()
+    play = FakePlay()
+    props: list[tuple[str, object]] = []
+    menus: list[object] = []
+    req = PlayRequest(item=client.movies[0], wid=1234, auto_tracks=True, volume=55.0)
+    run_playback(client, req, play=play, on_property=lambda n, v: props.append((n, v)),  # type: ignore[arg-type]
+                 on_tracks=lambda menu, _switch: menus.append(menu))
+    kw = play.calls[0][2]
+    assert kw["osc"] is False and kw["volume"] == 55.0
+    assert ("duration", 3000.0) in props
+    menu = menus[0]
+    assert [label for label, _ in menu.subtitles][0] == "Aucun"
+    assert menu.audio == [("Français - E-AC3 5.1", 2), ("English - TrueHD 7.1", 3)]
+    # what mpv reports as selected (the fake mpv's track list), as Jellyfin indexes
+    assert (menu.audio_index, menu.subtitle_index) == (2, 4)
+
+    play = FakePlay()  # own mpv window (no wid): mpv's controller
+    run_playback(client, PlayRequest(item=client.movies[0]), play=play,  # type: ignore[arg-type]
+                 on_property=lambda n, v: None)
+    assert play.calls[0][2]["osc"] is True and play.calls[0][2]["on_property"] is None

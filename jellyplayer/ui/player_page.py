@@ -26,17 +26,27 @@ from PySide6.QtGui import (
     QShortcut,
     QWheelEvent,
 )
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from jellyplayer.segments import Zone, ZoneKind
 from jellyplayer.ui import theme
 from jellyplayer.ui.labels import episode_code
+from jellyplayer.ui.player_controls import ControlsOverlay, TopOverlay
 from jellyplayer.ui.titlebar import WindowControls, make_caption
 
-CURSOR_HIDE_MS = 2000
+CURSOR_HIDE_MS = 3000  # also when the controls hide
+CONTROLS_HIDE_MS = 3000
 NEXT_COUNTDOWN = 10  # seconds before the next episode starts
 WINDOW_POLL_MS = 150
-OVERLAY_MARGIN = (40, 110)  # right, bottom: above mpv's seek bar
+OVERLAY_MARGIN = (40, 40)  # right, bottom of the skip button / credits card
 FLOATING_BACKGROUND = "#101216"  # opaque: the card stays readable over bright credits
 
 # Qt keys without text -> mpv key names (see mpv's input.conf documentation).
@@ -264,6 +274,13 @@ class VideoSurface(QWidget):
         self.send: Callable[..., None] | None = None
         # Gets key presses first (True = handled, not sent to mpv).
         self.key_hook: Callable[[QKeyEvent], bool] | None = None
+        # The app's own controls: told about mouse / key activity; a single click (not
+        # the first half of a double-click) toggles pause.
+        self.on_activity: Callable[[], None] | None = None
+        self.on_click: Callable[[], None] | None = None
+        self._click_timer = QTimer(self)
+        self._click_timer.setSingleShot(True)
+        self._click_timer.timeout.connect(self._single_click)
 
         lay = QVBoxLayout(self)
         lay.addStretch(1)
@@ -295,6 +312,12 @@ class VideoSurface(QWidget):
     def _show_cursor(self) -> None:
         self.unsetCursor()
         self._cursor_timer.start()
+        if self.on_activity is not None:
+            self.on_activity()
+
+    def _single_click(self) -> None:
+        if self.on_click is not None:
+            self.on_click()
 
     def stop_input(self) -> None:
         self._cursor_timer.stop()
@@ -322,10 +345,16 @@ class VideoSurface(QWidget):
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if name := MOUSE_BUTTONS.get(event.button()):
             self._send("keyup", name)
+        if event.button() == Qt.MouseButton.LeftButton and self.on_click is not None:
+            if self._click_timer.isActive():  # second click of a double-click
+                self._click_timer.stop()
+            else:
+                self._click_timer.start(QApplication.doubleClickInterval())
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         self._move_to(event.position())
         if event.button() == Qt.MouseButton.LeftButton:
+            self._click_timer.stop()  # not a pause toggle
             self._send("keypress", "MBTN_LEFT_DBL")  # mpv: toggle fullscreen
             self._send("keydown", "MBTN_LEFT")
 
@@ -354,6 +383,8 @@ class VideoSurface(QWidget):
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
         if self.key_hook is not None and self.key_hook(event):
             return
+        if self.on_activity is not None:
+            self.on_activity()
         name = mpv_key_name(event.key(), event.text(), event.modifiers())
         if name is None:
             super().keyPressEvent(event)
@@ -366,6 +397,7 @@ class PlayerPage(QWidget):
     play_next = Signal(object)  # episode
     skip_to_next = Signal(object)  # episode, chosen during the credits (video still playing)
     skip_requested = Signal(object)  # Zone: « Passer le générique / le récap »
+    next_requested = Signal(object)  # episode: « Épisode suivant » in the controls
     next_cancelled = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -387,15 +419,12 @@ class PlayerPage(QWidget):
         self.back_button.clicked.connect(self.stop_requested)
         self.title = QLabel()
         self.title.setObjectName("SectionTitle")
-        hint = QLabel("f : plein écran · espace : pause · ← → : reculer / avancer · q : quitter")
-        hint.setObjectName("Muted")
         top.addWidget(self.back_button)
         top.addSpacing(12)
         top.addWidget(self.title, 1)
-        top.addWidget(hint)
         top.addSpacing(12)
         top.addWidget(WindowControls(), 0, Qt.AlignmentFlag.AlignTop)
-        for w in (self.bar, self.title, hint):
+        for w in (self.bar, self.title):
             make_caption(w)
         lay.addWidget(self.bar)
 
@@ -425,6 +454,27 @@ class PlayerPage(QWidget):
         self._overlay_timer.timeout.connect(self._place_overlays)
         self.surface.key_hook = self._overlay_key
 
+        # The app's own controls (they replace mpv's): shown when the mouse moves, hidden
+        # after CONTROLS_HIDE_MS of stillness while playing; always shown while paused.
+        self.controls = ControlsOverlay()
+        self.top_overlay = TopOverlay()
+        self.top_overlay.back_requested.connect(self.stop_requested)
+        self._controls_ready = False  # the video is playing (duration known)
+        self._controls_shown = False
+        self._hovering = 0  # overlays under the mouse
+        self._immersive = False
+        self._next_episode: dict[str, Any] | None = None
+        self._hide_timer = QTimer(self)
+        self._hide_timer.setSingleShot(True)
+        self._hide_timer.setInterval(CONTROLS_HIDE_MS)
+        self._hide_timer.timeout.connect(self._auto_hide)
+        for overlay in (self.controls, self.top_overlay):
+            overlay.entered.connect(self._on_overlay_entered)
+            overlay.left.connect(self._on_overlay_left)
+            overlay.activity.connect(self.wake)
+        self.controls.next_requested.connect(self._on_next_clicked)
+        self.surface.on_activity = self.wake
+
     def video_wid(self) -> int:
         return self.surface.wid()
 
@@ -436,15 +486,25 @@ class PlayerPage(QWidget):
         self._hide_next()
         self.hide_credits_offer()
         self.hide_skip()
+        self._attach(self.controls)
+        self._attach(self.top_overlay)
+        self.top_overlay.set_title(title)  # the bar above the video shows it otherwise
+        self.controls.set_next(None)
+        self._next_episode = None
+        self._controls_ready = False
+        self._controls_shown = False
+        self._hovering = 0
         self.surface.setFocus()
         self._window_timer.start()
 
     def show_loading(self) -> None:
         """Between two episodes: spinner while the next one is looked up."""
+        self.hide_controls()
         self.surface.status.hide()
         self.surface.spinner.start()
 
     def offer_next(self, item: dict[str, Any], seconds: int = NEXT_COUNTDOWN) -> None:
+        self.hide_controls()
         self._window_timer.stop()
         self.surface.spinner.stop()
         self.surface.status.hide()
@@ -457,6 +517,80 @@ class PlayerPage(QWidget):
     def offering_next(self) -> bool:
         return self._next_item is not None
 
+    # -- the app's player controls ------------------------------------------------------
+
+    def _attach(self, overlay: QWidget) -> None:
+        """Own the overlay by the main window (it stays above it, not in the taskbar)."""
+        window = self.window()
+        if overlay.parentWidget() is not window:
+            overlay.setParent(window, overlay.windowFlags())
+
+    def set_property(self, name: str, value: Any) -> None:
+        """Live mpv property from the playback controller."""
+        self.controls.set_property(name, value)
+        if name == "duration" and value and not self._controls_ready:
+            self._controls_ready = True
+            self.surface.on_click = self._on_video_click
+            self.wake()
+        elif name == "pause" and self._controls_ready:
+            self.wake()  # paused: stay; playing again: hide after a while
+
+    def set_tracks(self, menu: Any) -> None:
+        self.controls.set_tracks(menu)
+
+    def set_next_episode(self, episode: dict[str, Any] | None) -> None:
+        self._next_episode = episode
+        self.controls.set_next(episode)
+
+    def _on_next_clicked(self) -> None:
+        if self._next_episode is not None:
+            self.next_requested.emit(self._next_episode)
+
+    def _on_video_click(self) -> None:
+        self.controls.toggle_pause.emit()
+
+    @property
+    def controls_visible(self) -> bool:
+        return self._controls_shown
+
+    def wake(self) -> None:
+        """Mouse moved or key pressed: show the controls, and plan to hide them."""
+        if not self._controls_ready:
+            return
+        self._controls_shown = True
+        self.surface.unsetCursor()
+        self._place_overlays()
+        if self.controls.paused or self._hovering or self.controls.menu_open:
+            self._hide_timer.stop()
+        else:
+            self._hide_timer.start()
+
+    def _auto_hide(self) -> None:
+        if self.controls.paused or self._hovering or self.controls.menu_open:
+            return
+        self._controls_shown = False
+        self.controls.bubble.hide()
+        self._place_overlays()
+        if self.surface.underMouse():
+            self.surface.setCursor(Qt.CursorShape.BlankCursor)
+
+    def _on_overlay_entered(self) -> None:
+        self._hovering += 1
+        self.wake()
+
+    def _on_overlay_left(self) -> None:
+        self._hovering = max(0, self._hovering - 1)
+        self.wake()
+
+    def hide_controls(self) -> None:
+        self._hide_timer.stop()
+        self._controls_ready = False
+        self._controls_shown = False
+        self._hovering = 0
+        self.surface.on_click = None
+        self.controls.tracks_menu.hide()
+        self._place_overlays()
+
     # -- floating windows over the video -------------------------------------------------
 
     def _floating(self, widget: QWidget) -> None:
@@ -468,30 +602,46 @@ class PlayerPage(QWidget):
         )
         widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
 
-    def _overlays(self) -> list[tuple[QWidget | None, bool]]:
-        """Each floating window and whether it should be shown."""
+    def _overlays(self) -> list[tuple[QWidget | None, bool, str]]:
+        """Each floating window, whether it should be shown, and where."""
+        controls = self._controls_shown and self._controls_ready
         return [
-            (self.credits_card, self._credits_item is not None),
-            (self.skip_button, self._skip_zone is not None),
+            (self.controls, controls, "bottom"),
+            (self.top_overlay, controls and self._immersive, "top"),
+            (self.credits_card, self._credits_item is not None, "corner"),
+            (self.skip_button, self._skip_zone is not None, "corner"),
         ]
 
     def _place_overlays(self) -> None:
         shown = self.surface.isVisible() and not self.window().isMinimized()
-        corner = self.surface.mapToGlobal(self.surface.rect().bottomRight())
+        area = self.surface.rect()
+        top_left = self.surface.mapToGlobal(area.topLeft())
+        corner = self.surface.mapToGlobal(area.bottomRight())
         right, bottom = OVERLAY_MARGIN
+        if self._controls_shown and self._controls_ready:
+            bottom += self.controls.sizeHint().height() - 24  # above the bar
         wanted_any = False
-        for widget, wanted in self._overlays():
+        for widget, wanted, where in self._overlays():
             if widget is None:
                 continue
-            wanted_any = wanted_any or wanted
+            wanted_any = wanted_any or (wanted and where == "corner")
             if not (wanted and shown):
                 widget.hide()
                 continue
-            widget.move(
-                corner.x() - widget.width() - right, corner.y() - widget.height() - bottom
-            )
+            if where == "bottom":
+                height = widget.sizeHint().height()
+                widget.setGeometry(top_left.x(), corner.y() - height + 1, area.width(), height)
+            elif where == "top":
+                widget.setGeometry(
+                    top_left.x(), top_left.y(), area.width(), widget.sizeHint().height()
+                )
+            else:
+                widget.move(
+                    corner.x() - widget.width() - right, corner.y() - widget.height() - bottom
+                )
             if not widget.isVisible():
                 widget.show()
+        wanted_any = wanted_any or (self._controls_shown and self._controls_ready)
         if wanted_any and not self._overlay_timer.isActive():
             self._overlay_timer.start()
         elif not wanted_any:
@@ -601,14 +751,18 @@ class PlayerPage(QWidget):
         self._hide_next()
         self.hide_credits_offer()
         self.hide_skip()
+        self.hide_controls()
         self._window_timer.stop()
         self.surface.spinner.stop()
         self.surface.stop_input()
         self.set_immersive(False)
 
     def set_immersive(self, on: bool) -> None:
-        """Fullscreen: video only, no bar."""
+        """Fullscreen: video only, no bar (the top overlay shows « Retour » and the title)."""
         self.bar.setVisible(not on)
+        self._immersive = on
+        self.controls.set_fullscreen(on)
+        self._place_overlays()
 
     def _check_video_window(self) -> None:
         """mpv's window covers the loading screen: stop animating it once it exists."""

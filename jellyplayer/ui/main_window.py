@@ -147,6 +147,7 @@ class Shell(QWidget):
         self._was_maximized = False
         # Episode chosen during the credits: started once the current one has stopped.
         self._pending_next: Item | None = None
+        self._pending_watched = False  # mark the stopped episode as watched first
 
         footer = QFrame()
         footer.setObjectName("TopBar")
@@ -186,6 +187,20 @@ class Shell(QWidget):
         session.playback.credits_reached.connect(self._on_credits)
         session.playback.skip_available.connect(self._on_skip_available)
         self.player_page.skip_requested.connect(session.playback.skip)
+        # the player's own controls
+        playback = session.playback
+        playback.property_changed.connect(self.player_page.set_property)
+        playback.tracks_changed.connect(self.player_page.set_tracks)
+        controls = self.player_page.controls
+        controls.toggle_pause.connect(playback.toggle_pause)
+        controls.seek_relative.connect(playback.seek_relative)
+        controls.seek_to.connect(lambda s, exact: playback.seek_to(s, exact=exact))
+        controls.volume_changed.connect(playback.set_volume)
+        controls.toggle_mute.connect(playback.toggle_mute)
+        controls.toggle_fullscreen.connect(playback.toggle_fullscreen)
+        controls.audio_selected.connect(playback.select_audio)
+        controls.subtitle_selected.connect(playback.select_subtitle)
+        self.player_page.next_requested.connect(lambda ep: self._skip_to_next(ep, False))
         self._load_views()
 
     # -- top bar ------------------------------------------------------------------------
@@ -339,6 +354,21 @@ class Shell(QWidget):
         self.top_bar.hide()
         self.player_page.start(playback_title(item))
         self.stack.setCurrentWidget(self.player_page)
+        if item.get("Type") == "Episode" and item.get("SeriesId"):
+            self._find_next_for_controls(item)
+
+    def _find_next_for_controls(self, item: Item) -> None:
+        """« Épisode suivant » button of the controls, when there is one."""
+        client = self.session.client
+        series_id, current = item["SeriesId"], item["Id"]
+
+        def done(episode: Item | None) -> None:
+            if self.session.playback.current is item:
+                self.player_page.set_next_episode(episode)
+
+        self.session.run(
+            lambda: next_episode(client.episodes(series_id), current), done, owner=self
+        )
 
     def _leave_player(self) -> None:
         if not self.in_player:
@@ -409,12 +439,15 @@ class Shell(QWidget):
         else:
             self.player_page.hide_skip()
 
-    def _skip_to_next(self, episode: Item) -> None:
+    def _skip_to_next(self, episode: Item, mark_watched: bool = True) -> None:
+        """Stop this episode and play `episode`: from the credits card (the one stopped
+        counts as watched) or the controls' « Épisode suivant » (it does not)."""
         playback = self.session.playback
         if not playback.is_playing:
             self._play_next(episode)
             return
         self._pending_next = episode
+        self._pending_watched = mark_watched
         playback.request_stop()  # `finished` starts it
 
     def _find_next(self, item: Item) -> None:
@@ -450,13 +483,14 @@ class Shell(QWidget):
     def _on_playback_finished(self, item: Item, state: PlaybackState) -> None:
         pending, self._pending_next = self._pending_next, None
         if pending is not None and self.in_player:
-            # Stopped during the credits: the server may not count it as watched yet.
-            client, item_id = self.session.client, item["Id"]
-            self.session.run(
-                lambda: client.set_played(item_id, True),
-                lambda _d: self.session.item_changed.emit(item_id),
-                owner=self,
-            )
+            if self._pending_watched:
+                # Stopped during the credits: the server may not count it as watched yet.
+                client, item_id = self.session.client, item["Id"]
+                self.session.run(
+                    lambda: client.set_played(item_id, True),
+                    lambda _d: self.session.item_changed.emit(item_id),
+                    owner=self,
+                )
             self._play_next(pending)
             return
         if self._wants_next(item, state):

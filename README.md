@@ -123,6 +123,15 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
   l'OSC (barre, volume, pistes) et les raccourcis. Pas de logo mpv au chargement
   (`force-window=no`, `osc-idlescreen=no`) : un spinner Qt s'affiche jusqu'à la vidéo.
   « ← Retour », `q`, Alt+← ou le bouton précédent de la souris arrêtent la lecture.
+- **Contrôles du lecteur** (`ui/player_controls.py`) : ils remplacent l'OSC de mpv dans
+  l'appli (la CLI garde l'OSC). Barre de progression (partie chargée, temps au survol,
+  glisser pour se déplacer), lecture/pause, ±10 s, volume (retenu d'une lecture à
+  l'autre), temps, épisode suivant, menu Audio / Sous-titres (noms Jellyfin), plein écran ;
+  en plein écran, bande du haut avec « Retour » et le titre. Ce sont des fenêtres `Tool`
+  translucides au-dessus de la vidéo, qui apparaissent quand la souris bouge et se masquent
+  après 3 s de lecture (jamais en pause). Clic sur la vidéo = pause, double-clic = plein
+  écran. mpv transmet `time-pos`, `pause`, `volume`… par `on_property` ; les commandes
+  partent sans attendre (`command_async`).
 - **Barre de titre** (`ui/titlebar.py`) : la barre de l'appli remplace celle de Windows.
   La fenêtre est sans cadre pour Qt mais garde les styles Windows (ombre, coins arrondis,
   Aero Snap, animations) ; `WM_NCCALCSIZE` rend toute la fenêtre « client », `WM_NCHITTEST`

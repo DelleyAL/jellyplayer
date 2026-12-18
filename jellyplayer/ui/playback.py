@@ -17,10 +17,10 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from jellyplayer import player
 from jellyplayer.api import JellyfinClient, JellyfinError, ticks_to_seconds
-from jellyplayer.player import ExternalSub, PlaybackState, PlayerHandle
+from jellyplayer.player import Event, ExternalSub, PlaybackState, PlayerHandle
 from jellyplayer.segments import Zone, ZoneKind, episode_zones
-from jellyplayer.tracks import choose_streams
-from jellyplayer.ui.labels import playback_title
+from jellyplayer.tracks import choose_streams, mpv_track_id, selected_jellyfin_index
+from jellyplayer.ui.labels import audio_options, playback_title, subtitle_options
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +43,31 @@ class PlayRequest:
     hwdec: str = "auto-safe"
     # Native window to draw the video in (set by the controller); None = own mpv window.
     wid: int | None = None
+    volume: float | None = None  # None: mpv's default (100)
+
+
+@dataclass
+class TrackMenu:
+    """Audio and subtitle choices of the playing file, with Jellyfin's labels."""
+
+    audio: list[tuple[str, int]]
+    subtitles: list[tuple[str, int | None]]  # ("Aucun", None) first
+    audio_index: int | None = None  # selected Jellyfin stream indexes
+    subtitle_index: int | None = None
+
+
+class TrackSwitch:
+    """Maps a Jellyfin stream index to the mpv track to select (any thread)."""
+
+    def __init__(
+        self, streams: list[dict[str, Any]], external: dict[str, int], state: PlaybackState
+    ) -> None:
+        self.streams = streams
+        self.external = external
+        self.state = state  # its `tracks` follow mpv's track-list
+
+    def mpv_id(self, index: int) -> int | None:
+        return mpv_track_id(self.streams, self.state.tracks, index, self.external)
 
 
 def find_zones(client: JellyfinClient, item: Item) -> list[Zone]:
@@ -71,11 +96,16 @@ def run_playback(
     play: Callable[..., PlaybackState] = player.play,
     on_fullscreen: Callable[[bool], None] | None = None,
     on_zone: Callable[[Zone | None], None] | None = None,
+    on_property: Callable[[str, Any], None] | None = None,
+    on_tracks: Callable[[TrackMenu, TrackSwitch], None] | None = None,
 ) -> PlaybackState:
     """Blocking: play `req` in mpv and report to the server. Runs in a worker thread.
 
     `on_zone(zone)` (mpv's thread) when an episode enters its intro, recap or end
-    credits, `on_zone(None)` when it leaves them.
+    credits, `on_zone(None)` when it leaves them. `on_property` (mpv's thread): live
+    position, pause, volume… for the app's own controls, which replace mpv's (embedded
+    playback only). `on_tracks(menu, switch)` (this thread) when the file is loaded and
+    whenever the audio or subtitle track changes.
     """
     item_id = req.item["Id"]
     info = client.playback_info(item_id)
@@ -112,6 +142,19 @@ def run_playback(
 
     reporter = player.Reporter(client, item_id, source_id, info.play_session_id, streams, external)
     state = PlaybackState(position=req.start)
+    menu = TrackMenu(audio_options(src), subtitle_options(src))
+
+    def on_event(event: Event, st: PlaybackState) -> None:
+        reporter(event, st)
+        if on_tracks is not None and event in (Event.LOADED, Event.TRACK):
+            menu.audio_index = selected_jellyfin_index(streams, st.tracks, "audio", external)
+            menu.subtitle_index = selected_jellyfin_index(streams, st.tracks, "sub", external)
+            on_tracks(
+                TrackMenu(menu.audio, menu.subtitles, menu.audio_index, menu.subtitle_index),
+                TrackSwitch(streams, external, st),
+            )
+
+    own_controls = req.wid is not None and on_property is not None
     try:
         state = play(
             client.stream_url(item_id, source_id),
@@ -120,13 +163,16 @@ def run_playback(
             start=req.start,
             fullscreen=bool(req.fullscreen),
             hwdec=req.hwdec,
-            on_event=reporter,
+            on_event=on_event,
             on_loaded=on_loaded,
             handle=handle,
             wid=req.wid,
             on_fullscreen=on_fullscreen,
             zones=zones,
             on_zone=on_zone if zones else None,
+            on_property=on_property if own_controls else None,
+            osc=not own_controls,
+            volume=req.volume,
         )
     finally:
         reporter.stop(reporter.last_state or state)
@@ -140,6 +186,8 @@ class PlaybackController(QObject):
     fullscreen_changed = Signal(bool)  # mpv asked for (or left) fullscreen
     credits_reached = Signal(object)  # item: an episode's end credits are playing
     skip_available = Signal(object)  # Zone (intro, recap) playing now, or None
+    property_changed = Signal(str, object)  # live mpv property (time-pos, pause, volume…)
+    tracks_changed = Signal(object)  # TrackMenu
 
     _done = Signal(object, object)
     _error = Signal(object, str)
@@ -155,6 +203,7 @@ class PlaybackController(QObject):
         self._thread: threading.Thread | None = None
         self._handle: PlayerHandle | None = None
         self.current: Item | None = None
+        self._switch: TrackSwitch | None = None
         # Returns the native window id to embed the video in (UI thread), or None.
         self.video_target: Callable[[], int | None] | None = None
         self._done.connect(self._on_done)
@@ -188,6 +237,8 @@ class PlaybackController(QObject):
                 self._play,
                 on_fullscreen=self.fullscreen_changed.emit,
                 on_zone=lambda zone: self._on_zone(req.item, zone),
+                on_property=self.property_changed.emit,
+                on_tracks=self._on_tracks,
             )
         except Exception as e:
             log.warning("Lecture impossible : %s", e)
@@ -206,6 +257,46 @@ class PlaybackController(QObject):
         else:
             self.skip_available.emit(zone)
 
+    def _on_tracks(self, menu: TrackMenu, switch: TrackSwitch) -> None:
+        self._switch = switch
+        self.tracks_changed.emit(menu)
+
+    # -- commands for the app's player controls (UI thread, never wait) ---------------------
+
+    def toggle_pause(self) -> None:
+        self.send_command("cycle", "pause")
+
+    def seek_relative(self, seconds: float) -> None:
+        self.send_command("seek", f"{seconds:+.3f}", "relative+exact")
+
+    def seek_to(self, seconds: float, *, exact: bool = True) -> None:
+        flags = "absolute+exact" if exact else "absolute+keyframes"  # keyframes: fast, drag
+        self.send_command("seek", f"{max(0.0, seconds):.3f}", flags)
+
+    def set_volume(self, volume: float) -> None:
+        self.send_command("set", "volume", f"{volume:g}")
+
+    def toggle_mute(self) -> None:
+        self.send_command("cycle", "mute")
+
+    def toggle_fullscreen(self) -> None:
+        self.send_command("cycle", "fullscreen")  # mpv's `fullscreen` property, Qt follows
+
+    def select_audio(self, index: int) -> None:
+        switch = self._switch
+        mpv_id = switch.mpv_id(index) if switch is not None else None
+        if mpv_id is not None:
+            self.send_command("set", "aid", str(mpv_id))
+
+    def select_subtitle(self, index: int | None) -> None:
+        if index is None:
+            self.send_command("set", "sid", "no")
+            return
+        switch = self._switch
+        mpv_id = switch.mpv_id(index) if switch is not None else None
+        if mpv_id is not None:
+            self.send_command("set", "sid", str(mpv_id))
+
     def skip(self, zone: Zone) -> None:
         """Jump to the end of `zone` (« Passer le générique »)."""
         self.send_command("seek", f"{zone.end:.3f}", "absolute")
@@ -215,6 +306,7 @@ class PlaybackController(QObject):
             self._thread.join(timeout=1.0)
         self._thread = None
         self._handle = None
+        self._switch = None
         self.current = None
 
     @Slot(object, object)

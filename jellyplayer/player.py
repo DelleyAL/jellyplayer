@@ -29,6 +29,16 @@ log = logging.getLogger(__name__)
 _mpv: ModuleType | None = None
 
 PROGRESS_INTERVAL = 10.0
+# Properties sent to `on_property` (the app's own player controls).
+LIVE_PROPERTIES = (
+    "time-pos",
+    "duration",
+    "pause",
+    "volume",
+    "mute",
+    "demuxer-cache-time",
+    "paused-for-cache",
+)
 
 
 
@@ -173,6 +183,9 @@ def play(
     on_fullscreen: Callable[[bool], None] | None = None,
     zones: list[Zone] | None = None,
     on_zone: Callable[[Zone | None], None] | None = None,
+    on_property: Callable[[str, Any], None] | None = None,
+    osc: bool = True,
+    volume: float | None = None,
 ) -> PlaybackState:
     """Play `url` and block until mpv is closed or the file ends.
 
@@ -189,6 +202,9 @@ def play(
     `on_zone(zone)` is called from mpv's thread when playback enters one of `zones`
     (intro, recap, end credits), by playing on or seeking, and `on_zone(None)` when it
     leaves it.
+
+    `on_property(name, value)` (mpv's thread) for each change of LIVE_PROPERTIES, for
+    controls drawn by the host; `osc=False` then hides mpv's own controller and messages.
     """
     mpv = load_mpv()
     for h in http_headers:
@@ -206,7 +222,7 @@ def play(
         "cache": "yes",
         "demuxer_max_bytes": "512MiB",
         "demuxer_readahead_secs": 60,
-        "osc": True,
+        "osc": osc,
         "input_default_bindings": True,
         "input_vo_keyboard": True,
         "keep_open": "no",
@@ -221,6 +237,10 @@ def play(
         options["wid"] = str(wid)
         options["force_window"] = False
         options["script_opts"] = "osc-idlescreen=no"
+    if not osc:
+        options["osd_level"] = 0  # the host shows position, volume…
+    if volume is not None:
+        options["volume"] = f"{volume:g}"
     if title:
         options["force_media_title"] = title
         options["title"] = f"{title} — JellyPlayer"
@@ -261,6 +281,14 @@ def play(
     def _on_track(_name: str, _value: Any) -> None:
         if restarted:
             events.put(Event.TRACK)
+
+    if on_property is not None:
+
+        def _forward(name: str, value: Any) -> None:
+            on_property(name, value)
+
+        for prop in LIVE_PROPERTIES:
+            player.observe_property(prop, _forward)
 
     if on_fullscreen is not None:
 
