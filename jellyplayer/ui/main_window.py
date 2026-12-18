@@ -32,11 +32,19 @@ from jellyplayer.player import PlaybackState
 from jellyplayer.ui.details import DetailsPage, SeriesPage
 from jellyplayer.ui.grid import GridPage, library_query
 from jellyplayer.ui.home import HomePage, video_libraries
-from jellyplayer.ui.labels import CONTAINER_TYPES, fmt_time, playback_title
+from jellyplayer.ui.labels import (
+    CONTAINER_TYPES,
+    fmt_time,
+    is_played,
+    next_episode,
+    playback_title,
+    resume_seconds,
+)
 from jellyplayer.ui.login import ClientFactory, LoginPage
-from jellyplayer.ui.playback import PlaybackController
+from jellyplayer.ui.playback import PlaybackController, PlayRequest
 from jellyplayer.ui.player_page import PlayerPage
 from jellyplayer.ui.session import Session
+from jellyplayer.ui.settings import SettingsDialog
 
 log = logging.getLogger(__name__)
 
@@ -91,6 +99,10 @@ class Shell(QWidget):
         server.setEnabled(False)
         menu.addAction(server)
         menu.addSeparator()
+        settings = QAction("Réglages…", menu)
+        settings.triggered.connect(self.open_settings)
+        menu.addAction(settings)
+        menu.addSeparator()
         logout = QAction("Se déconnecter", menu)
         logout.triggered.connect(self.logout_requested)
         menu.addAction(logout)
@@ -142,7 +154,9 @@ class Shell(QWidget):
         session.playback.fullscreen_changed.connect(self._set_fullscreen)
         session.playback.video_target = self.player_page.video_wid
         self.player_page.surface.send = session.playback.send_command
-        self.player_page.stop_requested.connect(session.playback.request_stop)
+        self.player_page.stop_requested.connect(self._on_player_back)
+        self.player_page.play_next.connect(self._play_next)
+        self.player_page.next_cancelled.connect(self._leave_player)
         self._load_views()
 
     # -- top bar ------------------------------------------------------------------------
@@ -218,8 +232,8 @@ class Shell(QWidget):
         self._update_back()
 
     def back(self) -> None:
-        if self.session.playback.is_playing:
-            self.session.playback.request_stop()
+        if self.in_player:
+            self._on_player_back()
             return
         if len(self.history) <= 1:
             return
@@ -321,7 +335,59 @@ class Shell(QWidget):
             else:
                 window.showNormal()
 
+    def open_settings(self) -> None:
+        SettingsDialog(self.session.cfg, self).exec()
+
+    def _on_player_back(self) -> None:
+        if self.session.playback.is_playing:
+            self.session.playback.request_stop()  # `finished` brings us back
+        else:
+            self._leave_player()  # up-next screen
+
+    def _wants_next(self, item: Item, state: PlaybackState) -> bool:
+        return (
+            state.reached_end
+            and self.in_player
+            and item.get("Type") == "Episode"
+            and bool(item.get("SeriesId"))
+            and bool(self.session.cfg.prefs.get("autoplay_next", True))
+        )
+
+    def _find_next(self, item: Item) -> None:
+        client = self.session.client
+        series_id, current = item["SeriesId"], item["Id"]
+        self.player_page.show_loading()
+        self.session.run(
+            lambda: next_episode(client.episodes(series_id), current),
+            self._offer_next,
+            lambda _e: self._leave_player(),
+            owner=self,
+        )
+
+    def _offer_next(self, episode: Item | None) -> None:
+        if not self.in_player or self.session.playback.is_playing:
+            return
+        if episode is None:
+            self._leave_player()  # last episode
+        else:
+            self.player_page.offer_next(episode)
+
+    def _play_next(self, episode: Item) -> None:
+        start = 0.0 if is_played(episode) else resume_seconds(episode)
+        req = PlayRequest(
+            item=episode,
+            start=start,
+            auto_tracks=True,
+            fullscreen=self.window().isFullScreen(),  # stay as we are
+        )
+        if not self.session.play(req):
+            self._leave_player()
+
     def _on_playback_finished(self, item: Item, state: PlaybackState) -> None:
+        if self._wants_next(item, state):
+            self._refresh_pages(None)
+            self._find_next(item)
+            return
         self._leave_player()
         if state.reached_end:
             text = f"Terminé : {playback_title(item)}"

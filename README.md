@@ -39,17 +39,22 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
 - [x] **Phase 2** — reporting (start / progress toutes les 10 s et sur pause, seek ou
   changement de piste / stopped) + reprise. Validée : arrêt à 2:24:08 sur PC, reprise
   proposée à 2:24:08 dans VidHub.
-- [ ] **Phase 3** — UI PySide6. **Code terminé, à valider sur le PC** : login (token seul
-  enregistré), accueil (Reprendre, À suivre, ajouts récents par bibliothèque), grilles avec
-  filtre, tri et chargement par pages, fiches (version, audio, sous-titres y compris
-  externes, Lire / Reprendre / Depuis le début, vu / non vu), séries (saisons en onglets,
-  épisodes avec progression, bouton « Lire / Reprendre SxxEyy »), recherche globale,
-  historique (←, Alt+←, bouton « précédent » de la souris), cache d'images disque
-  (`%LOCALAPPDATA%\JellyPlayer\cache`, purgé au-delà de 500 Mo). Session expirée →
-  retour au login.
-  À valider : lecture lancée depuis une fiche, piste audio / sous-titre choisis appliqués
-  dans mpv, position et « vu » à jour dans l'UI après fermeture de mpv.
-- [ ] Phase 4 — pistes auto VF/VO + épisode suivant + réglages.
+- [x] **Phase 3** — UI PySide6. Validée : login (token seul enregistré), accueil (Reprendre,
+  À suivre, ajouts récents par bibliothèque), grilles avec filtre, tri et chargement par
+  pages, fiches (version, audio, sous-titres y compris externes, Lire / Reprendre / Depuis le
+  début, vu / non vu), séries, recherche globale, historique (←, Alt+←, bouton « précédent »
+  de la souris), cache d'images disque (`%LOCALAPPDATA%\JellyPlayer\cache`, purgé au-delà
+  de 500 Mo), lecture intégrée à la fenêtre (page lecteur, plein écran, OSC de mpv).
+- [ ] **Phase 4** — **Code terminé, à valider sur le PC** :
+  - pistes automatiques selon la préférence (`tracks.choose_streams`) : **VF** = audio
+    français (sinon anglais) + sous-titres français forcés seulement ; **VO** = piste
+    `IsOriginal` (sinon la première non française) + sous-titres français complets (SDH en
+    dernier). Sans VF, l'audio choisi reçoit les sous-titres français complets. Les listes
+    de la fiche sont pré-remplies avec ce choix et restent modifiables ;
+  - fin d'un épisode → carte « Épisode suivant » dans le lecteur, compte à rebours de 10 s,
+    « Lire maintenant » / « Annuler » (ou Échap) ; le plein écran est conservé ;
+  - menu ☰ → **Réglages** : VF / VO, plein écran au lancement, épisode suivant automatique,
+    décodage matériel (auto-safe, d3d11va, nvdec, désactivé).
 - [ ] Phase 5 — packaging PyInstaller.
 
 ## Notes techniques (découvertes en route)

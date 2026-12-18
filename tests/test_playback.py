@@ -91,11 +91,17 @@ def test_player_handle_stop_before_and_after_attach() -> None:
 class FakePlay:
     """Replaces player.play: simulates load + a few events, records arguments."""
 
-    def __init__(self, position: float = 1200.0, block: threading.Event | None = None) -> None:
+    def __init__(
+        self,
+        position: float = 1200.0,
+        block: threading.Event | None = None,
+        reached_end: bool = False,
+    ) -> None:
         self.calls: list[tuple[str, list[str], dict[str, Any]]] = []
         self.mpv = FakeMpv()
         self.position = position
         self.block = block
+        self.reached_end = reached_end
 
     def __call__(self, url: str, headers: list[str], **kw: Any) -> PlaybackState:
         self.calls.append((url, headers, kw))
@@ -105,15 +111,16 @@ class FakePlay:
         if self.block is not None:
             self.block.wait(5)
         state.position = self.position
+        state.reached_end = self.reached_end
         kw["on_event"](Event.TICK, state)
         return state
 
 
-def test_run_playback_uses_static_stream_header_and_server_defaults() -> None:
+def test_run_playback_uses_static_stream_header_and_auto_tracks() -> None:
     client = FakeClient()
     play = FakePlay()
     movie = client.movies[0]
-    req = PlayRequest(item=movie, start=60.0, server_defaults=True)
+    req = PlayRequest(item=movie, start=60.0, auto_tracks=True)
     state = run_playback(client, req, play=play)  # type: ignore[arg-type]
     url, headers, kw = play.calls[0]
     assert "static=true" in url and f"/Videos/{movie['Id']}/stream" in url

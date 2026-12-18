@@ -12,6 +12,7 @@ from __future__ import annotations
 import ctypes
 import sys
 from collections.abc import Callable
+from typing import Any
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
@@ -22,13 +23,16 @@ from PySide6.QtGui import (
     QPainter,
     QPaintEvent,
     QPen,
+    QShortcut,
     QWheelEvent,
 )
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from jellyplayer.ui import theme
+from jellyplayer.ui.labels import episode_code
 
 CURSOR_HIDE_MS = 2000
+NEXT_COUNTDOWN = 10  # seconds before the next episode starts
 WINDOW_POLL_MS = 150
 
 # Qt keys without text -> mpv key names (see mpv's input.conf documentation).
@@ -155,6 +159,80 @@ def has_child_window(hwnd: int) -> bool:
     return bool(user32.GetWindow(wintypes.HWND(hwnd), gw_child))
 
 
+class UpNext(QFrame):
+    """« Épisode suivant » card with a countdown, shown when an episode ends."""
+
+    play_now = Signal()
+    cancelled = Signal()
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("UpNext")
+        self.setFixedWidth(460)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 20, 24, 20)
+        lay.setSpacing(6)
+        head = QLabel("Épisode suivant")
+        head.setObjectName("Muted")
+        self.series = QLabel()
+        self.series.setObjectName("ItemSeries")
+        self.name = QLabel()
+        self.name.setObjectName("SectionTitle")
+        self.name.setWordWrap(True)
+        self.countdown = QLabel()
+        self.countdown.setObjectName("Muted")
+        buttons = QHBoxLayout()
+        self.play_button = QPushButton("▶  Lire maintenant")
+        self.play_button.setObjectName("Primary")
+        self.cancel_button = QPushButton("Annuler")
+        for b in (self.play_button, self.cancel_button):
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.play_button.clicked.connect(self.play_now)
+        self.cancel_button.clicked.connect(self.cancelled)
+        buttons.addWidget(self.play_button)
+        buttons.addWidget(self.cancel_button)
+        buttons.addStretch(1)
+        for w in (head, self.series, self.name, self.countdown):
+            lay.addWidget(w)
+        lay.addSpacing(8)
+        lay.addLayout(buttons)
+
+        self.remaining = 0
+        self._timer = QTimer(self)
+        self._timer.setInterval(1000)
+        self._timer.timeout.connect(self._tick)
+
+    def offer(self, item: dict[str, Any], seconds: int = NEXT_COUNTDOWN) -> None:
+        self.series.setText(item.get("SeriesName") or "")
+        code = episode_code(item)
+        name = item.get("Name") or ""
+        self.name.setText(f"{code} · {name}" if code else name)
+        self.remaining = seconds
+        self._render()
+        self.show()
+        self.play_button.setFocus()
+        self._timer.start()
+
+    def stop(self) -> None:
+        self._timer.stop()
+        self.hide()
+
+    @property
+    def active(self) -> bool:
+        return self._timer.isActive()
+
+    def _render(self) -> None:
+        self.countdown.setText(f"Lecture dans {self.remaining} s")
+
+    def _tick(self) -> None:
+        self.remaining -= 1
+        if self.remaining <= 0:
+            self._timer.stop()
+            self.play_now.emit()
+        else:
+            self._render()
+
+
 class VideoSurface(QWidget):
     """Black native window that mpv renders into; forwards mouse and keyboard to mpv."""
 
@@ -177,6 +255,9 @@ class VideoSurface(QWidget):
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lay.addSpacing(12)
         lay.addWidget(self.status)
+        self.up_next = UpNext(self)
+        self.up_next.hide()
+        lay.addWidget(self.up_next, 0, Qt.AlignmentFlag.AlignHCenter)
         lay.addStretch(1)
 
         self._cursor_timer = QTimer(self)
@@ -261,7 +342,9 @@ class VideoSurface(QWidget):
 
 
 class PlayerPage(QWidget):
-    stop_requested = Signal()
+    stop_requested = Signal()  # « Retour »: stop playback, or leave the up-next screen
+    play_next = Signal(object)  # episode
+    next_cancelled = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -292,6 +375,13 @@ class PlayerPage(QWidget):
         self.surface = VideoSurface()
         lay.addWidget(self.surface, 1)
 
+        self._next_item: dict[str, Any] | None = None
+        up_next = self.surface.up_next
+        up_next.play_now.connect(self._on_play_now)
+        up_next.cancelled.connect(self._on_cancel_next)
+        self._escape = QShortcut(Qt.Key.Key_Escape, self, self._on_cancel_next)
+        self._escape.setEnabled(False)  # Esc belongs to mpv during playback
+
         self._window_timer = QTimer(self)
         self._window_timer.setInterval(WINDOW_POLL_MS)
         self._window_timer.timeout.connect(self._check_video_window)
@@ -304,11 +394,46 @@ class PlayerPage(QWidget):
         self.surface.status.setText(title)
         self.surface.status.show()
         self.surface.spinner.start()
-        self.set_immersive(False)
+        self._hide_next()
         self.surface.setFocus()
         self._window_timer.start()
 
+    def show_loading(self) -> None:
+        """Between two episodes: spinner while the next one is looked up."""
+        self.surface.status.hide()
+        self.surface.spinner.start()
+
+    def offer_next(self, item: dict[str, Any], seconds: int = NEXT_COUNTDOWN) -> None:
+        self._window_timer.stop()
+        self.surface.spinner.stop()
+        self.surface.status.hide()
+        self.surface.stop_input()
+        self._next_item = item
+        self._escape.setEnabled(True)
+        self.surface.up_next.offer(item, seconds)
+
+    @property
+    def offering_next(self) -> bool:
+        return self._next_item is not None
+
+    def _hide_next(self) -> None:
+        self._next_item = None
+        self._escape.setEnabled(False)
+        self.surface.up_next.stop()
+
+    def _on_play_now(self) -> None:
+        item = self._next_item
+        self._hide_next()
+        if item is not None:
+            self.play_next.emit(item)
+
+    def _on_cancel_next(self) -> None:
+        if self._next_item is not None:
+            self._hide_next()
+            self.next_cancelled.emit()
+
     def stop(self) -> None:
+        self._hide_next()
         self._window_timer.stop()
         self.surface.spinner.stop()
         self.surface.stop_input()

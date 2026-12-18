@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 
+import pytest
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
 
@@ -176,3 +177,65 @@ def test_video_surface_forwards_input_to_mpv(qapp) -> None:
         ("keypress", "SPACE"),
     ]
     surface.stop_input()
+
+
+def test_episode_end_offers_the_next_one(qapp, wait_until, tmp_path: Path, cfg_path: Path) -> None:  # noqa: F811
+    client = FakeClient()
+    play = FakePlay(reached_end=True)
+    cfg = logged_cfg()
+    cfg.prefs["lang"] = "vo"
+    win = make_window(cfg, client, tmp_path, play)
+    shell = win.shell
+    assert shell is not None
+    s1e5 = client.episodes_by_season[f"{client.series[0]['Id']}-season1"][4]
+    assert shell.session.play(PlayRequest(item=s1e5, auto_tracks=True))
+    page = shell.player_page
+    wait_until(lambda: page.offering_next)
+    up = page.surface.up_next
+    assert up.name.text() == "S02E01 · Épisode 1 de la saison 2"
+    assert up.countdown.text() == "Lecture dans 10 s"
+    assert shell.in_player
+    assert play.calls[0][2]["hwdec"] == "auto-safe"
+
+    up.play_button.click()  # « Lire maintenant »: resumes S02E01 where it stopped
+    wait_until(lambda: len(play.calls) == 2)
+    url = play.calls[1][0]
+    assert "season2-ep1" in url
+    assert play.calls[1][2]["start"] == pytest.approx(0.3 * 3600)
+
+    # S02E02 is offered in turn; cancelling leaves the player
+    wait_until(lambda: page.offering_next and "Épisode 2 de la saison 2" in up.name.text())
+    up.cancel_button.click()
+    assert not shell.in_player and shell.top_bar.isVisible()
+    win.close()
+
+
+def test_countdown_starts_the_next_episode(qapp, wait_until) -> None:
+    from jellyplayer.ui.player_page import PlayerPage
+
+    page = PlayerPage()
+    started: list[object] = []
+    page.play_next.connect(started.append)
+    ep = {"Id": "e2", "Name": "Suite", "SeriesName": "Série", "ParentIndexNumber": 1,
+          "IndexNumber": 2}
+    page.offer_next(ep, seconds=1)
+    assert page.surface.up_next.countdown.text() == "Lecture dans 1 s"
+    wait_until(lambda: started == [ep], timeout=3)
+    assert not page.offering_next
+
+
+def test_settings_dialog_saves_prefs(qapp, cfg_path: Path) -> None:  # noqa: F811
+    import json
+
+    from jellyplayer.ui.settings import SettingsDialog
+
+    cfg = logged_cfg()
+    dialog = SettingsDialog(cfg)
+    assert dialog.vf.isChecked() and dialog.autoplay.isChecked()
+    dialog.vo.setChecked(True)
+    dialog.fullscreen.setChecked(True)
+    dialog.autoplay.setChecked(False)
+    dialog.hwdec.setCurrentIndex(dialog.hwdec.findData("no"))
+    dialog.accept()
+    saved = json.loads(cfg_path.read_text())["prefs"]
+    assert saved == {"lang": "vo", "fullscreen": True, "hwdec": "no", "autoplay_next": False}

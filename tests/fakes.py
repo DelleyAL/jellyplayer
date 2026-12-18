@@ -224,7 +224,12 @@ class FakeClient:
 
     def episodes(self, series_id: str, season_id: str | None = None) -> list[dict[str, Any]]:
         self._check()
-        return copy.deepcopy(self.episodes_by_season.get(season_id or "", []))
+        if season_id is None:  # the whole series, seasons in order
+            return copy.deepcopy([
+                ep for sid, eps in self.episodes_by_season.items()
+                if sid.startswith(f"{series_id}-season") for ep in eps
+            ])
+        return copy.deepcopy(self.episodes_by_season.get(season_id, []))
 
     def set_played(self, item_id: str, played: bool) -> dict[str, Any]:
         self._check()

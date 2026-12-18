@@ -88,6 +88,10 @@ QToolButton#RowArrow:hover {{ background: rgba(0, 164, 220, 210); }}
 #PlayerBar {{ background: #000; }}
 #VideoSurface {{ background: #000; }}
 #VideoSurface QLabel {{ color: {MUTED}; font-size: 12pt; background: transparent; }}
+#UpNext {{ background: rgba(24, 27, 33, 235); border: 1px solid {BORDER}; border-radius: 12px; }}
+#UpNext QLabel#SectionTitle {{ color: {TEXT}; font-size: 15pt; }}
+#UpNext QLabel#ItemSeries {{ color: {ACCENT}; }}
+#SettingsTitle {{ font-size: 15pt; font-weight: 700; }}
 
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
 QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 0; }}
