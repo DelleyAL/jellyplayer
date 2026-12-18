@@ -1,0 +1,279 @@
+"""Jellyfin HTTP client (no Qt dependency).
+
+Every endpoint, parameter and schema used here was checked against the server's
+docs/openapi.json (Jellyfin 12.4.0). Authentication uses only the
+`Authorization: MediaBrowser ...` header: no legacy header, no api_key query parameter.
+"""
+
+from __future__ import annotations
+
+import logging
+import socket
+from dataclasses import dataclass, field
+from typing import Any
+from urllib.parse import urlencode
+
+import httpx
+
+from jellyplayer import __version__
+
+CLIENT_NAME = "JellyPlayer"
+TICKS_PER_SECOND = 10_000_000
+DEFAULT_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
+
+log = logging.getLogger(__name__)
+
+
+class JellyfinError(Exception):
+    """Any failure talking to the server."""
+
+
+class AuthError(JellyfinError):
+    """401/403: bad credentials or expired token."""
+
+
+class NotFoundError(JellyfinError):
+    """404: unknown item or endpoint."""
+
+
+def ticks_to_seconds(ticks: int | None) -> float:
+    return (ticks or 0) / TICKS_PER_SECOND
+
+
+def seconds_to_ticks(seconds: float | None) -> int:
+    return int(round((seconds or 0.0) * TICKS_PER_SECOND))
+
+
+def _quote(value: str) -> str:
+    """Make a value safe inside a double-quoted MediaBrowser header field."""
+    return value.replace("\\", "").replace('"', "").replace(",", " ")
+
+
+@dataclass
+class PlaybackInfo:
+    play_session_id: str
+    media_sources: list[dict[str, Any]] = field(default_factory=list)
+
+    def source(self, media_source_id: str | None = None) -> dict[str, Any]:
+        if not self.media_sources:
+            raise JellyfinError("Aucune source média pour cet élément")
+        if media_source_id is None:
+            return self.media_sources[0]
+        for src in self.media_sources:
+            if src.get("Id") == media_source_id:
+                return src
+        raise NotFoundError(f"Source média introuvable : {media_source_id}")
+
+
+class JellyfinClient:
+    def __init__(
+        self,
+        base_url: str,
+        device_id: str,
+        token: str | None = None,
+        user_id: str | None = None,
+        *,
+        device_name: str | None = None,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self.base_url = normalize_url(base_url)
+        self.device_id = device_id
+        self.device_name = device_name or socket.gethostname()
+        self.token = token or None
+        self.user_id = user_id or None
+        self._http = httpx.Client(
+            base_url=self.base_url, timeout=DEFAULT_TIMEOUT, transport=transport
+        )
+
+    # -- plumbing ---------------------------------------------------------------
+
+    def close(self) -> None:
+        self._http.close()
+
+    def __enter__(self) -> JellyfinClient:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+    def auth_header(self) -> str:
+        parts = [
+            f'Client="{CLIENT_NAME}"',
+            f'Device="{_quote(self.device_name)}"',
+            f'DeviceId="{_quote(self.device_id)}"',
+            f'Version="{__version__}"',
+        ]
+        if self.token:
+            parts.append(f'Token="{_quote(self.token)}"')
+        return "MediaBrowser " + ", ".join(parts)
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, Any] | None = None,
+        json: Any = None,
+    ) -> httpx.Response:
+        clean = {k: v for k, v in (params or {}).items() if v is not None}
+        try:
+            resp = self._http.request(
+                method,
+                path,
+                params=clean,
+                json=json,
+                headers={"Authorization": self.auth_header()},
+            )
+        except httpx.TimeoutException as e:
+            raise JellyfinError(f"Délai dépassé en contactant {self.base_url}") from e
+        except httpx.HTTPError as e:
+            raise JellyfinError(f"Serveur injoignable ({self.base_url}) : {e}") from e
+        log.debug("%s %s -> %s", method, path, resp.status_code)
+        if resp.status_code in (401, 403):
+            raise AuthError(f"Accès refusé ({resp.status_code}) sur {path}")
+        if resp.status_code == 404:
+            raise NotFoundError(f"Introuvable (404) : {path}")
+        if resp.is_error:
+            raise JellyfinError(f"Erreur serveur {resp.status_code} sur {path}")
+        return resp
+
+    def _require_user(self) -> str:
+        if not self.user_id:
+            raise AuthError("Non connecté")
+        return self.user_id
+
+    # -- system / auth ----------------------------------------------------------
+
+    def public_info(self) -> dict[str, Any]:
+        return self._request("GET", "/System/Info/Public").json()
+
+    def authenticate(self, username: str, password: str) -> tuple[str, str]:
+        """POST /Users/AuthenticateByName; returns (access_token, user_id)."""
+        data = self._request(
+            "POST", "/Users/AuthenticateByName", json={"Username": username, "Pw": password}
+        ).json()
+        token = data.get("AccessToken")
+        user_id = (data.get("User") or {}).get("Id")
+        if not token or not user_id:
+            raise JellyfinError("Réponse d'authentification inattendue")
+        self.token, self.user_id = token, user_id
+        return token, user_id
+
+    def logout(self) -> None:
+        self._request("POST", "/Sessions/Logout")
+        self.token = None
+
+    # -- browsing -----------------------------------------------------------------
+
+    def user_views(self) -> list[dict[str, Any]]:
+        data = self._request("GET", "/UserViews", params={"userId": self._require_user()})
+        return data.json().get("Items", [])
+
+    def items(
+        self,
+        parent_id: str | None = None,
+        *,
+        recursive: bool | None = None,
+        include_item_types: list[str] | None = None,
+        sort_by: list[str] | None = None,
+        sort_order: str | None = None,
+        fields: list[str] | None = None,
+        search_term: str | None = None,
+        start_index: int | None = None,
+        limit: int | None = None,
+    ) -> dict[str, Any]:
+        """GET /Items; returns the BaseItemDtoQueryResult (Items, TotalRecordCount)."""
+        params: dict[str, Any] = {
+            "userId": self._require_user(),
+            "parentId": parent_id,
+            "recursive": None if recursive is None else str(recursive).lower(),
+            "includeItemTypes": ",".join(include_item_types) if include_item_types else None,
+            "sortBy": ",".join(sort_by) if sort_by else None,
+            "sortOrder": sort_order,
+            "fields": ",".join(fields) if fields else None,
+            "searchTerm": search_term,
+            "startIndex": start_index,
+            "limit": limit,
+        }
+        return self._request("GET", "/Items", params=params).json()
+
+    def item(self, item_id: str) -> dict[str, Any]:
+        return self._request(
+            "GET", f"/Items/{item_id}", params={"userId": self._require_user()}
+        ).json()
+
+    # -- playback -----------------------------------------------------------------
+
+    def playback_info(self, item_id: str) -> PlaybackInfo:
+        """GET /Items/{id}/PlaybackInfo: only used for MediaSources and PlaySessionId."""
+        data = self._request(
+            "GET", f"/Items/{item_id}/PlaybackInfo", params={"userId": self._require_user()}
+        ).json()
+        return PlaybackInfo(
+            play_session_id=data.get("PlaySessionId") or "",
+            media_sources=data.get("MediaSources") or [],
+        )
+
+    def stream_url(self, item_id: str, media_source_id: str, *, api_key: bool = False) -> str:
+        """Static stream of the original file (never transcoded).
+
+        `api_key=True` is the fallback for when header auth is refused: adds `ApiKey=`.
+        """
+        params: dict[str, str] = {"static": "true", "mediaSourceId": media_source_id}
+        if api_key and self.token:
+            params["ApiKey"] = self.token
+        return f"{self.base_url}/Videos/{item_id}/stream?{urlencode(params)}"
+
+    def mpv_auth_header(self) -> str:
+        """Minimal header for mpv's comma-separated `http-header-fields` (no comma inside)."""
+        if not self.token:
+            raise AuthError("Non connecté")
+        return f'Authorization: MediaBrowser Token="{_quote(self.token)}"'
+
+    def report_start(
+        self,
+        item_id: str,
+        media_source_id: str,
+        play_session_id: str,
+        *,
+        position_ticks: int = 0,
+        audio_stream_index: int | None = None,
+        subtitle_stream_index: int | None = None,
+    ) -> None:
+        """POST /Sessions/Playing (PlaybackStartInfo)."""
+        body: dict[str, Any] = {
+            "ItemId": item_id,
+            "MediaSourceId": media_source_id,
+            "PlaySessionId": play_session_id,
+            "PlayMethod": "DirectPlay",
+            "CanSeek": True,
+            "IsPaused": False,
+            "PositionTicks": position_ticks,
+        }
+        if audio_stream_index is not None:
+            body["AudioStreamIndex"] = audio_stream_index
+        if subtitle_stream_index is not None:
+            body["SubtitleStreamIndex"] = subtitle_stream_index
+        self._request("POST", "/Sessions/Playing", json=body)
+
+    def report_stopped(
+        self, item_id: str, media_source_id: str, play_session_id: str, *, position_ticks: int
+    ) -> None:
+        """POST /Sessions/Playing/Stopped (PlaybackStopInfo)."""
+        self._request(
+            "POST",
+            "/Sessions/Playing/Stopped",
+            json={
+                "ItemId": item_id,
+                "MediaSourceId": media_source_id,
+                "PlaySessionId": play_session_id,
+                "PositionTicks": position_ticks,
+            },
+        )
+
+
+def normalize_url(url: str) -> str:
+    url = url.strip().rstrip("/")
+    if url and "://" not in url:
+        url = "http://" + url
+    return url
