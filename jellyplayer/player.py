@@ -11,17 +11,16 @@ from __future__ import annotations
 import logging
 import os
 import queue
-import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
-from pathlib import Path
 from types import ModuleType
 from typing import Any, Protocol
 
 from jellyplayer.api import JellyfinError, seconds_to_ticks
+from jellyplayer.paths import vendor_dir
 from jellyplayer.segments import Zone, zone_at
 from jellyplayer.tracks import mpv_track_id, selected_jellyfin_index
 
@@ -32,10 +31,6 @@ _mpv: ModuleType | None = None
 PROGRESS_INTERVAL = 10.0
 
 
-def vendor_dir() -> Path:
-    if getattr(sys, "frozen", False):  # PyInstaller one-folder build
-        return Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent)) / "vendor"
-    return Path(__file__).resolve().parent.parent / "vendor"
 
 
 def load_mpv() -> ModuleType:

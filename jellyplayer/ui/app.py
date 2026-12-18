@@ -1,22 +1,50 @@
-"""Entry point of the graphical app: `python -m jellyplayer`."""
+"""Entry point of the graphical app: `python -m jellyplayer` or JellyPlayer.exe."""
 
 from __future__ import annotations
 
 import logging
 import sys
+from logging.handlers import RotatingFileHandler
 
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from jellyplayer import config
+from jellyplayer import config, paths
 from jellyplayer.ui import theme, workers
 from jellyplayer.ui.main_window import MainWindow
 
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s : %(message)s"
+
+
+def setup_logging() -> None:
+    """Log to %LOCALAPPDATA%\\JellyPlayer\\logs (the .exe has no console), and to the
+    console when there is one. The token is never logged."""
+    handlers: list[logging.Handler] = []
+    try:
+        log_dir = paths.log_dir()
+        log_dir.mkdir(parents=True, exist_ok=True)
+        handlers.append(
+            RotatingFileHandler(
+                log_dir / "jellyplayer.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8"
+            )
+        )
+    except OSError:
+        pass
+    if sys.stderr is not None:  # None in the windowed .exe
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.INFO, format=LOG_FORMAT, handlers=handlers, force=True)
+    # Only warnings from the HTTP libraries (their INFO lines list every request).
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+
 
 def main(argv: list[str] | None = None) -> int:
-    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s : %(message)s")
+    setup_logging()
     app = QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName(config.APP_NAME)
     app.setApplicationDisplayName(config.APP_NAME)
+    if paths.icon_path().exists():
+        app.setWindowIcon(QIcon(str(paths.icon_path())))
     theme.apply(app)
     window = MainWindow(config.load())
     window.show()
