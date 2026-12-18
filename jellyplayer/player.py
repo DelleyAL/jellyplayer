@@ -2,8 +2,8 @@
 
 python-mpv callbacks run in mpv's event thread: they only push events into a queue.
 `play()` drains that queue in the caller's thread and hands each event, with a fresh
-PlaybackState snapshot, to `on_event` (e.g. a Reporter). In phase 3 the same events
-will be forwarded to Qt through Signals.
+PlaybackState snapshot, to `on_event` (e.g. a Reporter). The UI runs `play()` in a
+worker thread and forwards what it needs to Qt through Signals.
 """
 
 from __future__ import annotations
@@ -12,8 +12,9 @@ import logging
 import os
 import queue
 import sys
+import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -21,7 +22,7 @@ from types import ModuleType
 from typing import Any, Protocol
 
 from jellyplayer.api import JellyfinError, seconds_to_ticks
-from jellyplayer.tracks import selected_jellyfin_index
+from jellyplayer.tracks import mpv_track_id, selected_jellyfin_index
 
 log = logging.getLogger(__name__)
 
@@ -72,6 +73,83 @@ class PlaybackState:
     error: str | None = None
 
 
+class PlayerHandle:
+    """Lets another thread close the mpv window (e.g. when the UI quits)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._player: Any = None
+        self._stop_requested = False
+
+    def _attach(self, player: Any) -> None:
+        with self._lock:
+            self._player = player
+            stop = self._stop_requested
+        if stop:
+            self._quit(player)
+
+    def _detach(self) -> None:
+        with self._lock:
+            self._player = None
+
+    @staticmethod
+    def _quit(player: Any) -> None:
+        try:
+            player.command("quit")
+        except Exception:  # core already gone
+            pass
+
+    def stop(self) -> None:
+        with self._lock:
+            self._stop_requested = True
+            player = self._player
+        if player is not None:
+            self._quit(player)
+
+
+@dataclass(frozen=True)
+class ExternalSub:
+    url: str
+    title: str = ""
+    lang: str = ""
+
+
+def apply_tracks(
+    player: Any,
+    streams: list[dict[str, Any]],
+    *,
+    external_subs: list[ExternalSub] | None = None,
+    external: Mapping[str, int] | None = None,
+    audio_index: int | None = None,
+    subtitle_index: int | None = None,
+) -> None:
+    """Load external subtitles, then select the chosen Jellyfin streams.
+
+    `audio_index` None keeps mpv's choice; `subtitle_index` None turns subtitles off.
+    Runs at `file-loaded`, in the thread that called `play()`.
+    """
+    for sub in external_subs or []:
+        try:
+            player.command("sub-add", sub.url, "auto", sub.title, sub.lang)
+        except Exception as e:
+            log.warning("Sous-titre externe non chargé : %s", e)
+    tracks = list(player.track_list or [])
+    if audio_index is not None:
+        aid = mpv_track_id(streams, tracks, audio_index, external)
+        if aid is not None:
+            player.aid = aid
+        else:
+            log.warning("Piste audio #%s introuvable dans mpv", audio_index)
+    if subtitle_index is None:
+        player.sid = "no"
+    else:
+        sid = mpv_track_id(streams, tracks, subtitle_index, external)
+        if sid is not None:
+            player.sid = sid
+        else:
+            log.warning("Sous-titre #%s introuvable dans mpv", subtitle_index)
+
+
 def play(
     url: str,
     http_headers: list[str],
@@ -80,12 +158,16 @@ def play(
     start: float | None = None,
     fullscreen: bool = False,
     on_event: Callable[[Event, PlaybackState], None] | None = None,
+    on_loaded: Callable[[Any], None] | None = None,
+    handle: PlayerHandle | None = None,
     tick_interval: float = PROGRESS_INTERVAL,
 ) -> PlaybackState:
     """Play `url` in a new mpv window and block until it is closed or the file ends.
 
     `on_event` runs in the caller's thread: on LOADED, every `tick_interval` seconds
-    (TICK), and on pause toggle, seek or track change.
+    (TICK), and on pause toggle, seek or track change. `on_loaded(mpv_player)` runs in
+    the caller's thread at LOADED, before `on_event` (track selection). `handle.stop()`
+    closes the window from any thread.
     """
     mpv = load_mpv()
     for h in http_headers:
@@ -179,6 +261,8 @@ def play(
         if tracks:
             state.tracks = list(tracks)
 
+    if handle is not None:
+        handle._attach(player)
     try:
         player.play(url)
         next_tick = time.monotonic() + tick_interval
@@ -194,10 +278,17 @@ def play(
                 break
             if ev is Event.LOADED:
                 next_tick = time.monotonic() + tick_interval
+                if on_loaded:
+                    try:
+                        on_loaded(player)
+                    except Exception:
+                        log.exception("Sélection des pistes impossible")
             snapshot()
             if on_event:
                 on_event(ev, state)
     finally:
+        if handle is not None:
+            handle._detach()
         player.terminate()
 
     if state.reached_end and state.duration:
@@ -224,9 +315,11 @@ class Reporter:
         media_source_id: str,
         play_session_id: str,
         media_streams: list[dict[str, Any]],
+        external: Mapping[str, int] | None = None,
     ) -> None:
         self.client = client
         self.media_streams = media_streams
+        self.external = dict(external or {})
         self.ids = (item_id, media_source_id, play_session_id)
         self.started = False
         self.last_state: PlaybackState | None = None
@@ -245,10 +338,10 @@ class Reporter:
             "position_ticks": seconds_to_ticks(state.position),
             "is_paused": state.paused,
             "audio_stream_index": selected_jellyfin_index(
-                self.media_streams, state.tracks, "audio"
+                self.media_streams, state.tracks, "audio", self.external
             ),
             "subtitle_stream_index": selected_jellyfin_index(
-                self.media_streams, state.tracks, "sub"
+                self.media_streams, state.tracks, "sub", self.external
             ),
         }
         if event is Event.LOADED or not self.started:

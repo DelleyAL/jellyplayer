@@ -10,10 +10,15 @@ streams are shifted by the number of external streams:
 Rule: Jellyfin Index = ff-index + number of external streams, checked against the
 stream type. If the check fails (unexpected layout), fall back to matching the n-th
 embedded mpv track of a type with the n-th embedded Jellyfin stream of that type.
+
+External subtitles are loaded in mpv with `sub-add <url>`: mpv reports them with
+`external: true` and `external-filename: <url>`, and `external` (url -> Jellyfin Index)
+maps them back.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 MPV_TO_JELLYFIN_TYPE = {"video": "Video", "audio": "Audio", "sub": "Subtitle"}
@@ -44,11 +49,20 @@ def external_count(streams: list[Stream]) -> int:
     return sum(1 for s in streams if s.get("IsExternal"))
 
 
-def jellyfin_index(streams: list[Stream], tracks: list[Track], track: Track) -> int | None:
-    """Jellyfin `Index` of an embedded mpv `track` (one of `tracks`), None if unmappable."""
+def jellyfin_index(
+    streams: list[Stream],
+    tracks: list[Track],
+    track: Track,
+    external: Mapping[str, int] | None = None,
+) -> int | None:
+    """Jellyfin `Index` of mpv `track` (one of `tracks`), None if unmappable."""
     kind = track.get("type") or ""
     jf_type = MPV_TO_JELLYFIN_TYPE.get(kind)
-    if jf_type is None or not _is_embedded_track(track):
+    if jf_type is None:
+        return None
+    if track.get("external"):
+        return (external or {}).get(track.get("external-filename") or "")
+    if not _is_embedded_track(track):
         return None
 
     target = int(track["ff-index"]) + external_count(streams)
@@ -66,17 +80,27 @@ def jellyfin_index(streams: list[Stream], tracks: list[Track], track: Track) -> 
     return None
 
 
-def selected_jellyfin_index(streams: list[Stream], tracks: list[Track], kind: str) -> int | None:
+def selected_jellyfin_index(
+    streams: list[Stream],
+    tracks: list[Track],
+    kind: str,
+    external: Mapping[str, int] | None = None,
+) -> int | None:
     """Jellyfin Index of the selected mpv track of `kind` ("audio" / "sub"), None if none."""
     for t in tracks:
         if t.get("type") == kind and t.get("selected"):
-            return jellyfin_index(streams, tracks, t)
+            return jellyfin_index(streams, tracks, t, external)
     return None
 
 
-def mpv_track_id(streams: list[Stream], tracks: list[Track], index: int) -> int | None:
+def mpv_track_id(
+    streams: list[Stream],
+    tracks: list[Track],
+    index: int,
+    external: Mapping[str, int] | None = None,
+) -> int | None:
     """mpv track id (value for aid/sid) of the Jellyfin stream `index`, None if not found."""
     for t in tracks:
-        if jellyfin_index(streams, tracks, t) == index:
+        if jellyfin_index(streams, tracks, t, external) == index:
             return int(t["id"])
     return None

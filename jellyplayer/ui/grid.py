@@ -1,0 +1,635 @@
+"""Poster grids and rows: one model / delegate / view trio used everywhere.
+
+Images are requested lazily when a card is painted, so a library of thousands of items
+never blocks the UI; the model repaints a card when its image arrives.
+"""
+
+from __future__ import annotations
+
+import math
+import zlib
+from dataclasses import dataclass
+from typing import Any
+
+from PySide6.QtCore import (
+    QAbstractListModel,
+    QModelIndex,
+    QPersistentModelIndex,
+    QPointF,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    Signal,
+)
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QKeyEvent,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QPixmap,
+    QResizeEvent,
+    QWheelEvent,
+)
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QListView,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from jellyplayer.api import JellyfinError
+from jellyplayer.ui import theme
+from jellyplayer.ui.images import ImageCache, ImageRef, poster_ref, thumb_ref
+from jellyplayer.ui.labels import card_subtitle, card_title, is_played, progress, unplayed_count
+
+Item = dict[str, Any]
+ITEM_ROLE = Qt.ItemDataRole.UserRole + 1
+PAGE_SIZE = 120
+GAP = 14
+PAD = 4
+TEXT_H = 44
+RADIUS = 8.0
+
+
+@dataclass(frozen=True)
+class CardKind:
+    name: str
+    image_w: int
+    image_h: int
+
+    @property
+    def size(self) -> QSize:
+        return QSize(self.image_w + 2 * PAD, self.image_h + TEXT_H + 2 * PAD)
+
+    def ref(self, item: Item) -> ImageRef | None:
+        # Ask for 2x the logical size: sharp on high-DPI screens.
+        if self.name == "poster":
+            return poster_ref(item, self.image_h * 2)
+        return thumb_ref(item, self.image_w * 2)
+
+
+POSTER = CardKind("poster", 150, 225)
+THUMB = CardKind("thumb", 256, 144)
+
+
+class ItemsModel(QAbstractListModel):
+    def __init__(
+        self, images: ImageCache, kind: CardKind, context: str = "default", parent: Any = None
+    ) -> None:
+        super().__init__(parent)
+        self.images = images
+        self.kind = kind
+        self.context = context
+        self._items: list[Item] = []
+        self._refs: list[ImageRef | None] = []
+        self._rows_by_key: dict[str, list[int]] = {}
+        images.loaded.connect(self._on_image_loaded)
+
+    # -- content ----------------------------------------------------------------------
+
+    @property
+    def items(self) -> list[Item]:
+        return list(self._items)
+
+    def _index_refs(self, start: int) -> None:
+        for row in range(start, len(self._items)):
+            ref = self.kind.ref(self._items[row])
+            self._refs.append(ref)
+            if ref is not None:
+                self._rows_by_key.setdefault(ref.key, []).append(row)
+
+    def set_items(self, items: list[Item]) -> None:
+        self.beginResetModel()
+        self._items = list(items)
+        self._refs = []
+        self._rows_by_key = {}
+        self._index_refs(0)
+        self.endResetModel()
+
+    def append_items(self, items: list[Item]) -> None:
+        if not items:
+            return
+        start = len(self._items)
+        self.beginInsertRows(QModelIndex(), start, start + len(items) - 1)
+        self._items.extend(items)
+        self._index_refs(start)
+        self.endInsertRows()
+
+    def clear(self) -> None:
+        self.set_items([])
+
+    def update_item(self, item: Item) -> bool:
+        """Replace the item(s) with the same Id (fresh user data); True if found."""
+        found = False
+        for row, old in enumerate(self._items):
+            if old.get("Id") == item.get("Id"):
+                merged = dict(old)
+                merged.update(item)
+                self._items[row] = merged
+                idx = self.index(row)
+                self.dataChanged.emit(idx, idx)
+                found = True
+        return found
+
+    # -- Qt model API -------------------------------------------------------------------
+
+    def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008, N802
+        return 0 if parent.isValid() else len(self._items)
+
+    def data(self, index: QModelIndex | QPersistentModelIndex, role: int = 0) -> Any:
+        if not index.isValid() or index.row() >= len(self._items):
+            return None
+        item = self._items[index.row()]
+        if role == Qt.ItemDataRole.DisplayRole:
+            return card_title(item, self.context)
+        if role == Qt.ItemDataRole.ToolTipRole:
+            sub = card_subtitle(item, self.context)
+            title = card_title(item, self.context)
+            return f"{title}\n{sub}" if sub else title
+        if role == ITEM_ROLE:
+            return item
+        return None
+
+    def pixmap(self, row: int) -> QPixmap | None:
+        if 0 <= row < len(self._refs):
+            return self.images.get(self._refs[row])
+        return None
+
+    def _on_image_loaded(self, key: str) -> None:
+        for row in self._rows_by_key.get(key, []):
+            idx = self.index(row)
+            self.dataChanged.emit(idx, idx, [Qt.ItemDataRole.DecorationRole])
+
+
+# -- painting ---------------------------------------------------------------------------
+
+
+def draw_cover(painter: QPainter, target: QRectF, pix: QPixmap) -> None:
+    """Draw `pix` filling `target`, cropped to its aspect ratio (centered)."""
+    sw, sh = pix.width(), pix.height()
+    if sw <= 0 or sh <= 0:
+        return
+    ratio = target.width() / target.height()
+    if sw / sh > ratio:
+        w = sh * ratio
+        src = QRectF((sw - w) / 2, 0, w, sh)
+    else:
+        h = sw / ratio
+        src = QRectF(0, (sh - h) / 2, sw, h)
+    painter.drawPixmap(target, pix, src)
+
+
+def placeholder_color(text: str) -> QColor:
+    hue = zlib.crc32(text.encode("utf-8")) % 360
+    return QColor.fromHsl(hue, 60, 46)
+
+
+def draw_placeholder(painter: QPainter, target: QRectF, title: str) -> None:
+    base = placeholder_color(title)
+    grad = QLinearGradient(target.topLeft(), target.bottomRight())
+    grad.setColorAt(0, base.darker(170))
+    grad.setColorAt(1, base.darker(320))
+    painter.fillRect(target, grad)
+    painter.setPen(QColor(255, 255, 255, 190))
+    font = QFont(painter.font())
+    font.setPointSizeF(11)
+    font.setBold(True)
+    painter.setFont(font)
+    painter.drawText(
+        target.adjusted(12, 12, -12, -12),
+        int(Qt.AlignmentFlag.AlignCenter) | int(Qt.TextFlag.TextWordWrap),
+        title,
+    )
+
+
+def draw_check_badge(painter: QPainter, center: QPointF) -> None:
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(theme.ACCENT))
+    painter.drawEllipse(center, 11, 11)
+    pen = QPen(QColor("white"), 2.2)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+    path = QPainterPath(center + QPointF(-5, 0.5))
+    path.lineTo(center + QPointF(-1.5, 4))
+    path.lineTo(center + QPointF(5, -3.5))
+    painter.setBrush(Qt.BrushStyle.NoBrush)
+    painter.drawPath(path)
+
+
+def draw_count_badge(painter: QPainter, top_right: QPointF, count: int) -> None:
+    text = str(count) if count < 100 else "99+"
+    font = QFont(painter.font())
+    font.setPointSizeF(9)
+    font.setBold(True)
+    painter.setFont(font)
+    w = max(22, QFontMetrics(font).horizontalAdvance(text) + 12)
+    rect = QRectF(top_right.x() - w, top_right.y(), w, 22)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(theme.ACCENT))
+    painter.drawRoundedRect(rect, 11, 11)
+    painter.setPen(QColor("white"))
+    painter.drawText(rect, int(Qt.AlignmentFlag.AlignCenter), text)
+
+
+class CardDelegate(QStyledItemDelegate):
+    def __init__(self, kind: CardKind, parent: Any = None) -> None:
+        super().__init__(parent)
+        self.kind = kind
+
+    def sizeHint(self, option: QStyleOptionViewItem, index: Any) -> QSize:  # noqa: N802
+        return self.kind.size
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: Any) -> None:
+        model = index.model()
+        item: Item = index.data(ITEM_ROLE) or {}
+        context = getattr(model, "context", "default")
+        rect: QRect = option.rect  # type: ignore[attr-defined]
+        state = option.state  # type: ignore[attr-defined]
+        k = self.kind
+        x = rect.x() + (rect.width() - k.image_w) / 2
+        img = QRectF(x, rect.y() + PAD, k.image_w, k.image_h)
+
+        painter.save()
+        painter.setRenderHints(
+            QPainter.RenderHint.Antialiasing
+            | QPainter.RenderHint.SmoothPixmapTransform
+            | QPainter.RenderHint.TextAntialiasing
+        )
+        clip = QPainterPath()
+        clip.addRoundedRect(img, RADIUS, RADIUS)
+        painter.setClipPath(clip)
+        pix = model.pixmap(index.row()) if hasattr(model, "pixmap") else None
+        title = card_title(item, context)
+        if pix is not None and not pix.isNull():
+            draw_cover(painter, img, pix)
+        else:
+            draw_placeholder(painter, img, title)
+
+        frac = progress(item)
+        if frac > 0:
+            bar = QRectF(img.left(), img.bottom() - 5, img.width(), 5)
+            painter.fillRect(bar, QColor(0, 0, 0, 170))
+            done = QRectF(bar.left(), bar.top(), bar.width() * frac, 5)
+            painter.fillRect(done, QColor(theme.ACCENT))
+        painter.setClipping(False)
+
+        hovered = bool(state & QStyle.StateFlag.State_MouseOver)
+        focused = bool(state & QStyle.StateFlag.State_Selected) and bool(
+            state & QStyle.StateFlag.State_HasFocus
+        )
+        if hovered or focused:
+            painter.setPen(QPen(QColor(theme.ACCENT), 2.5))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(img.adjusted(1, 1, -1, -1), RADIUS, RADIUS)
+
+        if is_played(item):
+            draw_check_badge(painter, QPointF(img.right() - 17, img.top() + 17))
+        elif item.get("Type") in ("Series", "Season") and unplayed_count(item):
+            draw_count_badge(painter, QPointF(img.right() - 6, img.top() + 6), unplayed_count(item))
+
+        text_rect = QRectF(rect.x() + PAD, img.bottom() + 6, rect.width() - 2 * PAD, 18)
+        font = QFont(option.font)  # type: ignore[attr-defined]
+        font.setPointSizeF(max(font.pointSizeF(), 9.5))
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(QColor(theme.TEXT))
+        fm = QFontMetrics(font)
+        align = int(Qt.AlignmentFlag.AlignLeft) | int(Qt.AlignmentFlag.AlignVCenter)
+        elided = fm.elidedText(title, Qt.TextElideMode.ElideRight, int(text_rect.width()))
+        painter.drawText(text_rect, align, elided)
+        sub = card_subtitle(item, context)
+        if sub:
+            font.setBold(False)
+            font.setPointSizeF(font.pointSizeF() - 0.5)
+            painter.setFont(font)
+            painter.setPen(QColor(theme.MUTED))
+            sub_rect = text_rect.translated(0, 19)
+            painter.drawText(
+                sub_rect,
+                align,
+                QFontMetrics(font).elidedText(
+                    sub, Qt.TextElideMode.ElideRight, int(sub_rect.width())
+                ),
+            )
+        painter.restore()
+
+
+# -- views ------------------------------------------------------------------------------
+
+
+class CardView(QListView):
+    """Grid of cards. `horizontal=True` gives a single scrolling row (home page);
+    `expanding=True` grows to show every card (no own scrollbar, inside a page)."""
+
+    item_activated = Signal(object)
+    near_end = Signal()
+
+    def __init__(
+        self,
+        model: ItemsModel,
+        *,
+        horizontal: bool = False,
+        expanding: bool = False,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.horizontal = horizontal
+        self.expanding = expanding
+        kind = model.kind
+        self.setModel(model)
+        self.setItemDelegate(CardDelegate(kind, self))
+        self.setViewMode(QListView.ViewMode.IconMode)
+        self.setMovement(QListView.Movement.Static)
+        self.setDragEnabled(False)
+        self.setUniformItemSizes(True)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.setMouseTracking(True)
+        self.viewport().setAttribute(Qt.WidgetAttribute.WA_Hover)
+        self.viewport().setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setGridSize(kind.size + QSize(GAP, GAP))
+        self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.setFlow(QListView.Flow.LeftToRight)
+        if horizontal:
+            self.setWrapping(False)
+            self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+            self.setFixedHeight(self.gridSize().height() + 14)
+        else:
+            self.setWrapping(True)
+            self.setResizeMode(QListView.ResizeMode.Adjust)
+            self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self.verticalScrollBar().setSingleStep(40)
+            self.verticalScrollBar().valueChanged.connect(self._check_near_end)
+            if expanding:
+                self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+                model.modelReset.connect(self._fit_height)
+                model.rowsInserted.connect(self._fit_height)
+                self._fit_height()
+        self.clicked.connect(self._emit_item)
+
+    def _emit_item(self, index: QModelIndex) -> None:
+        item = index.data(ITEM_ROLE)
+        if item:
+            self.item_activated.emit(item)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.currentIndex().isValid():
+            self._emit_item(self.currentIndex())
+            return
+        super().keyPressEvent(event)
+
+    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
+        if self.horizontal and event.angleDelta().x() == 0:
+            bar = self.horizontalScrollBar()
+            at_edge = (event.angleDelta().y() > 0 and bar.value() == bar.minimum()) or (
+                event.angleDelta().y() < 0 and bar.value() == bar.maximum()
+            )
+            if not at_edge:
+                bar.setValue(bar.value() - event.angleDelta().y())
+                event.accept()
+                return
+            event.ignore()  # let the page scroll vertically
+            return
+        if self.expanding:
+            event.ignore()
+            return
+        super().wheelEvent(event)
+
+    def _check_near_end(self, value: int) -> None:
+        bar = self.verticalScrollBar()
+        if bar.maximum() > 0 and value >= bar.maximum() - 2 * self.gridSize().height():
+            self.near_end.emit()
+
+    def columns(self) -> int:
+        return max(1, self.viewport().width() // self.gridSize().width())
+
+    def _fit_height(self, *_: Any) -> None:
+        rows = math.ceil(self.model().rowCount() / self.columns()) if self.model() else 0
+        self.setFixedHeight(max(1, rows) * self.gridSize().height() + 8)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self.expanding:
+            self._fit_height()
+
+
+# -- library / search page --------------------------------------------------------------
+
+SORTS: list[tuple[str, list[str], str]] = [
+    ("Nom", ["SortName"], "Ascending"),
+    ("Date d'ajout", ["DateCreated", "SortName"], "Descending"),
+    ("Année", ["ProductionYear", "SortName"], "Descending"),
+    ("Note", ["CommunityRating", "SortName"], "Descending"),
+]
+
+
+def library_query(view: Item) -> dict[str, Any]:
+    """Item query showing a library's content (movies, series, or plain folders)."""
+    ctype = view.get("CollectionType")
+    if ctype == "movies":
+        return {"include_item_types": ["Movie"], "recursive": True}
+    if ctype == "tvshows":
+        return {"include_item_types": ["Series"], "recursive": True}
+    return {}
+
+
+class GridPage(QWidget):
+    """Poster grid of a library, a folder or search results, with filter and sort."""
+
+    item_activated = Signal(object)
+
+    def __init__(
+        self,
+        session: Any,
+        title: str,
+        *,
+        parent_id: str | None = None,
+        include_item_types: list[str] | None = None,
+        recursive: bool | None = None,
+        search_term: str | None = None,
+        show_tools: bool = True,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.session = session
+        self.parent_id = parent_id
+        self.include_item_types = include_item_types
+        self.recursive = recursive
+        self.search_term = search_term
+        self._generation = 0
+        self._loading = False
+        self._total: int | None = None
+        self._sort_index = 0
+        self._descending = SORTS[0][2] == "Descending"
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(28, 20, 16, 0)
+        layout.setSpacing(12)
+
+        header = QHBoxLayout()
+        self.title_label = QLabel(title)
+        self.title_label.setObjectName("PageTitle")
+        self.count_label = QLabel("")
+        self.count_label.setObjectName("Muted")
+        header.addWidget(self.title_label)
+        header.addSpacing(10)
+        header.addWidget(self.count_label, 0, Qt.AlignmentFlag.AlignBottom)
+        header.addStretch(1)
+
+        self.filter_edit = QLineEdit()
+        self.filter_edit.setPlaceholderText("Filtrer…")
+        self.filter_edit.setClearButtonEnabled(True)
+        self.filter_edit.setFixedWidth(220)
+        self.sort_combo = QComboBox()
+        for label, _, _ in SORTS:
+            self.sort_combo.addItem(label)
+        self.order_button = QToolButton()
+        self.order_button.setToolTip("Inverser l'ordre")
+        self._update_order_button()
+        if show_tools:
+            header.addWidget(self.filter_edit)
+            header.addWidget(self.sort_combo)
+            header.addWidget(self.order_button)
+        else:
+            for w in (self.filter_edit, self.sort_combo, self.order_button):
+                w.hide()
+        layout.addLayout(header)
+
+        self.status = QLabel("Chargement…")
+        self.status.setObjectName("Status")
+        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(self.status)
+
+        self.model = ItemsModel(session.images, POSTER, parent=self)
+        self.view = CardView(self.model)
+        self.view.item_activated.connect(self.item_activated)
+        self.view.near_end.connect(self._fetch_more)
+        layout.addWidget(self.view, 1)
+
+        self._filter_timer = QTimer(self)
+        self._filter_timer.setSingleShot(True)
+        self._filter_timer.setInterval(300)
+        self._filter_timer.timeout.connect(self.reload)
+        self.filter_edit.textChanged.connect(lambda _t: self._filter_timer.start())
+        self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
+        self.order_button.clicked.connect(self._toggle_order)
+
+        self.reload()
+
+    # -- query ------------------------------------------------------------------------
+
+    def _on_sort_changed(self, index: int) -> None:
+        self._sort_index = index
+        self._descending = SORTS[index][2] == "Descending"
+        self._update_order_button()
+        self.reload()
+
+    def _toggle_order(self) -> None:
+        self._descending = not self._descending
+        self._update_order_button()
+        self.reload()
+
+    def _update_order_button(self) -> None:
+        self.order_button.setText("↓" if self._descending else "↑")
+
+    def _query(self, start: int) -> dict[str, Any]:
+        term = self.search_term or self.filter_edit.text().strip() or None
+        return {
+            "parent_id": self.parent_id,
+            "recursive": True if term and self.parent_id else self.recursive,
+            "include_item_types": self.include_item_types,
+            "sort_by": SORTS[self._sort_index][1],
+            "sort_order": "Descending" if self._descending else "Ascending",
+            "search_term": term,
+            "start_index": start,
+            "limit": PAGE_SIZE,
+        }
+
+    def reload(self) -> None:
+        self._generation += 1
+        self._loading = False
+        self._total = None
+        self.model.clear()
+        self._set_status("Chargement…")
+        self._fetch_more()
+
+    def _fetch_more(self) -> None:
+        loaded = self.model.rowCount()
+        if self._loading or (self._total is not None and loaded >= self._total):
+            return
+        self._loading = True
+        gen = self._generation
+        query = self._query(loaded)
+        client = self.session.client
+        self.session.run(
+            lambda: client.items(**query),
+            lambda result: self._on_page(gen, result),
+            lambda exc: self._on_error(gen, exc),
+            owner=self,
+        )
+
+    def _on_page(self, gen: int, result: dict[str, Any]) -> None:
+        if gen != self._generation:
+            return
+        self._loading = False
+        items = result.get("Items") or []
+        self._total = int(result.get("TotalRecordCount", len(items)))
+        if not items:
+            self._total = self.model.rowCount()
+        self.model.append_items(items)
+        n = self._total
+        self.count_label.setText(f"{n} élément{'s' if n > 1 else ''}")
+        if self.model.rowCount() == 0:
+            self._set_status("Aucun résultat." if self._query(0)["search_term"] else "Vide.")
+        else:
+            self._set_status(None)
+            # A page may not fill a large window: keep loading until it scrolls.
+            QTimer.singleShot(0, self._fill_viewport)
+
+    def _fill_viewport(self) -> None:
+        bar = self.view.verticalScrollBar()
+        if bar.maximum() == 0 or bar.value() >= bar.maximum() - 2 * self.view.gridSize().height():
+            self._fetch_more()
+
+    def _set_status(self, text: str | None, *, error: bool = False) -> None:
+        if text is None:
+            self.status.hide()
+            return
+        self.status.setText(text)
+        self.status.setObjectName("Error" if error else "Status")
+        self.status.style().unpolish(self.status)
+        self.status.style().polish(self.status)
+        self.status.show()
+
+    def _on_error(self, gen: int, exc: Exception) -> None:
+        if gen != self._generation:
+            return
+        self._loading = False
+        msg = str(exc) if isinstance(exc, JellyfinError) else f"Erreur : {exc}"
+        self._set_status(msg, error=True)
+
+    def refresh(self, item_id: str | None = None) -> None:
+        """Update one item's user data (played / progress) without reloading the grid."""
+        if not item_id:
+            return
+        if not any(it.get("Id") == item_id for it in self.model.items):
+            return
+        client = self.session.client
+        self.session.run(lambda: client.item(item_id), self.model.update_item, owner=self)

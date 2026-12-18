@@ -1,0 +1,72 @@
+"""Everything a logged-in UI needs: config, API client, image cache, playback."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QObject, Signal
+
+from jellyplayer import config
+from jellyplayer.api import AuthError, JellyfinClient
+from jellyplayer.ui import workers
+from jellyplayer.ui.images import ImageCache, ImageRef
+from jellyplayer.ui.playback import PlaybackController
+
+log = logging.getLogger(__name__)
+
+
+class Session(QObject):
+    auth_failed = Signal(str)  # token refused: back to the login screen
+    item_changed = Signal(str)  # an item's user data changed (played, position)
+
+    def __init__(
+        self,
+        cfg: config.Config,
+        client: JellyfinClient,
+        *,
+        cache_dir: Path | None = None,
+        playback: PlaybackController | None = None,
+    ) -> None:
+        super().__init__()
+        self.cfg = cfg
+        self.client = client
+        self.images = ImageCache(self._fetch_image, cache_dir)
+        self.playback = playback or PlaybackController(client)
+        self._closed = False
+
+    def _fetch_image(self, ref: ImageRef) -> bytes:
+        url = self.client.image_url(
+            ref.item_id,
+            ref.image_type,
+            tag=ref.tag,
+            max_width=ref.max_width,
+            max_height=ref.max_height,
+        )
+        return self.client.get_bytes(url)
+
+    def run(
+        self,
+        fn: Callable[[], Any],
+        on_done: Callable[[Any], None] | None = None,
+        on_error: Callable[[Exception], None] | None = None,
+        *,
+        owner: QObject | None = None,
+    ) -> None:
+        """workers.run, plus: an AuthError anywhere sends the user back to login."""
+
+        def error(exc: Exception) -> None:
+            if isinstance(exc, AuthError) and not self._closed:
+                self.auth_failed.emit(str(exc))
+            if on_error is not None:
+                on_error(exc)
+            elif not isinstance(exc, AuthError):
+                log.warning("%s", exc)
+
+        workers.run(fn, on_done, error, owner=owner)
+
+    def close(self) -> None:
+        self._closed = True
+        self.playback.stop()

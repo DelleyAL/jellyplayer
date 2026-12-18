@@ -1,0 +1,163 @@
+"""Starts mpv from the UI.
+
+The whole playback (PlaybackInfo, mpv loop, progress reports) runs in a dedicated
+thread: python-mpv callbacks and HTTP never touch the UI thread. Results come back to Qt
+only through Signals of this QObject (which lives in the UI thread).
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from PySide6.QtCore import QObject, Signal, Slot
+
+from jellyplayer import player
+from jellyplayer.api import JellyfinClient
+from jellyplayer.player import ExternalSub, PlaybackState, PlayerHandle
+from jellyplayer.ui.labels import playback_title
+
+log = logging.getLogger(__name__)
+
+Item = dict[str, Any]
+
+
+@dataclass
+class PlayRequest:
+    item: Item
+    media_source_id: str | None = None
+    audio_index: int | None = None
+    subtitle_index: int | None = None
+    start: float = 0.0
+    fullscreen: bool = False
+
+
+def run_playback(
+    client: JellyfinClient,
+    req: PlayRequest,
+    handle: PlayerHandle | None = None,
+    play: Callable[..., PlaybackState] = player.play,
+) -> PlaybackState:
+    """Blocking: play `req` in mpv and report to the server. Runs in a worker thread."""
+    item_id = req.item["Id"]
+    info = client.playback_info(item_id)
+    src = info.source(req.media_source_id)
+    source_id = src["Id"]
+    streams: list[dict[str, Any]] = src.get("MediaStreams") or []
+
+    external_subs: list[ExternalSub] = []
+    external: dict[str, int] = {}
+    for s in streams:
+        if s.get("Type") == "Subtitle" and s.get("IsExternal"):
+            url = client.subtitle_url(item_id, source_id, s)
+            external[url] = int(s["Index"])
+            external_subs.append(
+                ExternalSub(url, s.get("DisplayTitle") or "", s.get("Language") or "")
+            )
+
+    def on_loaded(mpv_player: Any) -> None:
+        player.apply_tracks(
+            mpv_player,
+            streams,
+            external_subs=external_subs,
+            external=external,
+            audio_index=req.audio_index,
+            subtitle_index=req.subtitle_index,
+        )
+
+    reporter = player.Reporter(client, item_id, source_id, info.play_session_id, streams, external)
+    state = PlaybackState(position=req.start)
+    try:
+        state = play(
+            client.stream_url(item_id, source_id),
+            [client.mpv_auth_header()],
+            title=playback_title(req.item),
+            start=req.start,
+            fullscreen=req.fullscreen,
+            on_event=reporter,
+            on_loaded=on_loaded,
+            handle=handle,
+        )
+    finally:
+        reporter.stop(reporter.last_state or state)
+    return state
+
+
+class PlaybackController(QObject):
+    started = Signal(object)  # item
+    finished = Signal(object, object)  # item, PlaybackState
+    failed = Signal(object, str)  # item, message
+
+    _done = Signal(object, object)
+    _error = Signal(object, str)
+
+    def __init__(
+        self,
+        client: JellyfinClient,
+        play: Callable[..., PlaybackState] = player.play,
+    ) -> None:
+        super().__init__()
+        self._client = client
+        self._play = play
+        self._thread: threading.Thread | None = None
+        self._handle: PlayerHandle | None = None
+        self.current: Item | None = None
+        self._done.connect(self._on_done)
+        self._error.connect(self._on_error)
+
+    @property
+    def is_playing(self) -> bool:
+        return self._thread is not None
+
+    def play(self, req: PlayRequest) -> bool:
+        """Start playback; False if something is already playing."""
+        if self._thread is not None:
+            return False
+        self._handle = PlayerHandle()
+        self.current = req.item
+        self._thread = threading.Thread(
+            target=self._run, args=(req, self._handle), name="jellyplayer-mpv"
+        )
+        self._thread.start()
+        self.started.emit(req.item)
+        return True
+
+    def _run(self, req: PlayRequest, handle: PlayerHandle) -> None:
+        try:
+            state = run_playback(self._client, req, handle, self._play)
+        except Exception as e:
+            log.warning("Lecture impossible : %s", e)
+            self._error.emit(req.item, str(e))
+            return
+        if state.error:
+            self._error.emit(req.item, f"mpv : {state.error}")
+            return
+        self._done.emit(req.item, state)
+
+    def _finish(self) -> None:
+        if self._thread is not None:
+            self._thread.join(timeout=1.0)
+        self._thread = None
+        self._handle = None
+        self.current = None
+
+    @Slot(object, object)
+    def _on_done(self, item: Item, state: PlaybackState) -> None:
+        self._finish()
+        self.finished.emit(item, state)
+
+    @Slot(object, str)
+    def _on_error(self, item: Item, message: str) -> None:
+        self._finish()
+        self.failed.emit(item, message)
+
+    def stop(self, wait: float = 5.0) -> None:
+        """Close mpv (if open) and wait for the final report. Used when the app quits."""
+        thread, handle = self._thread, self._handle
+        if thread is None or handle is None:
+            return
+        handle.stop()
+        thread.join(timeout=wait)
