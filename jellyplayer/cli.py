@@ -1,4 +1,4 @@
-"""Command-line test tool (phase 1).
+"""Command-line test tool.
 
     python -m jellyplayer.cli login [--server URL] [--user NAME]
     python -m jellyplayer.cli logout
@@ -6,12 +6,14 @@
     python -m jellyplayer.cli ls <parentId>
     python -m jellyplayer.cli search <titre>
     python -m jellyplayer.cli play <itemId|titre> [--source ID] [--fs] [--api-key]
+                                  [--resume | --from-start]
 """
 
 from __future__ import annotations
 
 import argparse
 import getpass
+import logging
 import sys
 from collections.abc import Callable, Iterable
 from typing import Any
@@ -186,12 +188,26 @@ def print_mpv_tracks(tracks: list[dict[str, Any]]) -> None:
         )
 
 
-def _track_ff_index(tracks: list[dict[str, Any]], kind: str) -> int | None:
-    for t in tracks:
-        if t.get("type") == kind and t.get("selected"):
-            idx = t.get("ff-index")
-            return int(idx) if idx is not None else None
-    return None
+def resume_position(item: dict[str, Any]) -> float:
+    ud = item.get("UserData") or {}
+    return api.ticks_to_seconds(ud.get("PlaybackPositionTicks"))
+
+
+def choose_start(item: dict[str, Any], args: argparse.Namespace) -> float:
+    """Offer « Reprendre à hh:mm:ss » / « Depuis le début » when a position is saved."""
+    pos = resume_position(item)
+    if pos <= 0 or args.from_start:
+        return 0.0
+    if args.resume:
+        return pos
+    while True:
+        answer = input(
+            f"Reprendre à {fmt_time(pos)} [R] ou depuis le début [d] ? "
+        ).strip().lower()
+        if answer in ("", "r", "reprendre"):
+            return pos
+        if answer in ("d", "debut", "début"):
+            return 0.0
 
 
 def cmd_play(args: argparse.Namespace, cfg: config.Config) -> None:
@@ -205,39 +221,34 @@ def cmd_play(args: argparse.Namespace, cfg: config.Config) -> None:
         source_id = src["Id"]
         print(f"{item.get('Name')} ({item.get('ProductionYear', '?')})")
         describe_source(src)
+        start = choose_start(item, args)
 
         url = client.stream_url(args.item_id, source_id, api_key=args.api_key)
         headers = [] if args.api_key else [client.mpv_auth_header()]
-        started = False
+        reporter = player.Reporter(client, args.item_id, source_id, info.play_session_id)
 
-        def on_loaded(tracks: list[dict[str, Any]]) -> None:
-            nonlocal started
-            print_mpv_tracks(tracks)
-            try:
-                client.report_start(
-                    args.item_id,
-                    source_id,
-                    info.play_session_id,
-                    position_ticks=0,
-                    audio_stream_index=_track_ff_index(tracks, "audio"),
-                    subtitle_stream_index=_track_ff_index(tracks, "sub"),
-                )
-                started = True
+        def on_event(event: player.Event, state: player.PlaybackState) -> None:
+            if event is player.Event.LOADED:
+                print_mpv_tracks(state.tracks)
+            reporter(event, state)
+            if event is player.Event.LOADED and reporter.started:
                 print("Lecture signalée au serveur (Direct Play).")
-            except JellyfinError as e:
-                print(f"Avertissement : report de lecture impossible : {e}", file=sys.stderr)
 
-        result = player.play(
-            url, headers, title=item.get("Name"), fullscreen=args.fs, on_loaded=on_loaded
-        )
-        print(f"Arrêt à {fmt_time(result.position)}" + (" (fin)" if result.reached_end else ""))
-        if started:
-            client.report_stopped(
-                args.item_id,
-                source_id,
-                info.play_session_id,
-                position_ticks=api.seconds_to_ticks(result.position),
+        state = player.PlaybackState(position=start)
+        try:
+            state = player.play(
+                url,
+                headers,
+                title=item.get("Name"),
+                start=start,
+                fullscreen=args.fs,
+                on_event=on_event,
             )
+        finally:
+            reporter.stop(reporter.last_state or state)
+        if state.error:
+            raise CliError(f"Lecture impossible ({state.error}).")
+        print(f"Arrêt à {fmt_time(state.position)}" + (" (fin)" if state.reached_end else ""))
 
 
 # -- entry point --------------------------------------------------------------------
@@ -268,6 +279,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--source", help="MediaSourceId (défaut : la première)")
     p.add_argument("--fs", action="store_true", help="plein écran")
     p.add_argument("--api-key", action="store_true", help="repli : ApiKey dans l'URL")
+    group = p.add_mutually_exclusive_group()
+    group.add_argument("--resume", action="store_true", help="reprendre sans demander")
+    group.add_argument("--from-start", action="store_true", help="depuis le début sans demander")
     p.set_defaults(func=cmd_play)
     return parser
 
@@ -277,6 +291,7 @@ def main(argv: list[str] | None = None) -> int:
         reconfigure: Callable[..., None] | None = getattr(stream, "reconfigure", None)
         if reconfigure:
             reconfigure(encoding="utf-8", errors="replace")
+    logging.basicConfig(level=logging.WARNING, format="Avertissement : %(message)s")
     args = build_parser().parse_args(argv)
     cfg = config.load()
     try:
