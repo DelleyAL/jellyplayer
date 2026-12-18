@@ -116,6 +116,7 @@ class FakeClient:
             for season in self.seasons_by_series[s["Id"]]:
                 for ep in self.episodes_by_season[season["Id"]]:
                     ep["UserData"].update(PlaybackPositionTicks=0, PlayedPercentage=None)
+        self.segments: dict[str, list[dict[str, Any]]] = {}  # item id -> media segments
         self.views = [
             {"Id": "lib-movies", "Name": "Films", "CollectionType": "movies"},
             {"Id": "lib-shows", "Name": "Séries", "CollectionType": "tvshows"},
@@ -236,7 +237,7 @@ class FakeClient:
     def media_segments(self, item_id: str, types: list[str] | None = None) -> list[dict[str, Any]]:
         self._check()
         self._log("media_segments", item_id, types)
-        return []
+        return copy.deepcopy(self.segments.get(item_id, []))
 
     def set_played(self, item_id: str, played: bool) -> dict[str, Any]:
         self._check()

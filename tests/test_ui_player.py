@@ -316,3 +316,33 @@ def test_credits_card_background_is_opaque(qapp) -> None:
     assert img.pixelColor(card.width() // 2, card.height() // 2).alpha() == 255
     page.hide_credits_offer()
     host.close()
+
+
+def test_skip_intro_button(qapp, wait_until, tmp_path: Path, cfg_path: Path) -> None:  # noqa: F811
+    client = FakeClient()
+    ep = client.episodes_by_season[f"{client.series[0]['Id']}-season1"][0]
+    ep["Chapters"] = []  # no credits: only the intro zone
+    client.segments[ep["Id"]] = [
+        {"Type": "Intro", "StartTicks": 60 * 10_000_000, "EndTicks": 150 * 10_000_000}
+    ]
+    gate = threading.Event()
+    play = FakePlay(block=gate)
+    win = make_window(logged_cfg(), client, tmp_path, play)
+    shell = win.shell
+    assert shell is not None
+    sent: list[tuple[str, ...]] = []
+    ctrl = shell.session.playback
+    ctrl.send_command = lambda *a: sent.append(a)  # type: ignore[method-assign]
+    assert shell.session.play(PlayRequest(item=ep, auto_tracks=True))
+    page = shell.player_page
+
+    wait_until(lambda: page.offering_skip)
+    button = page.skip_button
+    assert button is not None and button.isVisible()
+    assert button.text().startswith("Passer le générique")
+    button.click()
+    assert sent == [("seek", "150.000", "absolute")]
+    assert not page.offering_skip and not button.isVisible()
+    gate.set()
+    wait_until(lambda: not ctrl.is_playing)
+    win.close()

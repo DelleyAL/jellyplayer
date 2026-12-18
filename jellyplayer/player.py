@@ -22,6 +22,7 @@ from types import ModuleType
 from typing import Any, Protocol
 
 from jellyplayer.api import JellyfinError, seconds_to_ticks
+from jellyplayer.segments import Zone, zone_at
 from jellyplayer.tracks import mpv_track_id, selected_jellyfin_index
 
 log = logging.getLogger(__name__)
@@ -175,8 +176,8 @@ def play(
     tick_interval: float = PROGRESS_INTERVAL,
     wid: int | None = None,
     on_fullscreen: Callable[[bool], None] | None = None,
-    mark: float | None = None,
-    on_mark: Callable[[float], None] | None = None,
+    zones: list[Zone] | None = None,
+    on_zone: Callable[[Zone | None], None] | None = None,
 ) -> PlaybackState:
     """Play `url` and block until mpv is closed or the file ends.
 
@@ -190,9 +191,9 @@ def play(
     the caller's thread at LOADED, before `on_event` (track selection). `handle.stop()`
     closes the window from any thread.
 
-    `on_mark(position)` is called from mpv's thread when playback reaches `mark` seconds
-    (start of the credits), playing on or seeking past it; again after seeking back
-    before it.
+    `on_zone(zone)` is called from mpv's thread when playback enters one of `zones`
+    (intro, recap, end credits), by playing on or seeking, and `on_zone(None)` when it
+    leaves it.
     """
     mpv = load_mpv()
     for h in http_headers:
@@ -233,21 +234,20 @@ def play(
 
     player = mpv.MPV(**options)
 
-    mark_armed = True
+    current_zone: Zone | None = None
 
     @player.property_observer("time-pos")
     def _on_time(_name: str, value: float | None) -> None:
-        nonlocal mark_armed
+        nonlocal current_zone
         if value is None:
             return
         state.position = value
-        if mark is None or on_mark is None:
+        if not zones or on_zone is None or not restarted:
             return
-        if value < mark:
-            mark_armed = True
-        elif mark_armed and restarted:
-            mark_armed = False
-            on_mark(value)
+        zone = zone_at(zones, value)
+        if zone != current_zone:
+            current_zone = zone
+            on_zone(zone)
 
     @player.property_observer("duration")
     def _on_duration(_name: str, value: float | None) -> None:

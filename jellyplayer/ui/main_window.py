@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
 from jellyplayer import config
 from jellyplayer.api import JellyfinClient
 from jellyplayer.player import PlaybackState
+from jellyplayer.segments import Zone
 from jellyplayer.ui.details import DetailsPage, SeriesPage
 from jellyplayer.ui.grid import GridPage, library_query
 from jellyplayer.ui.home import HomePage, video_libraries
@@ -169,6 +170,8 @@ class Shell(QWidget):
         self.player_page.next_cancelled.connect(self._leave_player)
         self.player_page.skip_to_next.connect(self._skip_to_next)
         session.playback.credits_reached.connect(self._on_credits)
+        session.playback.skip_available.connect(self._on_skip_available)
+        self.player_page.skip_requested.connect(session.playback.skip)
         self._load_views()
 
     # -- top bar ------------------------------------------------------------------------
@@ -384,6 +387,13 @@ class Shell(QWidget):
         self.session.run(
             lambda: next_episode(client.episodes(series_id), current), offer, owner=self
         )
+
+    def _on_skip_available(self, zone: Zone | None) -> None:
+        """Intro or recap playing (or over): show or hide « Passer le générique »."""
+        if zone is not None and self.in_player and self.session.playback.is_playing:
+            self.player_page.show_skip(zone)
+        else:
+            self.player_page.hide_skip()
 
     def _skip_to_next(self, episode: Item) -> None:
         playback = self.session.playback

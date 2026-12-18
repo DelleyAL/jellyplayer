@@ -28,6 +28,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
+from jellyplayer.segments import Zone, ZoneKind
 from jellyplayer.ui import theme
 from jellyplayer.ui.labels import episode_code
 
@@ -363,6 +364,7 @@ class PlayerPage(QWidget):
     stop_requested = Signal()  # « Retour »: stop playback, or leave the up-next screen
     play_next = Signal(object)  # episode
     skip_to_next = Signal(object)  # episode, chosen during the credits (video still playing)
+    skip_requested = Signal(object)  # Zone: « Passer le générique / le récap »
     next_cancelled = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -405,14 +407,17 @@ class PlayerPage(QWidget):
         self._window_timer.setInterval(WINDOW_POLL_MS)
         self._window_timer.timeout.connect(self._check_video_window)
 
-        # During the credits mpv's window covers the page: the card is a small window of
-        # its own, kept over the bottom right corner of the video.
+        # While the video plays mpv's window covers the page: the « skip » button and the
+        # credits card are small windows of their own, kept over the bottom right corner
+        # of the video.
         self._credits_item: dict[str, Any] | None = None
         self.credits_card: UpNext | None = None
+        self._skip_zone: Zone | None = None
+        self.skip_button: QPushButton | None = None
         self._overlay_timer = QTimer(self)
         self._overlay_timer.setInterval(WINDOW_POLL_MS)
-        self._overlay_timer.timeout.connect(self._place_overlay)
-        self.surface.key_hook = self._credits_key
+        self._overlay_timer.timeout.connect(self._place_overlays)
+        self.surface.key_hook = self._overlay_key
 
     def video_wid(self) -> int:
         return self.surface.wid()
@@ -424,6 +429,7 @@ class PlayerPage(QWidget):
         self.surface.spinner.start()
         self._hide_next()
         self.hide_credits_offer()
+        self.hide_skip()
         self.surface.setFocus()
         self._window_timer.start()
 
@@ -445,20 +451,101 @@ class PlayerPage(QWidget):
     def offering_next(self) -> bool:
         return self._next_item is not None
 
-    # -- next episode during the credits --------------------------------------------------
+    # -- floating windows over the video -------------------------------------------------
 
-    def _make_credits_card(self) -> UpNext:
-        card = UpNext(self.window())
-        card.setWindowFlags(
+    def _floating(self, widget: QWidget) -> None:
+        widget.setParent(self.window())
+        widget.setWindowFlags(
             Qt.WindowType.Tool
             | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowDoesNotAcceptFocus
         )
+        widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+
+    def _overlays(self) -> list[tuple[QWidget | None, bool]]:
+        """Each floating window and whether it should be shown."""
+        return [
+            (self.credits_card, self._credits_item is not None),
+            (self.skip_button, self._skip_zone is not None),
+        ]
+
+    def _place_overlays(self) -> None:
+        shown = self.surface.isVisible() and not self.window().isMinimized()
+        corner = self.surface.mapToGlobal(self.surface.rect().bottomRight())
+        right, bottom = OVERLAY_MARGIN
+        wanted_any = False
+        for widget, wanted in self._overlays():
+            if widget is None:
+                continue
+            wanted_any = wanted_any or wanted
+            if not (wanted and shown):
+                widget.hide()
+                continue
+            widget.move(
+                corner.x() - widget.width() - right, corner.y() - widget.height() - bottom
+            )
+            if not widget.isVisible():
+                widget.show()
+        if wanted_any and not self._overlay_timer.isActive():
+            self._overlay_timer.start()
+        elif not wanted_any:
+            self._overlay_timer.stop()
+
+    def _overlay_key(self, event: QKeyEvent) -> bool:
+        if self._credits_item is not None:
+            if event.key() == Qt.Key.Key_Escape:
+                self.hide_credits_offer()
+                return True
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self._on_credits_play()
+                return True
+        elif self._skip_zone is not None:
+            if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+                self._on_skip()
+                return True
+        return False
+
+    # -- skip the intro / recap ------------------------------------------------------------
+
+    def show_skip(self, zone: Zone) -> None:
+        """The intro or recap is playing: offer to jump to its end."""
+        if self.skip_button is None:
+            button = QPushButton()
+            button.setObjectName("Primary")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setMinimumHeight(44)
+            button.clicked.connect(self._on_skip)
+            self._floating(button)
+            self.skip_button = button
+        label = "Passer le récap" if zone.kind is ZoneKind.RECAP else "Passer le générique"
+        self.skip_button.setText(f"{label}  »")
+        self.skip_button.adjustSize()
+        self._skip_zone = zone
+        self._place_overlays()
+
+    @property
+    def offering_skip(self) -> bool:
+        return self._skip_zone is not None
+
+    def hide_skip(self) -> None:
+        self._skip_zone = None
+        self._place_overlays()
+
+    def _on_skip(self) -> None:
+        zone = self._skip_zone
+        self.hide_skip()
+        if zone is not None:
+            self.skip_requested.emit(zone)
+
+    # -- next episode during the credits --------------------------------------------------
+
+    def _make_credits_card(self) -> UpNext:
+        card = UpNext()
+        self._floating(card)
         # Transparent window (rounded corners): UpNext paints its dark card itself, the
         # style sheet background is not drawn on a translucent top-level window.
         card.floating = True
         card.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        card.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
         card.play_now.connect(self._on_credits_play)
         card.cancelled.connect(self.hide_credits_offer)
         return card
@@ -470,8 +557,7 @@ class PlayerPage(QWidget):
         self._credits_item = item
         self.credits_card.offer(item, seconds)
         self.credits_card.adjustSize()
-        self._place_overlay()
-        self._overlay_timer.start()
+        self._place_overlays()
 
     @property
     def offering_during_credits(self) -> bool:
@@ -479,39 +565,15 @@ class PlayerPage(QWidget):
 
     def hide_credits_offer(self) -> None:
         self._credits_item = None
-        self._overlay_timer.stop()
         if self.credits_card is not None:
             self.credits_card.stop()
+        self._place_overlays()
 
     def _on_credits_play(self) -> None:
         item = self._credits_item
         self.hide_credits_offer()
         if item is not None:
             self.skip_to_next.emit(item)
-
-    def _credits_key(self, event: QKeyEvent) -> bool:
-        if self._credits_item is None:
-            return False
-        if event.key() == Qt.Key.Key_Escape:
-            self.hide_credits_offer()
-            return True
-        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            self._on_credits_play()
-            return True
-        return False
-
-    def _place_overlay(self) -> None:
-        card = self.credits_card
-        if card is None:
-            return
-        if not self.surface.isVisible() or self.window().isMinimized():
-            card.hide()
-            return
-        corner = self.surface.mapToGlobal(self.surface.rect().bottomRight())
-        right, bottom = OVERLAY_MARGIN
-        card.move(corner.x() - card.width() - right, corner.y() - card.height() - bottom)
-        if not card.isVisible():
-            card.show()
 
     def _hide_next(self) -> None:
         self._next_item = None
@@ -532,6 +594,7 @@ class PlayerPage(QWidget):
     def stop(self) -> None:
         self._hide_next()
         self.hide_credits_offer()
+        self.hide_skip()
         self._window_timer.stop()
         self.surface.spinner.stop()
         self.surface.stop_input()

@@ -17,8 +17,8 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from jellyplayer import player
 from jellyplayer.api import JellyfinClient, JellyfinError, ticks_to_seconds
-from jellyplayer.credits import credits_start
 from jellyplayer.player import ExternalSub, PlaybackState, PlayerHandle
+from jellyplayer.segments import Zone, ZoneKind, episode_zones
 from jellyplayer.tracks import choose_streams
 from jellyplayer.ui.labels import playback_title
 
@@ -45,23 +45,23 @@ class PlayRequest:
     wid: int | None = None
 
 
-def find_credits(client: JellyfinClient, item: Item) -> float | None:
-    """Start of an episode's end credits (Outro segment or credits chapter), or None."""
+def find_zones(client: JellyfinClient, item: Item) -> list[Zone]:
+    """An episode's intro / recap (to skip) and end credits (next episode), if known."""
     if item.get("Type") != "Episode":
-        return None
+        return []
     item_id = item["Id"]
     try:
         full = client.item(item_id)
     except JellyfinError as e:
         log.info("Chapitres indisponibles : %s", e)
-        return None
+        return []
     try:
-        segments = client.media_segments(item_id, ["Outro"])
-    except JellyfinError as e:  # older server or none: chapters only
+        segments = client.media_segments(item_id, ["Intro", "Recap", "Outro"])
+    except JellyfinError as e:  # no segments on this server: chapters only
         log.debug("Segments indisponibles : %s", e)
         segments = []
     duration = ticks_to_seconds(full.get("RunTimeTicks") or item.get("RunTimeTicks"))
-    return credits_start(duration, chapters=full.get("Chapters"), segments=segments)
+    return episode_zones(duration, chapters=full.get("Chapters"), segments=segments)
 
 
 def run_playback(
@@ -70,11 +70,12 @@ def run_playback(
     handle: PlayerHandle | None = None,
     play: Callable[..., PlaybackState] = player.play,
     on_fullscreen: Callable[[bool], None] | None = None,
-    on_credits: Callable[[float], None] | None = None,
+    on_zone: Callable[[Zone | None], None] | None = None,
 ) -> PlaybackState:
     """Blocking: play `req` in mpv and report to the server. Runs in a worker thread.
 
-    `on_credits(position)` (mpv's thread) when an episode reaches its end credits.
+    `on_zone(zone)` (mpv's thread) when an episode enters its intro, recap or end
+    credits, `on_zone(None)` when it leaves them.
     """
     item_id = req.item["Id"]
     info = client.playback_info(item_id)
@@ -105,9 +106,9 @@ def run_playback(
             subtitle_index=subtitle_index,
         )
 
-    credits = find_credits(client, req.item) if on_credits is not None else None
-    if credits is not None:
-        log.info("Générique de fin à %.0f s", credits)
+    zones = find_zones(client, req.item) if on_zone is not None else []
+    for z in zones:
+        log.info("Zone %s : %.0f → %.0f s", z.kind, z.start, z.end)
 
     reporter = player.Reporter(client, item_id, source_id, info.play_session_id, streams, external)
     state = PlaybackState(position=req.start)
@@ -124,8 +125,8 @@ def run_playback(
             handle=handle,
             wid=req.wid,
             on_fullscreen=on_fullscreen,
-            mark=credits,
-            on_mark=on_credits if credits is not None else None,
+            zones=zones,
+            on_zone=on_zone if zones else None,
         )
     finally:
         reporter.stop(reporter.last_state or state)
@@ -138,6 +139,7 @@ class PlaybackController(QObject):
     failed = Signal(object, str)  # item, message
     fullscreen_changed = Signal(bool)  # mpv asked for (or left) fullscreen
     credits_reached = Signal(object)  # item: an episode's end credits are playing
+    skip_available = Signal(object)  # Zone (intro, recap) playing now, or None
 
     _done = Signal(object, object)
     _error = Signal(object, str)
@@ -185,7 +187,7 @@ class PlaybackController(QObject):
                 handle,
                 self._play,
                 on_fullscreen=self.fullscreen_changed.emit,
-                on_credits=lambda _pos: self.credits_reached.emit(req.item),
+                on_zone=lambda zone: self._on_zone(req.item, zone),
             )
         except Exception as e:
             log.warning("Lecture impossible : %s", e)
@@ -195,6 +197,18 @@ class PlaybackController(QObject):
             self._error.emit(req.item, f"mpv : {state.error}")
             return
         self._done.emit(req.item, state)
+
+    def _on_zone(self, item: Item, zone: Zone | None) -> None:
+        """mpv's thread: entering or leaving a zone."""
+        if zone is not None and zone.kind is ZoneKind.CREDITS:
+            self.skip_available.emit(None)
+            self.credits_reached.emit(item)
+        else:
+            self.skip_available.emit(zone)
+
+    def skip(self, zone: Zone) -> None:
+        """Jump to the end of `zone` (« Passer le générique »)."""
+        self.send_command("seek", f"{zone.end:.3f}", "absolute")
 
     def _finish(self) -> None:
         if self._thread is not None:

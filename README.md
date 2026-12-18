@@ -55,21 +55,29 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
     compte à rebours de 10 s, « Lire maintenant » (ou Entrée) / « Annuler » (ou Échap :
     on continue à regarder). Passer à la suite marque l'épisode comme vu. Sans repère de
     générique, la carte s'affiche à la fin de l'épisode. Le plein écran est conservé ;
+  - **« Passer le générique » / « Passer le récap »** : bouton en bas à droite de la vidéo
+    (ou Entrée) pendant le générique de début ou le récapitulatif, à partir des segments
+    du plugin Intro Skipper. **À tester** quand l'analyse du serveur sera faite : sans
+    segment, le bouton n'apparaît jamais ;
   - menu ☰ → **Réglages** : VO / VF, sous-titres aucun / automatiques, plein écran au lancement, épisode suivant automatique,
     décodage matériel (auto-safe, d3d11va, nvdec, désactivé).
 - [ ] Phase 5 — packaging PyInstaller.
 
 ## Notes techniques (découvertes en route)
 
-- **Générique de fin** (`jellyplayer/credits.py`) : le serveur n'a pas de segments
+- **Générique de fin** (`jellyplayer/segments.py`) : le serveur n'a pas de segments
   « Outro » (il faut un plugin de détection comme Intro Skipper ; s'il est installé, ils
   sont utilisés en priorité). Sinon on prend un chapitre nommé « Credits », « Ending »,
   « Générique », « ED »… situé dans les derniers 20 % de l'épisode (un « Credits » au
   milieu est suivi d'un épilogue). Les épisodes sans chapitres nommés (The Bear, Breaking
   Bad, Game of Thrones…) gardent la carte en fin de fichier.
-- **Carte par-dessus la vidéo** : la fenêtre native de mpv recouvre tous les widgets Qt de
-  la page ; la carte du générique est donc une petite fenêtre `Tool` sans bordure, sans
-  focus, replacée en bas à droite de la vidéo.
+- **Zones** : `segments.py` transforme segments et chapitres en zones (intro, récap,
+  générique de fin) ; le lecteur signale l'entrée et la sortie de chaque zone depuis
+  l'observateur `time-pos` de mpv.
+- **Fenêtres par-dessus la vidéo** : la fenêtre native de mpv recouvre tous les widgets Qt
+  de la page ; le bouton « Passer » et la carte du générique sont donc de petites fenêtres
+  `Tool` sans bordure, sans focus, replacées en bas à droite de la vidéo. Une fenêtre
+  translucide ne dessine pas le fond de sa feuille de style : la carte le peint elle-même.
 
 - **Index des pistes** : Jellyfin numérote les sous-titres **externes en premier**, donc
   pour les pistes intégrées `Index Jellyfin = ff-index mpv + nombre de pistes externes`

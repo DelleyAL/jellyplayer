@@ -12,8 +12,11 @@ from jellyplayer.player import (
     PlayerHandle,
     apply_tracks,
 )
+from jellyplayer.segments import Zone, ZoneKind
 from jellyplayer.ui.playback import PlaybackController, PlayRequest, run_playback
 from tests.fakes import FakeClient
+
+T = 10_000_000
 
 STREAMS = [
     {"Index": 0, "Type": "Subtitle", "Language": "fre", "IsExternal": True},
@@ -108,8 +111,9 @@ class FakePlay:
         kw["on_loaded"](self.mpv)
         state = PlaybackState(position=kw.get("start") or 0.0, tracks=self.mpv.track_list)
         kw["on_event"](Event.LOADED, state)
-        if kw.get("on_mark") is not None:  # the credits start (mpv's thread in reality)
-            kw["on_mark"](kw["mark"])
+        if kw.get("on_zone") is not None:  # each zone in turn (mpv's thread in reality)
+            for zone in kw["zones"]:
+                kw["on_zone"](zone)
         if self.block is not None:
             self.block.wait(5)
         state.position = self.position
@@ -184,15 +188,21 @@ def test_controller_reports_errors(qapp, wait_until) -> None:
     assert not ctrl.is_playing
 
 
-def test_run_playback_passes_the_credits_mark_for_episodes() -> None:
+def test_run_playback_passes_the_episode_zones() -> None:
     client = FakeClient()
     ep = client.episodes_by_season[f"{client.series[0]['Id']}-season1"][0]
-    seen: list[float] = []
+    client.segments[ep["Id"]] = [
+        {"Type": "Intro", "StartTicks": 60 * T, "EndTicks": 150 * T},
+        {"Type": "Outro", "StartTicks": 2600 * T, "EndTicks": 2800 * T},
+    ]
+    seen: list[Zone | None] = []
     play = FakePlay()
-    run_playback(client, PlayRequest(item=ep), play=play, on_credits=seen.append)  # type: ignore[arg-type]
-    assert play.calls[0][2]["mark"] == 0.75 * 3600
-    assert seen == [0.75 * 3600]
+    run_playback(client, PlayRequest(item=ep), play=play, on_zone=seen.append)  # type: ignore[arg-type]
+    intro = Zone(ZoneKind.INTRO, 60, 150)
+    credits = Zone(ZoneKind.CREDITS, 2600, 0.8 * 3600 + 1)  # the Outro beats the chapter
+    assert play.calls[0][2]["zones"] == [intro, credits]
+    assert seen == [intro, credits]
 
-    play = FakePlay()  # movies: no lookup, no mark
-    run_playback(client, PlayRequest(item=client.movies[0]), play=play, on_credits=seen.append)  # type: ignore[arg-type]
-    assert play.calls[0][2]["mark"] is None and play.calls[0][2]["on_mark"] is None
+    play = FakePlay()  # movies: no lookup, no zones
+    run_playback(client, PlayRequest(item=client.movies[0]), play=play, on_zone=seen.append)  # type: ignore[arg-type]
+    assert play.calls[0][2]["zones"] == [] and play.calls[0][2]["on_zone"] is None
