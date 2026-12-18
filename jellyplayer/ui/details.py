@@ -271,6 +271,7 @@ class DetailsPage(InfoPage):
         self.extra.addLayout(form)
         self.extra.addWidget(self.tracks_status)
         self.source_combo.currentIndexChanged.connect(self._fill_tracks)
+        session.prefs_changed.connect(self._fill_tracks)  # Réglages: VF/VO, subtitles
 
         self._render_state()
         if self.sources:

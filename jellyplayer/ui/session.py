@@ -21,6 +21,7 @@ log = logging.getLogger(__name__)
 class Session(QObject):
     auth_failed = Signal(str)  # token refused: back to the login screen
     item_changed = Signal(str)  # an item's user data changed (played, position)
+    prefs_changed = Signal()  # Réglages saved
 
     def __init__(
         self,

@@ -344,7 +344,8 @@ class Shell(QWidget):
                 window.showNormal()
 
     def open_settings(self) -> None:
-        SettingsDialog(self.session.cfg, self).exec()
+        if SettingsDialog(self.session.cfg, self).exec():
+            self.session.prefs_changed.emit()
 
     def _on_player_back(self) -> None:
         if self.session.playback.is_playing:
