@@ -148,6 +148,12 @@ class FakeClient:
     def close(self) -> None:
         self.closed = True
 
+    def __enter__(self) -> FakeClient:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
     def public_info(self) -> dict[str, Any]:
         return {"ServerName": "nas", "Version": "12.4.0"}
 

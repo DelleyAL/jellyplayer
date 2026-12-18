@@ -298,3 +298,24 @@ def test_media_segments(client: api.JellyfinClient) -> None:
     )
     assert client.media_segments("ep1", ["Outro"]) == [{"Type": "Outro", "StartTicks": 5}]
     assert route.calls.last.request.url.params.get_list("includeSegmentTypes") == ["Outro"]
+
+
+@respx.mock
+def test_subtitle_download_waits_long_for_extraction(client: api.JellyfinClient) -> None:
+    route = respx.get(f"{BASE}/Videos/it/src/Subtitles/4/Stream.ass").mock(
+        return_value=httpx.Response(200, content=b"[Script Info]")
+    )
+    stream = {"Index": 4, "Codec": "ass"}
+    assert client.subtitle("it", "src", stream, timeout=321.0) == b"[Script Info]"
+    req = route.calls.last.request
+    assert req.headers["Authorization"].startswith("MediaBrowser ")
+    assert req.extensions["timeout"]["read"] == 321.0  # not the 15 s default
+
+
+@respx.mock
+def test_subtitle_timeout_is_a_jellyfin_error(client: api.JellyfinClient) -> None:
+    respx.get(f"{BASE}/Videos/it/src/Subtitles/3/Stream.srt").mock(
+        side_effect=httpx.ReadTimeout("slow")
+    )
+    with pytest.raises(api.JellyfinError):
+        client.subtitle("it", "src", {"Index": 3, "Codec": "subrip"})
