@@ -122,6 +122,12 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
   l'OSC (barre, volume, pistes) et les raccourcis. Pas de logo mpv au chargement
   (`force-window=no`, `osc-idlescreen=no`) : un spinner Qt s'affiche jusqu'à la vidéo.
   « ← Retour », `q`, Alt+← ou le bouton précédent de la souris arrêtent la lecture.
+- **Barre de titre** (`ui/titlebar.py`) : la barre de l'appli remplace celle de Windows.
+  La fenêtre est sans cadre pour Qt mais garde les styles Windows (ombre, coins arrondis,
+  Aero Snap, animations) ; `WM_NCCALCSIZE` rend toute la fenêtre « client », `WM_NCHITTEST`
+  remet des bords de redimensionnement de 5 px à l'intérieur. Glisser la barre déplace la
+  fenêtre (`startSystemMove`, donc snap natif), double-clic = agrandir. Qt retire ces
+  styles en sortant du plein écran : ils sont remis à chaque changement d'état.
 - **Rangées de l'accueil** : la molette fait défiler la page ; une rangée défile avec ses
   flèches ‹ › (au survol), Maj+molette, la molette inclinable ou le pavé tactile.
 - **Fenêtre** : taille et position calculées sur l'écran sous la souris (zone libre, barre de

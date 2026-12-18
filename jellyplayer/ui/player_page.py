@@ -31,6 +31,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLay
 from jellyplayer.segments import Zone, ZoneKind
 from jellyplayer.ui import theme
 from jellyplayer.ui.labels import episode_code
+from jellyplayer.ui.titlebar import WindowControls, make_caption
 
 CURSOR_HIDE_MS = 2000
 NEXT_COUNTDOWN = 10  # seconds before the next episode starts
@@ -376,7 +377,8 @@ class PlayerPage(QWidget):
         self.bar = QFrame()
         self.bar.setObjectName("PlayerBar")
         top = QHBoxLayout(self.bar)
-        top.setContentsMargins(12, 6, 16, 6)
+        top.setContentsMargins(12, 0, 0, 0)
+        self.bar.setMinimumHeight(40)
         self.back_button = QPushButton("←  Retour")
         self.back_button.setObjectName("Link")
         self.back_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -391,6 +393,10 @@ class PlayerPage(QWidget):
         top.addSpacing(12)
         top.addWidget(self.title, 1)
         top.addWidget(hint)
+        top.addSpacing(12)
+        top.addWidget(WindowControls(), 0, Qt.AlignmentFlag.AlignTop)
+        for w in (self.bar, self.title, hint):
+            make_caption(w)
         lay.addWidget(self.bar)
 
         self.surface = VideoSurface()

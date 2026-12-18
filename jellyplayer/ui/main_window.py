@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from PySide6.QtGui import (
     QKeySequence,
     QMouseEvent,
     QShortcut,
+    QShowEvent,
 )
 from PySide6.QtWidgets import (
     QApplication,
@@ -54,6 +56,12 @@ from jellyplayer.ui.playback import PlaybackController, PlayRequest
 from jellyplayer.ui.player_page import PlayerPage
 from jellyplayer.ui.session import Session
 from jellyplayer.ui.settings import SettingsDialog
+from jellyplayer.ui.titlebar import (
+    WindowControls,
+    apply_native_styles,
+    handle_native_event,
+    make_caption,
+)
 
 log = logging.getLogger(__name__)
 
@@ -79,7 +87,9 @@ class Shell(QWidget):
         bar = QFrame()
         bar.setObjectName("TopBar")
         top = QHBoxLayout(bar)
-        top.setContentsMargins(12, 8, 16, 8)
+        # Flush right and top: the window buttons sit in the corner, like Windows' own.
+        top.setContentsMargins(12, 0, 0, 0)
+        bar.setMinimumHeight(56)
         top.setSpacing(6)
         self.back_button = QToolButton()
         self.back_button.setText("←")
@@ -117,6 +127,10 @@ class Shell(QWidget):
         menu.addAction(logout)
         self.user_button.setMenu(menu)
         top.addWidget(self.user_button)
+        top.addSpacing(8)
+        top.addWidget(WindowControls(), 0, Qt.AlignmentFlag.AlignTop)
+        make_caption(bar)
+        make_caption(name)
         lay.addWidget(bar)
         self.top_bar = bar
 
@@ -487,11 +501,32 @@ class MainWindow(QMainWindow):
         self.session: Session | None = None
         self.shell: Shell | None = None
         self.setWindowTitle("JellyPlayer")
+        # The app's top bar is the title bar (see titlebar.py).
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         self.setMinimumSize(900, 600)
         self.fit_to_screen()
 
+        central = QWidget()
+        central_lay = QVBoxLayout(central)
+        central_lay.setContentsMargins(0, 0, 0, 0)
+        central_lay.setSpacing(0)
+        # Title bar of the login screen (the shell has its own top bar).
+        self.login_bar = QFrame()
+        self.login_bar.setObjectName("TopBar")
+        login_lay = QHBoxLayout(self.login_bar)
+        login_lay.setContentsMargins(16, 0, 0, 0)
+        self.login_bar.setMinimumHeight(36)
+        login_title = QLabel("JellyPlayer")
+        login_title.setObjectName("Muted")
+        login_lay.addWidget(login_title)
+        login_lay.addStretch(1)
+        login_lay.addWidget(WindowControls())
+        make_caption(self.login_bar)
+        make_caption(login_title)
+        central_lay.addWidget(self.login_bar)
         self.stack = QStackedWidget()
-        self.setCentralWidget(self.stack)
+        central_lay.addWidget(self.stack, 1)
+        self.setCentralWidget(central)
         self.login = LoginPage(cfg, client_factory)
         self.login.logged_in.connect(self.start_session)
         self.stack.addWidget(self.login)
@@ -517,7 +552,7 @@ class MainWindow(QMainWindow):
             self.resize(1360, 860)
             return
         free = screen.availableGeometry()
-        title_bar = 40  # frame + title bar, not part of the client size
+        title_bar = 0  # no Windows title bar: the app's top bar is part of the client
         w = max(self.minimumWidth(), min(1360, int(free.width() * 0.9)))
         h = max(self.minimumHeight(), min(860, int(free.height() * 0.9) - title_bar))
         w, h = min(w, free.width()), min(h, free.height() - title_bar)
@@ -527,6 +562,7 @@ class MainWindow(QMainWindow):
         self.move(x, y)  # top-left of the frame: the title bar stays on screen
 
     def show_login(self, message: str = "") -> None:
+        self.login_bar.show()
         self.stack.setCurrentWidget(self.login)
         self.login.set_message(message, error=bool(message))
         self.login.focus_first_empty()
@@ -540,6 +576,7 @@ class MainWindow(QMainWindow):
         self.shell.logout_requested.connect(self.logout)
         self.stack.addWidget(self.shell)
         self.stack.setCurrentWidget(self.shell)
+        self.login_bar.hide()
 
     def _end_session(self) -> JellyfinClient | None:
         if self.session is None:
@@ -590,6 +627,26 @@ class MainWindow(QMainWindow):
             self.shell.back()
             return True
         return super().eventFilter(obj, event)
+
+    # -- own title bar ----------------------------------------------------------------------
+
+    def nativeEvent(self, event_type: Any, message: Any) -> Any:  # noqa: N802
+        if sys.platform == "win32" and bytes(event_type) == b"windows_generic_MSG":
+            result = handle_native_event(self, int(message))
+            if result is not None:
+                return True, result
+        return super().nativeEvent(event_type, message)
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
+        super().showEvent(event)
+        apply_native_styles(self)
+
+    def changeEvent(self, event: QEvent) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            apply_native_styles(self)  # Qt drops them when leaving fullscreen
+            for controls in self.findChildren(WindowControls):
+                controls.sync()
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         if self.session is not None:

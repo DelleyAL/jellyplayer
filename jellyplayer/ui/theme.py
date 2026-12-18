@@ -86,6 +86,14 @@ QToolButton#RowArrow {{
 }}
 QToolButton#RowArrow:hover {{ background: rgba(0, 164, 220, 210); }}
 #PlayerBar {{ background: #000; }}
+QToolButton#WindowButton, QToolButton#WindowClose {{
+    background: transparent; border: none; border-radius: 0; color: {TEXT};
+    min-width: 46px; max-width: 46px; min-height: 36px; max-height: 36px; padding: 0;
+}}
+QToolButton#WindowButton:hover {{ background: rgba(255, 255, 255, 25); }}
+QToolButton#WindowButton:pressed {{ background: rgba(255, 255, 255, 40); }}
+QToolButton#WindowClose:hover {{ background: #c42b1c; color: white; }}
+QToolButton#WindowClose:pressed {{ background: #a62a1d; color: white; }}
 #VideoSurface {{ background: #000; }}
 #VideoSurface QLabel {{ color: {MUTED}; font-size: 12pt; background: transparent; }}
 #UpNext {{ background: rgba(24, 27, 33, 235); border: 1px solid {BORDER}; border-radius: 12px; }}
