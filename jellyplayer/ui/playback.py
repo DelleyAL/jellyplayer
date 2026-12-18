@@ -36,6 +36,8 @@ class PlayRequest:
     # True: ignore audio/subtitle_index and use the server's defaults for the source
     # (DefaultAudioStreamIndex / DefaultSubtitleStreamIndex, which follow user settings).
     server_defaults: bool = False
+    # Native window to draw the video in (set by the controller); None = own mpv window.
+    wid: int | None = None
 
 
 def run_playback(
@@ -43,6 +45,7 @@ def run_playback(
     req: PlayRequest,
     handle: PlayerHandle | None = None,
     play: Callable[..., PlaybackState] = player.play,
+    on_fullscreen: Callable[[bool], None] | None = None,
 ) -> PlaybackState:
     """Blocking: play `req` in mpv and report to the server. Runs in a worker thread."""
     item_id = req.item["Id"]
@@ -86,6 +89,8 @@ def run_playback(
             on_event=reporter,
             on_loaded=on_loaded,
             handle=handle,
+            wid=req.wid,
+            on_fullscreen=on_fullscreen,
         )
     finally:
         reporter.stop(reporter.last_state or state)
@@ -96,6 +101,7 @@ class PlaybackController(QObject):
     started = Signal(object)  # item
     finished = Signal(object, object)  # item, PlaybackState
     failed = Signal(object, str)  # item, message
+    fullscreen_changed = Signal(bool)  # mpv asked for (or left) fullscreen
 
     _done = Signal(object, object)
     _error = Signal(object, str)
@@ -111,6 +117,8 @@ class PlaybackController(QObject):
         self._thread: threading.Thread | None = None
         self._handle: PlayerHandle | None = None
         self.current: Item | None = None
+        # Returns the native window id to embed the video in (UI thread), or None.
+        self.video_target: Callable[[], int | None] | None = None
         self._done.connect(self._on_done)
         self._error.connect(self._on_error)
 
@@ -122,6 +130,8 @@ class PlaybackController(QObject):
         """Start playback; False if something is already playing."""
         if self._thread is not None:
             return False
+        if self.video_target is not None:
+            req.wid = self.video_target()
         self._handle = PlayerHandle()
         self.current = req.item
         self._thread = threading.Thread(
@@ -133,7 +143,9 @@ class PlaybackController(QObject):
 
     def _run(self, req: PlayRequest, handle: PlayerHandle) -> None:
         try:
-            state = run_playback(self._client, req, handle, self._play)
+            state = run_playback(
+                self._client, req, handle, self._play, on_fullscreen=self.fullscreen_changed.emit
+            )
         except Exception as e:
             log.warning("Lecture impossible : %s", e)
             self._error.emit(req.item, str(e))
@@ -159,6 +171,11 @@ class PlaybackController(QObject):
     def _on_error(self, item: Item, message: str) -> None:
         self._finish()
         self.failed.emit(item, message)
+
+    def request_stop(self) -> None:
+        """Close mpv without waiting: `finished` follows once the final report is sent."""
+        if self._handle is not None:
+            self._handle.stop()
 
     def stop(self, wait: float = 5.0) -> None:
         """Close mpv (if open) and wait for the final report. Used when the app quits."""

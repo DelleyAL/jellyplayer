@@ -80,6 +80,14 @@ QTabBar::tab:hover {{ color: {TEXT}; }}
 QTabBar::tab:selected {{ color: {TEXT}; border-bottom: 2px solid {ACCENT}; font-weight: 600; }}
 
 QListView {{ background: transparent; border: none; outline: none; }}
+QToolButton#RowArrow {{
+    background: rgba(15, 17, 21, 190); color: white; border-radius: 8px;
+    font-size: 26pt; font-weight: 700; padding: 0;
+}}
+QToolButton#RowArrow:hover {{ background: rgba(0, 164, 220, 210); }}
+#PlayerBar {{ background: #000; }}
+#VideoSurface {{ background: #000; }}
+#VideoSurface QLabel {{ color: {MUTED}; font-size: 12pt; background: transparent; }}
 
 QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
 QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 0; }}

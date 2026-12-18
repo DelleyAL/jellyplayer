@@ -35,6 +35,7 @@ from jellyplayer.ui.home import HomePage, video_libraries
 from jellyplayer.ui.labels import CONTAINER_TYPES, fmt_time, playback_title
 from jellyplayer.ui.login import ClientFactory, LoginPage
 from jellyplayer.ui.playback import PlaybackController
+from jellyplayer.ui.player_page import PlayerPage
 from jellyplayer.ui.session import Session
 
 log = logging.getLogger(__name__)
@@ -96,6 +97,7 @@ class Shell(QWidget):
         self.user_button.setMenu(menu)
         top.addWidget(self.user_button)
         lay.addWidget(bar)
+        self.top_bar = bar
 
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
@@ -104,6 +106,10 @@ class Shell(QWidget):
 
         self.stack = QStackedWidget()
         lay.addWidget(self.stack, 1)
+        # mpv draws inside this page (never in history: it covers the current page).
+        self.player_page = PlayerPage()
+        self.stack.addWidget(self.player_page)
+        self._was_maximized = False
 
         footer = QFrame()
         footer.setObjectName("TopBar")
@@ -133,6 +139,9 @@ class Shell(QWidget):
         session.playback.started.connect(self._on_playback_started)
         session.playback.finished.connect(self._on_playback_finished)
         session.playback.failed.connect(self._on_playback_failed)
+        session.playback.fullscreen_changed.connect(self._set_fullscreen)
+        session.playback.video_target = self.player_page.video_wid
+        self.player_page.stop_requested.connect(session.playback.request_stop)
         self._load_views()
 
     # -- top bar ------------------------------------------------------------------------
@@ -208,6 +217,9 @@ class Shell(QWidget):
         self._update_back()
 
     def back(self) -> None:
+        if self.session.playback.is_playing:
+            self.session.playback.request_stop()
+            return
         if len(self.history) <= 1:
             return
         self._drop(self.history.pop())
@@ -273,13 +285,43 @@ class Shell(QWidget):
         else:
             self._footer_timer.stop()
 
+    @property
+    def in_player(self) -> bool:
+        return self.stack.currentWidget() is self.player_page
+
     def _on_playback_started(self, item: Item) -> None:
-        self._show_footer(
-            f"▶  Lecture en cours : {playback_title(item)} — "
-            "fermez la fenêtre mpv pour revenir ici."
-        )
+        self._footer_timer.stop()
+        self.footer.hide()
+        self.top_bar.hide()
+        self.player_page.start(playback_title(item))
+        self.stack.setCurrentWidget(self.player_page)
+
+    def _leave_player(self) -> None:
+        if not self.in_player:
+            return
+        self._set_fullscreen(False)
+        self.player_page.stop()
+        self.top_bar.show()
+        if self.current is not None:
+            self.stack.setCurrentWidget(self.current)
+
+    def _set_fullscreen(self, on: bool) -> None:
+        """Follow mpv's fullscreen property (f, double-click, Esc) with the main window."""
+        window = self.window()
+        if on and self.in_player:
+            if not window.isFullScreen():
+                self._was_maximized = window.isMaximized()
+                window.showFullScreen()
+            self.player_page.set_immersive(True)
+        elif not on and window.isFullScreen():
+            self.player_page.set_immersive(False)
+            if self._was_maximized:
+                window.showMaximized()
+            else:
+                window.showNormal()
 
     def _on_playback_finished(self, item: Item, state: PlaybackState) -> None:
+        self._leave_player()
         if state.reached_end:
             text = f"Terminé : {playback_title(item)}"
         else:
@@ -291,6 +333,7 @@ class Shell(QWidget):
         window.raise_()
 
     def _on_playback_failed(self, item: Item, message: str) -> None:
+        self._leave_player()
         self._show_footer("", hide_after_ms=1)
         QMessageBox.warning(
             self, "Lecture impossible", f"{playback_title(item)}\n\n{message}"

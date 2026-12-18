@@ -228,7 +228,7 @@ class InfoPage(QScrollArea):
     def _start(self, req: PlayRequest) -> None:
         req.fullscreen = bool(self.session.cfg.prefs.get("fullscreen"))
         if not self.session.playback.play(req):
-            self.show_message("Une lecture est déjà en cours : fermez d'abord la fenêtre mpv.")
+            self.show_message("Une lecture est déjà en cours.")
         else:
             self.show_message("")
 

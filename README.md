@@ -71,5 +71,12 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
 - **Pistes choisies dans la fiche** : appliquées à l'événement `file-loaded`
   (`player.apply_tracks`) ; les sous-titres externes sont chargés avec `sub-add` et
   retrouvés par leur URL (`external-filename`) pour le reporting.
+- **Lecteur intégré** : la vidéo s'affiche dans la fenêtre de l'application (`ui/player_page.py`) :
+  mpv dessine dans un QWidget natif (`wid`). En mode intégré mpv ne peut pas passer seul en
+  plein écran : on observe sa propriété `fullscreen` (f, double-clic, Échap) et la fenêtre Qt
+  suit. Le focus clavier est donné à la fenêtre enfant de mpv dès qu'elle existe (Win32
+  `SetFocus`). « ← Retour », `q`, Alt+← ou le bouton précédent de la souris arrêtent la lecture.
+- **Rangées de l'accueil** : la molette fait défiler la page ; une rangée défile avec ses
+  flèches ‹ › (au survol), Maj+molette, la molette inclinable ou le pavé tactile.
 - Le serveur n'est joignable que depuis le réseau local : une session distante ne peut ni
   le contacter ni lancer mpv ; les tests (`respx`) n'ont pas besoin du serveur.

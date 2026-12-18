@@ -161,8 +161,15 @@ def play(
     on_loaded: Callable[[Any], None] | None = None,
     handle: PlayerHandle | None = None,
     tick_interval: float = PROGRESS_INTERVAL,
+    wid: int | None = None,
+    on_fullscreen: Callable[[bool], None] | None = None,
 ) -> PlaybackState:
-    """Play `url` in a new mpv window and block until it is closed or the file ends.
+    """Play `url` and block until mpv is closed or the file ends.
+
+    mpv opens its own window, or draws inside the native window `wid` (a Qt widget).
+    Embedded, mpv cannot go fullscreen itself: `on_fullscreen(bool)` is called from mpv's
+    thread when its `fullscreen` property changes (key f, double-click, Esc) so the host
+    window can follow.
 
     `on_event` runs in the caller's thread: on LOADED, every `tick_interval` seconds
     (TICK), and on pause toggle, seek or track change. `on_loaded(mpv_player)` runs in
@@ -194,6 +201,8 @@ def play(
         "fullscreen": fullscreen,
         "http_header_fields": ",".join(http_headers),
     }
+    if wid is not None:
+        options["wid"] = str(wid)
     if title:
         options["force_media_title"] = title
         options["title"] = f"{title} — JellyPlayer"
@@ -224,6 +233,12 @@ def play(
     def _on_track(_name: str, _value: Any) -> None:
         if restarted:
             events.put(Event.TRACK)
+
+    if on_fullscreen is not None:
+
+        @player.property_observer("fullscreen")
+        def _on_fullscreen(_name: str, value: bool | None) -> None:
+            on_fullscreen(bool(value))
 
     @player.event_callback("file-loaded")
     def _on_file_loaded(_event: Any) -> None:

@@ -13,9 +13,12 @@ from typing import Any
 
 from PySide6.QtCore import (
     QAbstractListModel,
+    QEasingCurve,
+    QEvent,
     QModelIndex,
     QPersistentModelIndex,
     QPointF,
+    QPropertyAnimation,
     QRect,
     QRectF,
     QSize,
@@ -351,6 +354,7 @@ class CardView(QListView):
         self.horizontal = horizontal
         self.expanding = expanding
         kind = model.kind
+        self.kind = kind
         self.setModel(model)
         self.setItemDelegate(CardDelegate(kind, self))
         self.setViewMode(QListView.ViewMode.IconMode)
@@ -371,6 +375,7 @@ class CardView(QListView):
             self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
             self.setFixedHeight(self.gridSize().height() + 14)
+            self._make_arrows()
         else:
             self.setWrapping(True)
             self.setResizeMode(QListView.ResizeMode.Adjust)
@@ -396,21 +401,72 @@ class CardView(QListView):
         super().keyPressEvent(event)
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
-        if self.horizontal and event.angleDelta().x() == 0:
-            bar = self.horizontalScrollBar()
-            at_edge = (event.angleDelta().y() > 0 and bar.value() == bar.minimum()) or (
-                event.angleDelta().y() < 0 and bar.value() == bar.maximum()
-            )
-            if not at_edge:
-                bar.setValue(bar.value() - event.angleDelta().y())
-                event.accept()
+        if self.horizontal:
+            # The vertical wheel always scrolls the page; a row only scrolls sideways with
+            # a horizontal wheel / touchpad swipe, Shift+wheel or its ‹ › arrows.
+            dx = event.angleDelta().x()
+            if dx == 0 and event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+                dx = event.angleDelta().y()
+            if dx == 0:
+                event.ignore()
                 return
-            event.ignore()  # let the page scroll vertically
+            bar = self.horizontalScrollBar()
+            self._scroll_anim.stop()
+            bar.setValue(bar.value() - dx)
+            event.accept()
             return
         if self.expanding:
             event.ignore()
             return
         super().wheelEvent(event)
+
+    # -- row arrows (horizontal rows only) ---------------------------------------------
+
+    def _make_arrows(self) -> None:
+        self._scroll_anim = QPropertyAnimation(self.horizontalScrollBar(), b"value", self)
+        self._scroll_anim.setDuration(350)
+        self._scroll_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.arrow_left = QToolButton(self)
+        self.arrow_right = QToolButton(self)
+        for button, text, step in ((self.arrow_left, "‹", -1), (self.arrow_right, "›", 1)):
+            button.setObjectName("RowArrow")
+            button.setText(text)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            button.clicked.connect(lambda _c=False, s=step: self.scroll_page(s))
+            button.hide()
+        self.horizontalScrollBar().valueChanged.connect(self._update_arrows)
+        self.horizontalScrollBar().rangeChanged.connect(self._update_arrows)
+
+    def scroll_page(self, direction: int) -> None:
+        """Scroll a row by ~one screen of cards to the left (-1) or right (1)."""
+        bar = self.horizontalScrollBar()
+        step = self.gridSize().width()
+        page = max(step, (self.viewport().width() // step - 1) * step)
+        running = self._scroll_anim.state() == QPropertyAnimation.State.Running
+        start = int(self._scroll_anim.endValue()) if running else bar.value()
+        target = max(bar.minimum(), min(bar.maximum(), start + direction * page))
+        self._scroll_anim.stop()
+        self._scroll_anim.setStartValue(bar.value())
+        self._scroll_anim.setEndValue(target)
+        self._scroll_anim.start()
+
+    def _place_arrows(self) -> None:
+        h = self.kind.image_h + 2 * PAD
+        w = 40
+        self.arrow_left.setGeometry(0, PAD, w, h)
+        self.arrow_right.setGeometry(self.viewport().width() - w, PAD, w, h)
+
+    def _update_arrows(self, *_: Any) -> None:
+        bar = self.horizontalScrollBar()
+        hovered = self.underMouse()
+        self.arrow_left.setVisible(hovered and bar.value() > bar.minimum())
+        self.arrow_right.setVisible(hovered and bar.value() < bar.maximum())
+
+    def event(self, e: QEvent) -> bool:
+        if self.horizontal and e.type() in (QEvent.Type.Enter, QEvent.Type.Leave):
+            QTimer.singleShot(0, self._update_arrows)
+        return super().event(e)
 
     def _check_near_end(self, value: int) -> None:
         bar = self.verticalScrollBar()
@@ -428,6 +484,9 @@ class CardView(QListView):
         super().resizeEvent(event)
         if self.expanding:
             self._fit_height()
+        if self.horizontal:
+            self._place_arrows()
+            self._update_arrows()
 
 
 # -- library / search page --------------------------------------------------------------

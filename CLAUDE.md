@@ -47,7 +47,7 @@ docs/openapi.json # spec du serveur (non commitée)
 - Ignorer `SupportsDirectPlay` / `TranscodingUrl` renvoyés par PlaybackInfo : on lit toujours le stream statique. PlaybackInfo sert seulement à obtenir `MediaSources`, `MediaStreams` et `PlaySessionId`.
 - Auth côté mpv : option `http-header-fields`. C'est une liste séparée par des virgules → utiliser le header minimal **sans virgule** : `Authorization: MediaBrowser Token="<token>"`. Le valider d'abord avec `curl -I`. Repli si refusé : paramètre `&ApiKey=<token>` (pas `api_key`).
 - Options mpv : `vo=gpu-next`, `hwdec=auto-safe`, `cache=yes`, `demuxer-max-bytes=512MiB`, `demuxer-readahead-secs=60`, `osc=yes`, `input-default-bindings=yes`, `input-vo-keyboard=yes`, `keep-open=no`, plein écran réglable.
-- v1 : mpv dans **sa propre fenêtre** (pas d'embed dans Qt).
+- mpv est **intégré dans la fenêtre principale** (option `wid` sur un QWidget natif, page « lecteur » comme Netflix) ; le plein écran est piloté par Qt en suivant la propriété `fullscreen` de mpv. La CLI garde une fenêtre mpv séparée.
 - Reprise : si `UserData.PlaybackPositionTicks > 0`, proposer « Reprendre à hh:mm:ss » / « Depuis le début » (option mpv `start`).
 - Reporting (pour que la position et le « vu » se synchronisent avec VidHub et le web) :
   - `POST /Sessions/Playing` au démarrage (`ItemId`, `MediaSourceId`, `PlaySessionId`, `PlayMethod="DirectPlay"`, `PositionTicks`, `AudioStreamIndex`, `SubtitleStreamIndex`).
