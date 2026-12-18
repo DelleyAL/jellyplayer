@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install ruff (version pinned in requirements.txt)
+        run: pip install "$(grep -E '^ruff==' requirements.txt)"
+      - run: ruff check --output-format=github .
+
+  test:
+    name: Tests (Windows, Python 3.12)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: pytest
+        # No server and no libmpv needed: fake Jellyfin client, fake mpv, Qt offscreen.
+        run: pytest -q --cov=jellyplayer --cov-report=term --cov-report=xml --junitxml=junit.xml
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            junit.xml
+            coverage.xml
+          retention-days: 14
+
+  build:
+    name: Package (PyInstaller)
+    needs: [lint, test]
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Create .venv (used by scripts\build.ps1)
+        run: |
+          python -m venv .venv
+          .venv\Scripts\python -m pip install --upgrade pip
+          .venv\Scripts\pip install -r requirements.txt
+      - name: Build dist\JellyPlayer (downloads libmpv-2.dll)
+        run: powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -NoShortcut
+      - name: Smoke test the build
+        run: |
+          if (-not (Test-Path dist\JellyPlayer\JellyPlayer.exe)) { throw "JellyPlayer.exe manquant" }
+          if (-not (Get-ChildItem -Recurse dist\JellyPlayer -Filter libmpv-2.dll)) { throw "libmpv-2.dll manquante" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JellyPlayer-${{ github.sha }}
+          path: dist/JellyPlayer
+          retention-days: 7

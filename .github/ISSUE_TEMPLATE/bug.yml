@@ -1,0 +1,32 @@
+name: Bug
+description: Quelque chose ne marche pas
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Ce qui se passe
+      description: Et ce qui devrait se passer à la place.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes pour reproduire
+      placeholder: "1. Ouvrir la fiche de …\n2. Lire …\n3. …"
+  - type: input
+    id: media
+    attributes:
+      label: Fichier concerné
+      description: Conteneur, codecs vidéo / audio / sous-titres (visibles dans la fiche ou `cli play`).
+  - type: textarea
+    id: log
+    attributes:
+      label: Journal
+      description: Extrait de %LOCALAPPDATA%\JellyPlayer\logs\jellyplayer.log (aucun token n'y est écrit).
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Commit ou release, version du serveur Jellyfin.

@@ -1,5 +1,10 @@
 # media-player
 
+[![CI](https://github.com/DelleyAL/media-player/actions/workflows/ci.yml/badge.svg)](https://github.com/DelleyAL/media-player/actions/workflows/ci.yml)
+[![Licence MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
+![Windows](https://img.shields.io/badge/plateforme-Windows-0078d4.svg)
+
 JellyPlayer : lecteur Jellyfin pour PC (Windows) qui lit tout en Direct Play via libmpv.
 Spécification complète et règles : voir `CLAUDE.md`.
 
@@ -44,7 +49,7 @@ L'icône est dessinée par `scripts\make_icon.py` (→ `assets\jellyplayer.ico`)
 .venv\Scripts\python -m jellyplayer.cli play <id ou "titre"> [--fs] [--resume | --from-start]
 ```
 
-Tests : `.venv\Scripts\pytest -q` — lint : `.venv\Scripts\ruff check .`
+Tests : `.venv\Scripts\pytest -q` (couverture : `--cov`) — lint : `.venv\Scripts\ruff check .`
 (les tests de l'UI tournent sans écran ni serveur : Qt en mode `offscreen`, faux serveur
 dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
 
@@ -155,3 +160,18 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
   par le haut et ne pouvait plus être déplacée.
 - Le serveur n'est joignable que depuis le réseau local : une session distante ne peut ni
   le contacter ni lancer mpv ; les tests (`respx`) n'ont pas besoin du serveur.
+
+## Intégration continue
+
+GitHub Actions (`.github/workflows/`) :
+- **CI**, à chaque push et pull request : `ruff check`, puis les tests sous Windows avec la
+  couverture (résultats JUnit et `coverage.xml` en artefacts) ; sur `main`, construction de
+  `dist\JellyPlayer` (libmpv téléchargée) publiée en artefact pendant 7 jours ;
+- **Release**, sur un tag `v*` : tests, construction et zip joint à une release GitHub ;
+- **Dependabot** : mises à jour mensuelles des dépendances Python et des actions.
+
+Voir [CONTRIBUTING.md](CONTRIBUTING.md) et [CHANGELOG.md](CHANGELOG.md).
+
+## Licence
+
+[MIT](LICENSE).
