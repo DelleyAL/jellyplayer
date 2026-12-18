@@ -8,7 +8,15 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QMouseEvent, QShortcut
+from PySide6.QtGui import (
+    QAction,
+    QCloseEvent,
+    QCursor,
+    QGuiApplication,
+    QKeySequence,
+    QMouseEvent,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
@@ -425,8 +433,8 @@ class MainWindow(QMainWindow):
         self.session: Session | None = None
         self.shell: Shell | None = None
         self.setWindowTitle("JellyPlayer")
-        self.resize(1360, 860)
         self.setMinimumSize(900, 600)
+        self.fit_to_screen()
 
         self.stack = QStackedWidget()
         self.setCentralWidget(self.stack)
@@ -443,6 +451,26 @@ class MainWindow(QMainWindow):
             self.start_session(client)
         else:
             self.show_login()
+
+    def fit_to_screen(self) -> None:
+        """Open centered on the screen under the mouse, never larger than its free area.
+
+        A fixed 1360x860 window did not fit a 150 % scaled laptop screen (912 px of free
+        height): Windows put its title bar above the screen, out of reach.
+        """
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        if screen is None:
+            self.resize(1360, 860)
+            return
+        free = screen.availableGeometry()
+        title_bar = 40  # frame + title bar, not part of the client size
+        w = max(self.minimumWidth(), min(1360, int(free.width() * 0.9)))
+        h = max(self.minimumHeight(), min(860, int(free.height() * 0.9) - title_bar))
+        w, h = min(w, free.width()), min(h, free.height() - title_bar)
+        self.resize(w, h)
+        x = free.x() + (free.width() - w) // 2
+        y = free.y() + max(0, (free.height() - h - title_bar) // 2)
+        self.move(x, y)  # top-left of the frame: the title bar stays on screen
 
     def show_login(self, message: str = "") -> None:
         self.stack.setCurrentWidget(self.login)
