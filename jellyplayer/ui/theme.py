@@ -88,7 +88,8 @@ QToolButton#RowArrow:hover {{ background: rgba(0, 164, 220, 210); }}
 #PlayerBar {{ background: #000; }}
 QToolButton#WindowButton, QToolButton#WindowClose {{
     background: transparent; border: none; border-radius: 0; color: {TEXT};
-    min-width: 46px; max-width: 46px; min-height: 36px; max-height: 36px; padding: 0;
+    min-width: 42px; max-width: 42px; min-height: 30px; max-height: 30px; padding: 0;
+    font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets"; font-size: 9px;
 }}
 QToolButton#WindowButton:hover {{ background: rgba(255, 255, 255, 25); }}
 QToolButton#WindowButton:pressed {{ background: rgba(255, 255, 255, 40); }}

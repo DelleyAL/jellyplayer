@@ -41,6 +41,7 @@ NATIVE_STYLES = WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MA
 SWP_FLAGS = 0x0020 | 0x0002 | 0x0001 | 0x0004 | 0x0010  # FRAMECHANGED, NOMOVE/SIZE/ZORDER/ACTIVATE
 SM_CXSIZEFRAME, SM_CYSIZEFRAME, SM_CXPADDEDBORDER = 32, 33, 92
 RESIZE_BORDER = 5  # px at 100 %
+ICON_PX = 9  # glyph size, like Windows' own caption buttons
 
 
 def icon_font() -> QFont | None:
@@ -48,7 +49,7 @@ def icon_font() -> QFont | None:
     for name in ("Segoe Fluent Icons", "Segoe MDL2 Assets"):
         if name in families:
             font = QFont(name)
-            font.setPointSizeF(7.5)
+            font.setPixelSize(ICON_PX)  # the style sheet sets it too (it wins)
             return font
     return None
 
