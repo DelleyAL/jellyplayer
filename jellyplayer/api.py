@@ -12,7 +12,7 @@ import socket
 import time
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import httpx
 
@@ -22,6 +22,7 @@ CLIENT_NAME = "JellyPlayer"
 TICKS_PER_SECOND = 10_000_000
 DEFAULT_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
 CONNECT_RETRY_DELAYS: tuple[float, ...] = (0.5, 1.5)
+SUBTITLE_FORMATS = {"subrip": "srt", "srt": "srt", "ass": "ass", "ssa": "ssa", "webvtt": "vtt"}
 
 log = logging.getLogger(__name__)
 
@@ -124,7 +125,8 @@ class JellyfinClient:
                     resp = self._http.request(
                         method,
                         path,
-                        params=clean,
+                        # httpx drops a query string already in `path` when params is given.
+                        params=clean or None,
                         json=json,
                         headers={"Authorization": self.auth_header()},
                     )
@@ -213,6 +215,94 @@ class JellyfinClient:
         return self._request(
             "GET", f"/Items/{item_id}", params={"userId": self._require_user()}
         ).json()
+
+    def resume_items(self, limit: int = 24) -> list[dict[str, Any]]:
+        """GET /UserItems/Resume: partially watched videos."""
+        data = self._request(
+            "GET",
+            "/UserItems/Resume",
+            params={"userId": self._require_user(), "limit": limit, "mediaTypes": "Video"},
+        ).json()
+        return data.get("Items", [])
+
+    def next_up(self, limit: int = 24, series_id: str | None = None) -> list[dict[str, Any]]:
+        """GET /Shows/NextUp: next episode to watch for each series."""
+        data = self._request(
+            "GET",
+            "/Shows/NextUp",
+            params={"userId": self._require_user(), "limit": limit, "seriesId": series_id},
+        ).json()
+        return data.get("Items", [])
+
+    def latest(self, parent_id: str, limit: int = 24) -> list[dict[str, Any]]:
+        """GET /Items/Latest (returns a plain array; episodes grouped by series)."""
+        return self._request(
+            "GET",
+            "/Items/Latest",
+            params={"userId": self._require_user(), "parentId": parent_id, "limit": limit},
+        ).json()
+
+    def seasons(self, series_id: str) -> list[dict[str, Any]]:
+        data = self._request(
+            "GET", f"/Shows/{series_id}/Seasons", params={"userId": self._require_user()}
+        ).json()
+        return data.get("Items", [])
+
+    def episodes(self, series_id: str, season_id: str | None = None) -> list[dict[str, Any]]:
+        data = self._request(
+            "GET",
+            f"/Shows/{series_id}/Episodes",
+            params={
+                "userId": self._require_user(),
+                "seasonId": season_id,
+                "fields": "Overview",
+            },
+        ).json()
+        return data.get("Items", [])
+
+    def set_played(self, item_id: str, played: bool) -> dict[str, Any]:
+        """POST (played) / DELETE (unplayed) /UserPlayedItems/{id}; returns UserItemDataDto."""
+        resp = self._request(
+            "POST" if played else "DELETE",
+            f"/UserPlayedItems/{item_id}",
+            params={"userId": self._require_user()},
+        )
+        return resp.json() if resp.content else {}
+
+    def image_url(
+        self,
+        item_id: str,
+        image_type: str = "Primary",
+        *,
+        tag: str | None = None,
+        max_height: int | None = None,
+        max_width: int | None = None,
+    ) -> str:
+        params: dict[str, Any] = {"quality": 90}
+        if tag:
+            params["tag"] = tag
+        if max_height:
+            params["maxHeight"] = max_height
+        if max_width:
+            params["maxWidth"] = max_width
+        return f"{self.base_url}/Items/{item_id}/Images/{image_type}?{urlencode(params)}"
+
+    def get_bytes(self, url: str) -> bytes:
+        """Download an absolute URL on this server (images)."""
+        if not url.startswith(self.base_url + "/"):
+            raise JellyfinError("URL hors du serveur")
+        parts = urlsplit(url)
+        params = dict(parse_qsl(parts.query))
+        return self._request("GET", parts.path, params=params).content
+
+    def subtitle_url(self, item_id: str, media_source_id: str, stream: dict[str, Any]) -> str:
+        """Delivery URL of a subtitle stream (used for external subtitles with sub-add)."""
+        codec = (stream.get("Codec") or "srt").lower()
+        fmt = SUBTITLE_FORMATS.get(codec, codec)
+        return (
+            f"{self.base_url}/Videos/{item_id}/{media_source_id}/Subtitles/"
+            f"{stream['Index']}/Stream.{fmt}"
+        )
 
     # -- playback -----------------------------------------------------------------
 

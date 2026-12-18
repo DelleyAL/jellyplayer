@@ -217,6 +217,69 @@ def test_report_progress(client: api.JellyfinClient) -> None:
     }
 
 
+@respx.mock
+def test_browse_endpoints(client: api.JellyfinClient) -> None:
+    resume = respx.get(f"{BASE}/UserItems/Resume").mock(
+        return_value=httpx.Response(200, json={"Items": [{"Id": "r"}]})
+    )
+    nextup = respx.get(f"{BASE}/Shows/NextUp").mock(
+        return_value=httpx.Response(200, json={"Items": [{"Id": "n"}]})
+    )
+    latest = respx.get(f"{BASE}/Items/Latest").mock(
+        return_value=httpx.Response(200, json=[{"Id": "l"}])
+    )
+    seasons = respx.get(f"{BASE}/Shows/s/Seasons").mock(
+        return_value=httpx.Response(200, json={"Items": [{"Id": "season"}]})
+    )
+    episodes = respx.get(f"{BASE}/Shows/s/Episodes").mock(
+        return_value=httpx.Response(200, json={"Items": [{"Id": "e"}]})
+    )
+    assert client.resume_items()[0]["Id"] == "r"
+    assert client.next_up()[0]["Id"] == "n"
+    assert client.latest("lib")[0]["Id"] == "l"
+    assert client.seasons("s")[0]["Id"] == "season"
+    assert client.episodes("s", "season")[0]["Id"] == "e"
+    assert resume.calls.last.request.url.params["mediaTypes"] == "Video"
+    assert "seriesId" not in nextup.calls.last.request.url.params
+    assert latest.calls.last.request.url.params["parentId"] == "lib"
+    assert seasons.calls.last.request.url.params["userId"] == "u1"
+    assert episodes.calls.last.request.url.params["seasonId"] == "season"
+
+
+@respx.mock
+def test_set_played(client: api.JellyfinClient) -> None:
+    post = respx.post(f"{BASE}/UserPlayedItems/it").mock(
+        return_value=httpx.Response(200, json={"Played": True})
+    )
+    delete = respx.delete(f"{BASE}/UserPlayedItems/it").mock(
+        return_value=httpx.Response(200, json={"Played": False})
+    )
+    assert client.set_played("it", True) == {"Played": True}
+    assert client.set_played("it", False) == {"Played": False}
+    assert post.called and delete.called
+
+
+@respx.mock
+def test_get_bytes_keeps_query_string(client: api.JellyfinClient) -> None:
+    route = respx.get(f"{BASE}/Items/it/Images/Primary").mock(
+        return_value=httpx.Response(200, content=b"img")
+    )
+    url = client.image_url("it", tag="t1", max_height=330)
+    assert client.get_bytes(url) == b"img"
+    params = route.calls.last.request.url.params
+    assert params["maxHeight"] == "330" and params["tag"] == "t1"
+    with pytest.raises(api.JellyfinError):
+        client.get_bytes("http://evil.test/x")
+
+
+def test_subtitle_url(client: api.JellyfinClient) -> None:
+    stream = {"Index": 0, "Codec": "subrip", "IsExternal": True}
+    assert client.subtitle_url("it", "src", stream) == (
+        f"{BASE}/Videos/it/src/Subtitles/0/Stream.srt"
+    )
+    assert client.subtitle_url("it", "src", {"Index": 4, "Codec": "ASS"}).endswith("/4/Stream.ass")
+
+
 def test_ticks_conversions() -> None:
     assert api.seconds_to_ticks(1.5) == 15_000_000
     assert api.ticks_to_seconds(30_000_000) == 3.0
