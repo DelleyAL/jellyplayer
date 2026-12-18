@@ -260,6 +260,14 @@ class JellyfinClient:
         ).json()
         return data.get("Items", [])
 
+    def media_segments(
+        self, item_id: str, types: list[str] | None = None
+    ) -> list[dict[str, Any]]:
+        """GET /MediaSegments/{itemId}: intro, outro… (empty without a detection plugin)."""
+        params = {"includeSegmentTypes": types} if types else None
+        data = self._request("GET", f"/MediaSegments/{item_id}", params=params).json()
+        return data.get("Items", [])
+
     def set_played(self, item_id: str, played: bool) -> dict[str, Any]:
         """POST (played) / DELETE (unplayed) /UserPlayedItems/{id}; returns UserItemDataDto."""
         resp = self._request(

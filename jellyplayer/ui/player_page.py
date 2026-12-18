@@ -34,6 +34,7 @@ from jellyplayer.ui.labels import episode_code
 CURSOR_HIDE_MS = 2000
 NEXT_COUNTDOWN = 10  # seconds before the next episode starts
 WINDOW_POLL_MS = 150
+OVERLAY_MARGIN = (40, 110)  # right, bottom: above mpv's seek bar
 
 # Qt keys without text -> mpv key names (see mpv's input.conf documentation).
 MPV_KEYS: dict[Qt.Key, str] = {
@@ -246,6 +247,8 @@ class VideoSurface(QWidget):
         self.setMouseTracking(True)
         # Input for mpv: set by the shell to PlaybackController.send_command.
         self.send: Callable[..., None] | None = None
+        # Gets key presses first (True = handled, not sent to mpv).
+        self.key_hook: Callable[[QKeyEvent], bool] | None = None
 
         lay = QVBoxLayout(self)
         lay.addStretch(1)
@@ -334,6 +337,8 @@ class VideoSurface(QWidget):
         return super().event(e)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        if self.key_hook is not None and self.key_hook(event):
+            return
         name = mpv_key_name(event.key(), event.text(), event.modifiers())
         if name is None:
             super().keyPressEvent(event)
@@ -344,6 +349,7 @@ class VideoSurface(QWidget):
 class PlayerPage(QWidget):
     stop_requested = Signal()  # « Retour »: stop playback, or leave the up-next screen
     play_next = Signal(object)  # episode
+    skip_to_next = Signal(object)  # episode, chosen during the credits (video still playing)
     next_cancelled = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -386,6 +392,15 @@ class PlayerPage(QWidget):
         self._window_timer.setInterval(WINDOW_POLL_MS)
         self._window_timer.timeout.connect(self._check_video_window)
 
+        # During the credits mpv's window covers the page: the card is a small window of
+        # its own, kept over the bottom right corner of the video.
+        self._credits_item: dict[str, Any] | None = None
+        self.credits_card: UpNext | None = None
+        self._overlay_timer = QTimer(self)
+        self._overlay_timer.setInterval(WINDOW_POLL_MS)
+        self._overlay_timer.timeout.connect(self._place_overlay)
+        self.surface.key_hook = self._credits_key
+
     def video_wid(self) -> int:
         return self.surface.wid()
 
@@ -395,6 +410,7 @@ class PlayerPage(QWidget):
         self.surface.status.show()
         self.surface.spinner.start()
         self._hide_next()
+        self.hide_credits_offer()
         self.surface.setFocus()
         self._window_timer.start()
 
@@ -416,6 +432,71 @@ class PlayerPage(QWidget):
     def offering_next(self) -> bool:
         return self._next_item is not None
 
+    # -- next episode during the credits --------------------------------------------------
+
+    def _make_credits_card(self) -> UpNext:
+        card = UpNext(self.window())
+        card.setWindowFlags(
+            Qt.WindowType.Tool
+            | Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowDoesNotAcceptFocus
+        )
+        card.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        card.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        card.play_now.connect(self._on_credits_play)
+        card.cancelled.connect(self.hide_credits_offer)
+        return card
+
+    def offer_during_credits(self, item: dict[str, Any], seconds: int = NEXT_COUNTDOWN) -> None:
+        """Credits are playing: offer `item` over the video, with a countdown."""
+        if self.credits_card is None:
+            self.credits_card = self._make_credits_card()
+        self._credits_item = item
+        self.credits_card.offer(item, seconds)
+        self.credits_card.adjustSize()
+        self._place_overlay()
+        self._overlay_timer.start()
+
+    @property
+    def offering_during_credits(self) -> bool:
+        return self._credits_item is not None
+
+    def hide_credits_offer(self) -> None:
+        self._credits_item = None
+        self._overlay_timer.stop()
+        if self.credits_card is not None:
+            self.credits_card.stop()
+
+    def _on_credits_play(self) -> None:
+        item = self._credits_item
+        self.hide_credits_offer()
+        if item is not None:
+            self.skip_to_next.emit(item)
+
+    def _credits_key(self, event: QKeyEvent) -> bool:
+        if self._credits_item is None:
+            return False
+        if event.key() == Qt.Key.Key_Escape:
+            self.hide_credits_offer()
+            return True
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self._on_credits_play()
+            return True
+        return False
+
+    def _place_overlay(self) -> None:
+        card = self.credits_card
+        if card is None:
+            return
+        if not self.surface.isVisible() or self.window().isMinimized():
+            card.hide()
+            return
+        corner = self.surface.mapToGlobal(self.surface.rect().bottomRight())
+        right, bottom = OVERLAY_MARGIN
+        card.move(corner.x() - card.width() - right, corner.y() - card.height() - bottom)
+        if not card.isVisible():
+            card.show()
+
     def _hide_next(self) -> None:
         self._next_item = None
         self._escape.setEnabled(False)
@@ -434,6 +515,7 @@ class PlayerPage(QWidget):
 
     def stop(self) -> None:
         self._hide_next()
+        self.hide_credits_offer()
         self._window_timer.stop()
         self.surface.spinner.stop()
         self.surface.stop_input()

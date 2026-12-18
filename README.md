@@ -51,13 +51,25 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
     sinon anglais) et sous-titres « automatiques » (VF : français forcés seulement ; VO :
     français complets, SDH en dernier ; « forcé » reconnu aussi dans le titre de la piste).
     Les listes de la fiche sont pré-remplies avec ce choix et restent modifiables ;
-  - fin d'un épisode → carte « Épisode suivant » dans le lecteur, compte à rebours de 10 s,
-    « Lire maintenant » / « Annuler » (ou Échap) ; le plein écran est conservé ;
+  - **au début du générique de fin** → carte « Épisode suivant » par-dessus la vidéo,
+    compte à rebours de 10 s, « Lire maintenant » (ou Entrée) / « Annuler » (ou Échap :
+    on continue à regarder). Passer à la suite marque l'épisode comme vu. Sans repère de
+    générique, la carte s'affiche à la fin de l'épisode. Le plein écran est conservé ;
   - menu ☰ → **Réglages** : VO / VF, sous-titres aucun / automatiques, plein écran au lancement, épisode suivant automatique,
     décodage matériel (auto-safe, d3d11va, nvdec, désactivé).
 - [ ] Phase 5 — packaging PyInstaller.
 
 ## Notes techniques (découvertes en route)
+
+- **Générique de fin** (`jellyplayer/credits.py`) : le serveur n'a pas de segments
+  « Outro » (il faut un plugin de détection comme Intro Skipper ; s'il est installé, ils
+  sont utilisés en priorité). Sinon on prend un chapitre nommé « Credits », « Ending »,
+  « Générique », « ED »… situé dans les derniers 20 % de l'épisode (un « Credits » au
+  milieu est suivi d'un épilogue). Les épisodes sans chapitres nommés (The Bear, Breaking
+  Bad, Game of Thrones…) gardent la carte en fin de fichier.
+- **Carte par-dessus la vidéo** : la fenêtre native de mpv recouvre tous les widgets Qt de
+  la page ; la carte du générique est donc une petite fenêtre `Tool` sans bordure, sans
+  focus, replacée en bas à droite de la vidéo.
 
 - **Index des pistes** : Jellyfin numérote les sous-titres **externes en premier**, donc
   pour les pistes intégrées `Index Jellyfin = ff-index mpv + nombre de pistes externes`

@@ -130,6 +130,8 @@ class Shell(QWidget):
         self.player_page = PlayerPage()
         self.stack.addWidget(self.player_page)
         self._was_maximized = False
+        # Episode chosen during the credits: started once the current one has stopped.
+        self._pending_next: Item | None = None
 
         footer = QFrame()
         footer.setObjectName("TopBar")
@@ -165,6 +167,8 @@ class Shell(QWidget):
         self.player_page.stop_requested.connect(self._on_player_back)
         self.player_page.play_next.connect(self._play_next)
         self.player_page.next_cancelled.connect(self._leave_player)
+        self.player_page.skip_to_next.connect(self._skip_to_next)
+        session.playback.credits_reached.connect(self._on_credits)
         self._load_views()
 
     # -- top bar ------------------------------------------------------------------------
@@ -353,14 +357,41 @@ class Shell(QWidget):
         else:
             self._leave_player()  # up-next screen
 
-    def _wants_next(self, item: Item, state: PlaybackState) -> bool:
+    def _offers_next(self, item: Item) -> bool:
         return (
-            state.reached_end
-            and self.in_player
+            self.in_player
             and item.get("Type") == "Episode"
             and bool(item.get("SeriesId"))
             and bool(self.session.cfg.prefs.get("autoplay_next", True))
         )
+
+    def _wants_next(self, item: Item, state: PlaybackState) -> bool:
+        return state.reached_end and self._offers_next(item)
+
+    def _on_credits(self, item: Item) -> None:
+        """End credits started: offer the next episode over the video."""
+        if not self._offers_next(item):
+            return
+        client = self.session.client
+        series_id, current = item["SeriesId"], item["Id"]
+
+        def offer(episode: Item | None) -> None:
+            playback = self.session.playback
+            if episode is None or not self.in_player or playback.current is not item:
+                return
+            self.player_page.offer_during_credits(episode)
+
+        self.session.run(
+            lambda: next_episode(client.episodes(series_id), current), offer, owner=self
+        )
+
+    def _skip_to_next(self, episode: Item) -> None:
+        playback = self.session.playback
+        if not playback.is_playing:
+            self._play_next(episode)
+            return
+        self._pending_next = episode
+        playback.request_stop()  # `finished` starts it
 
     def _find_next(self, item: Item) -> None:
         client = self.session.client
@@ -393,6 +424,17 @@ class Shell(QWidget):
             self._leave_player()
 
     def _on_playback_finished(self, item: Item, state: PlaybackState) -> None:
+        pending, self._pending_next = self._pending_next, None
+        if pending is not None and self.in_player:
+            # Stopped during the credits: the server may not count it as watched yet.
+            client, item_id = self.session.client, item["Id"]
+            self.session.run(
+                lambda: client.set_played(item_id, True),
+                lambda _d: self.session.item_changed.emit(item_id),
+                owner=self,
+            )
+            self._play_next(pending)
+            return
         if self._wants_next(item, state):
             self._refresh_pages(None)
             self._find_next(item)
@@ -409,6 +451,7 @@ class Shell(QWidget):
         window.raise_()
 
     def _on_playback_failed(self, item: Item, message: str) -> None:
+        self._pending_next = None
         self._leave_player()
         self._show_footer("", hide_after_ms=1)
         QMessageBox.warning(

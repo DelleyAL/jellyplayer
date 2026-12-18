@@ -16,7 +16,8 @@ from typing import Any
 from PySide6.QtCore import QObject, Signal, Slot
 
 from jellyplayer import player
-from jellyplayer.api import JellyfinClient
+from jellyplayer.api import JellyfinClient, JellyfinError, ticks_to_seconds
+from jellyplayer.credits import credits_start
 from jellyplayer.player import ExternalSub, PlaybackState, PlayerHandle
 from jellyplayer.tracks import choose_streams
 from jellyplayer.ui.labels import playback_title
@@ -44,14 +45,37 @@ class PlayRequest:
     wid: int | None = None
 
 
+def find_credits(client: JellyfinClient, item: Item) -> float | None:
+    """Start of an episode's end credits (Outro segment or credits chapter), or None."""
+    if item.get("Type") != "Episode":
+        return None
+    item_id = item["Id"]
+    try:
+        full = client.item(item_id)
+    except JellyfinError as e:
+        log.info("Chapitres indisponibles : %s", e)
+        return None
+    try:
+        segments = client.media_segments(item_id, ["Outro"])
+    except JellyfinError as e:  # older server or none: chapters only
+        log.debug("Segments indisponibles : %s", e)
+        segments = []
+    duration = ticks_to_seconds(full.get("RunTimeTicks") or item.get("RunTimeTicks"))
+    return credits_start(duration, chapters=full.get("Chapters"), segments=segments)
+
+
 def run_playback(
     client: JellyfinClient,
     req: PlayRequest,
     handle: PlayerHandle | None = None,
     play: Callable[..., PlaybackState] = player.play,
     on_fullscreen: Callable[[bool], None] | None = None,
+    on_credits: Callable[[float], None] | None = None,
 ) -> PlaybackState:
-    """Blocking: play `req` in mpv and report to the server. Runs in a worker thread."""
+    """Blocking: play `req` in mpv and report to the server. Runs in a worker thread.
+
+    `on_credits(position)` (mpv's thread) when an episode reaches its end credits.
+    """
     item_id = req.item["Id"]
     info = client.playback_info(item_id)
     src = info.source(req.media_source_id)
@@ -81,6 +105,10 @@ def run_playback(
             subtitle_index=subtitle_index,
         )
 
+    credits = find_credits(client, req.item) if on_credits is not None else None
+    if credits is not None:
+        log.info("Générique de fin à %.0f s", credits)
+
     reporter = player.Reporter(client, item_id, source_id, info.play_session_id, streams, external)
     state = PlaybackState(position=req.start)
     try:
@@ -96,6 +124,8 @@ def run_playback(
             handle=handle,
             wid=req.wid,
             on_fullscreen=on_fullscreen,
+            mark=credits,
+            on_mark=on_credits if credits is not None else None,
         )
     finally:
         reporter.stop(reporter.last_state or state)
@@ -107,6 +137,7 @@ class PlaybackController(QObject):
     finished = Signal(object, object)  # item, PlaybackState
     failed = Signal(object, str)  # item, message
     fullscreen_changed = Signal(bool)  # mpv asked for (or left) fullscreen
+    credits_reached = Signal(object)  # item: an episode's end credits are playing
 
     _done = Signal(object, object)
     _error = Signal(object, str)
@@ -149,7 +180,12 @@ class PlaybackController(QObject):
     def _run(self, req: PlayRequest, handle: PlayerHandle) -> None:
         try:
             state = run_playback(
-                self._client, req, handle, self._play, on_fullscreen=self.fullscreen_changed.emit
+                self._client,
+                req,
+                handle,
+                self._play,
+                on_fullscreen=self.fullscreen_changed.emit,
+                on_credits=lambda _pos: self.credits_reached.emit(req.item),
             )
         except Exception as e:
             log.warning("Lecture impossible : %s", e)

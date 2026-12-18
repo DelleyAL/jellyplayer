@@ -175,6 +175,8 @@ def play(
     tick_interval: float = PROGRESS_INTERVAL,
     wid: int | None = None,
     on_fullscreen: Callable[[bool], None] | None = None,
+    mark: float | None = None,
+    on_mark: Callable[[float], None] | None = None,
 ) -> PlaybackState:
     """Play `url` and block until mpv is closed or the file ends.
 
@@ -187,6 +189,10 @@ def play(
     (TICK), and on pause toggle, seek or track change. `on_loaded(mpv_player)` runs in
     the caller's thread at LOADED, before `on_event` (track selection). `handle.stop()`
     closes the window from any thread.
+
+    `on_mark(position)` is called from mpv's thread when playback reaches `mark` seconds
+    (start of the credits), playing on or seeking past it; again after seeking back
+    before it.
     """
     mpv = load_mpv()
     for h in http_headers:
@@ -227,10 +233,21 @@ def play(
 
     player = mpv.MPV(**options)
 
+    mark_armed = True
+
     @player.property_observer("time-pos")
     def _on_time(_name: str, value: float | None) -> None:
-        if value is not None:
-            state.position = value
+        nonlocal mark_armed
+        if value is None:
+            return
+        state.position = value
+        if mark is None or on_mark is None:
+            return
+        if value < mark:
+            mark_armed = True
+        elif mark_armed and restarted:
+            mark_armed = False
+            on_mark(value)
 
     @player.property_observer("duration")
     def _on_duration(_name: str, value: float | None) -> None:

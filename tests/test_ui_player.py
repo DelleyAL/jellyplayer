@@ -247,3 +247,54 @@ def test_settings_dialog_saves_prefs(qapp, cfg_path: Path) -> None:  # noqa: F81
         "hwdec": "no",
         "autoplay_next": False,
     }
+
+
+def test_credits_offer_the_next_episode_over_the_video(
+    qapp, wait_until, tmp_path: Path, cfg_path: Path  # noqa: F811
+) -> None:
+    client = FakeClient()
+    gate = threading.Event()
+    play = FakePlay(block=gate)
+    win = make_window(logged_cfg(), client, tmp_path, play)
+    shell = win.shell
+    assert shell is not None
+    stops: list[bool] = []
+    ctrl = shell.session.playback
+    ctrl.request_stop = lambda: (stops.append(True), gate.set())  # type: ignore[method-assign]
+    s2e3 = client.episodes_by_season[f"{client.series[0]['Id']}-season2"][2]
+    assert shell.session.play(PlayRequest(item=s2e3, auto_tracks=True))
+    page = shell.player_page
+
+    # the credits start while mpv still plays: floating card over the video
+    wait_until(lambda: page.offering_during_credits)
+    card = page.credits_card
+    assert card is not None and card.isVisible() and ctrl.is_playing
+    assert card.name.text() == "S02E04 · Épisode 4 de la saison 2"
+
+    card.play_button.click()  # stop this one, mark it watched, start the next one
+    assert stops == [True] and not card.isVisible()
+    wait_until(lambda: len(play.calls) == 2)
+    assert "season2-ep4" in play.calls[1][0]
+    wait_until(lambda: ("set_played", (s2e3["Id"], True)) in client.calls)
+    assert shell.in_player
+    gate.set()
+    win.close()
+
+
+def test_details_follow_the_settings(qapp, wait_until, tmp_path: Path, cfg_path: Path) -> None:  # noqa: F811
+    from jellyplayer.ui.details import DetailsPage
+
+    client = FakeClient()
+    win = make_window(logged_cfg(), client, tmp_path, FakePlay())
+    shell = win.shell
+    assert shell is not None
+    shell.open_item(client.movies[0])
+    page = shell.current
+    assert isinstance(page, DetailsPage)
+    wait_until(lambda: page.audio_combo.count() == 2)
+    assert page.audio_combo.currentData() == 3  # VO
+
+    shell.session.cfg.prefs["lang"] = "vf"  # what « Enregistrer » in Réglages does
+    shell.session.prefs_changed.emit()
+    assert page.audio_combo.currentData() == 2  # VF, without leaving the page
+    win.close()

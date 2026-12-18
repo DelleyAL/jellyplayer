@@ -103,6 +103,8 @@ class FakeClient:
                      "SeriesPrimaryImageTag": s["ImageTags"]["Primary"],
                      "ImageTags": {"Primary": f"ep{n}{e}"},
                      "Overview": "Un épisode.",
+                     "Chapters": [{"Name": "Épisode", "StartPositionTicks": 0},
+                                  {"Name": "Credits", "StartPositionTicks": int(0.75 * H)}],
                      "UserData": {"Played": n == 1,
                                   "PlaybackPositionTicks": int(0.3 * H) if (n, e) == (2, 1) else 0,
                                   "PlayedPercentage": 37.0 if (n, e) == (2, 1) else None}}
@@ -230,6 +232,11 @@ class FakeClient:
                 if sid.startswith(f"{series_id}-season") for ep in eps
             ])
         return copy.deepcopy(self.episodes_by_season.get(season_id, []))
+
+    def media_segments(self, item_id: str, types: list[str] | None = None) -> list[dict[str, Any]]:
+        self._check()
+        self._log("media_segments", item_id, types)
+        return []
 
     def set_played(self, item_id: str, played: bool) -> dict[str, Any]:
         self._check()

@@ -108,6 +108,8 @@ class FakePlay:
         kw["on_loaded"](self.mpv)
         state = PlaybackState(position=kw.get("start") or 0.0, tracks=self.mpv.track_list)
         kw["on_event"](Event.LOADED, state)
+        if kw.get("on_mark") is not None:  # the credits start (mpv's thread in reality)
+            kw["on_mark"](kw["mark"])
         if self.block is not None:
             self.block.wait(5)
         state.position = self.position
@@ -180,3 +182,17 @@ def test_controller_reports_errors(qapp, wait_until) -> None:
     wait_until(lambda: bool(failed))
     assert "libmpv" in failed[0]
     assert not ctrl.is_playing
+
+
+def test_run_playback_passes_the_credits_mark_for_episodes() -> None:
+    client = FakeClient()
+    ep = client.episodes_by_season[f"{client.series[0]['Id']}-season1"][0]
+    seen: list[float] = []
+    play = FakePlay()
+    run_playback(client, PlayRequest(item=ep), play=play, on_credits=seen.append)  # type: ignore[arg-type]
+    assert play.calls[0][2]["mark"] == 0.75 * 3600
+    assert seen == [0.75 * 3600]
+
+    play = FakePlay()  # movies: no lookup, no mark
+    run_playback(client, PlayRequest(item=client.movies[0]), play=play, on_credits=seen.append)  # type: ignore[arg-type]
+    assert play.calls[0][2]["mark"] is None and play.calls[0][2]["on_mark"] is None

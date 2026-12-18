@@ -289,3 +289,12 @@ def test_ticks_conversions() -> None:
 def test_normalize_url() -> None:
     assert api.normalize_url(" jellyfin.local/ ") == "http://jellyfin.local"
     assert api.normalize_url("https://x:8920/") == "https://x:8920"
+
+
+@respx.mock
+def test_media_segments(client: api.JellyfinClient) -> None:
+    route = respx.get(f"{BASE}/MediaSegments/ep1").mock(
+        return_value=httpx.Response(200, json={"Items": [{"Type": "Outro", "StartTicks": 5}]})
+    )
+    assert client.media_segments("ep1", ["Outro"]) == [{"Type": "Outro", "StartTicks": 5}]
+    assert route.calls.last.request.url.params.get_list("includeSegmentTypes") == ["Outro"]
