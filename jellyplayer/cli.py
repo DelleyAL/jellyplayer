@@ -4,7 +4,8 @@
     python -m jellyplayer.cli logout
     python -m jellyplayer.cli libs
     python -m jellyplayer.cli ls <parentId>
-    python -m jellyplayer.cli play <itemId> [--source ID] [--fs] [--api-key]
+    python -m jellyplayer.cli search <titre>
+    python -m jellyplayer.cli play <itemId|titre> [--source ID] [--fs] [--api-key]
 """
 
 from __future__ import annotations
@@ -101,6 +102,61 @@ def cmd_ls(args: argparse.Namespace, cfg: config.Config) -> None:
     print(f"{result.get('TotalRecordCount', len(rows) - 1)} élément(s)")
 
 
+PLAYABLE_TYPES = ["Movie", "Episode", "Video", "MusicVideo"]
+
+
+def is_item_id(value: str) -> bool:
+    v = value.replace("-", "")
+    return len(v) == 32 and all(c in "0123456789abcdefABCDEF" for c in v)
+
+
+def search_playable(client: JellyfinClient, term: str, limit: int = 20) -> list[dict[str, Any]]:
+    result = client.items(
+        recursive=True,
+        include_item_types=PLAYABLE_TYPES,
+        search_term=term,
+        sort_by=["SortName"],
+        limit=limit,
+    )
+    return result.get("Items", [])
+
+
+def item_label(it: dict[str, Any]) -> str:
+    if it.get("Type") == "Episode":
+        return (
+            f"{it.get('SeriesName', '')} S{it.get('ParentIndexNumber') or 0:02d}"
+            f"E{it.get('IndexNumber') or 0:02d} - {it.get('Name')}"
+        )
+    return f"{it.get('Name')} ({it.get('ProductionYear', '?')})"
+
+
+def print_items(items: list[dict[str, Any]]) -> None:
+    rows = [[i["Id"], i.get("Type"), item_label(i)] for i in items]
+    print_table([["Id", "Type", "Titre"], *rows] if rows else [])
+
+
+def resolve_item_id(client: JellyfinClient, value: str) -> str:
+    """Accept an item id, or a title to search among playable items."""
+    if is_item_id(value):
+        return value
+    found = search_playable(client, value)
+    exact = [i for i in found if (i.get("Name") or "").casefold() == value.casefold()]
+    if len(exact) == 1:
+        found = exact
+    if not found:
+        raise CliError(f"Aucun film ou épisode ne correspond à « {value} ».")
+    if len(found) > 1:
+        print_items(found)
+        raise CliError("Plusieurs résultats : relancez `play` avec l'Id voulu.")
+    print(f"Trouvé : {item_label(found[0])}")
+    return found[0]["Id"]
+
+
+def cmd_search(args: argparse.Namespace, cfg: config.Config) -> None:
+    with client_from_config(cfg) as client:
+        print_items(search_playable(client, args.term, limit=50))
+
+
 def describe_source(src: dict[str, Any]) -> None:
     size = src.get("Size") or 0
     print(
@@ -142,6 +198,7 @@ def cmd_play(args: argparse.Namespace, cfg: config.Config) -> None:
     from jellyplayer import player  # loads libmpv only when needed
 
     with client_from_config(cfg) as client:
+        args.item_id = resolve_item_id(client, args.item_id)
         item = client.item(args.item_id)
         info = client.playback_info(args.item_id)
         src = info.source(args.source)
@@ -202,8 +259,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("parent_id")
     p.set_defaults(func=cmd_ls)
 
-    p = sub.add_parser("play", help="lire un élément en Direct Play")
-    p.add_argument("item_id")
+    p = sub.add_parser("search", help="chercher un film ou un épisode par titre")
+    p.add_argument("term")
+    p.set_defaults(func=cmd_search)
+
+    p = sub.add_parser("play", help="lire un élément en Direct Play (Id ou titre)")
+    p.add_argument("item_id", metavar="id_ou_titre")
     p.add_argument("--source", help="MediaSourceId (défaut : la première)")
     p.add_argument("--fs", action="store_true", help="plein écran")
     p.add_argument("--api-key", action="store_true", help="repli : ApiKey dans l'URL")
