@@ -45,7 +45,8 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
   début, vu / non vu), séries, recherche globale, historique (←, Alt+←, bouton « précédent »
   de la souris), cache d'images disque (`%LOCALAPPDATA%\JellyPlayer\cache`, purgé au-delà
   de 500 Mo), lecture intégrée à la fenêtre (page lecteur, plein écran, OSC de mpv).
-- [ ] **Phase 4** — **Code terminé, à valider sur le PC** :
+- [x] **Phase 4** — validée le 18.12.2026 (reste à tester le bouton « Passer le générique »
+  et les repères d'Intro Skipper après l'analyse du serveur) :
   - pistes automatiques (`tracks.choose_streams`). Par défaut : **VO** (piste `IsOriginal`,
     sinon la première non française) **sans sous-titres**. Réglable : VF (audio français,
     sinon anglais) et sous-titres « automatiques » (VF : français forcés seulement ; VO :
