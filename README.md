@@ -12,6 +12,12 @@ powershell -ExecutionPolicy Bypass -File scripts\fetch_libmpv.ps1   # -> vendor\
 curl.exe -o docs\openapi.json http://jellyfin.local/api-docs/openapi.json
 ```
 
+## Lancer l'application
+
+```powershell
+.venv\Scripts\python -m jellyplayer
+```
+
 ## CLI
 
 ```powershell
@@ -23,6 +29,8 @@ curl.exe -o docs\openapi.json http://jellyfin.local/api-docs/openapi.json
 ```
 
 Tests : `.venv\Scripts\pytest -q` — lint : `.venv\Scripts\ruff check .`
+(les tests de l'UI tournent sans écran ni serveur : Qt en mode `offscreen`, faux serveur
+dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
 
 ## Avancement
 
@@ -31,10 +39,16 @@ Tests : `.venv\Scripts\pytest -q` — lint : `.venv\Scripts\ruff check .`
 - [x] **Phase 2** — reporting (start / progress toutes les 10 s et sur pause, seek ou
   changement de piste / stopped) + reprise. Validée : arrêt à 2:24:08 sur PC, reprise
   proposée à 2:24:08 dans VidHub.
-- [ ] **Phase 3** — UI PySide6. En cours : méthodes d'API ajoutées et testées (`resume_items`,
-  `next_up`, `latest`, `seasons`, `episodes`, `set_played`, `image_url`, `get_bytes`,
-  `subtitle_url`). Reste : `jellyplayer/ui/` (theme, login, main_window, grid, details),
-  cache d'images, lecture lancée depuis l'UI dans un thread, `__main__.py` qui lance l'UI.
+- [ ] **Phase 3** — UI PySide6. **Code terminé, à valider sur le PC** : login (token seul
+  enregistré), accueil (Reprendre, À suivre, ajouts récents par bibliothèque), grilles avec
+  filtre, tri et chargement par pages, fiches (version, audio, sous-titres y compris
+  externes, Lire / Reprendre / Depuis le début, vu / non vu), séries (saisons en onglets,
+  épisodes avec progression, bouton « Lire / Reprendre SxxEyy »), recherche globale,
+  historique (←, Alt+←, bouton « précédent » de la souris), cache d'images disque
+  (`%LOCALAPPDATA%\JellyPlayer\cache`, purgé au-delà de 500 Mo). Session expirée →
+  retour au login.
+  À valider : lecture lancée depuis une fiche, piste audio / sous-titre choisis appliqués
+  dans mpv, position et « vu » à jour dans l'UI après fermeture de mpv.
 - [ ] Phase 4 — pistes auto VF/VO + épisode suivant + réglages.
 - [ ] Phase 5 — packaging PyInstaller.
 
@@ -50,5 +64,12 @@ Tests : `.venv\Scripts\pytest -q` — lint : `.venv\Scripts\ruff check .`
 - **DNS** : `jellyfin.local` est fixé dans le fichier hosts du PC (192.0.2.30) car le
   split DNS Tailscale pour `.jellyfin.local` échouait par intermittence. Le reverse proxy route
   par nom d'hôte : l'IP seule renvoie 404.
+- **UI et threads** : tout le HTTP passe par `ui/workers.py` (QThreadPool, résultats
+  renvoyés au thread UI par Signals) ; la lecture complète (PlaybackInfo, boucle mpv,
+  reporting) tourne dans un thread dédié (`ui/playback.py`). Fermer l'application ferme
+  mpv et envoie la position finale.
+- **Pistes choisies dans la fiche** : appliquées à l'événement `file-loaded`
+  (`player.apply_tracks`) ; les sous-titres externes sont chargés avec `sub-add` et
+  retrouvés par leur URL (`external-filename`) pour le reporting.
 - Le serveur n'est joignable que depuis le réseau local : une session distante ne peut ni
   le contacter ni lancer mpv ; les tests (`respx`) n'ont pas besoin du serveur.
