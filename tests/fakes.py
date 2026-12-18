@@ -1,0 +1,269 @@
+"""In-memory stand-in for JellyfinClient: drives the UI in tests without a server."""
+
+from __future__ import annotations
+
+import copy
+import threading
+from typing import Any
+
+from jellyplayer.api import AuthError, PlaybackInfo
+
+BASE = "http://jellyfin.test"
+H = 10_000_000 * 3600  # one hour in ticks
+
+
+def _movie(i: int, name: str, year: int, **extra: Any) -> dict[str, Any]:
+    item: dict[str, Any] = {
+        "Id": f"m{i:031d}",
+        "Type": "Movie",
+        "Name": name,
+        "ProductionYear": year,
+        "RunTimeTicks": int(1.9 * H),
+        "CommunityRating": 7.0 + (i % 20) / 10,
+        "OfficialRating": "12",
+        "Genres": ["Science-fiction", "Aventure"],
+        "Overview": f"Synopsis de {name}. " * 6,
+        "ImageTags": {"Primary": f"p{i}"},
+        "BackdropImageTags": [f"b{i}"],
+        "UserData": {"Played": False, "PlaybackPositionTicks": 0},
+    }
+    item.update(extra)
+    return item
+
+
+def _streams() -> list[dict[str, Any]]:
+    return [
+        {"Index": 0, "Type": "Subtitle", "Codec": "subrip", "Language": "fre",
+         "DisplayTitle": "Français (SRT externe)", "IsExternal": True},
+        {"Index": 1, "Type": "Video", "Codec": "hevc", "DisplayTitle": "4K HEVC HDR"},
+        {"Index": 2, "Type": "Audio", "Codec": "eac3", "Language": "fre",
+         "DisplayTitle": "Français - E-AC3 5.1", "IsDefault": True},
+        {"Index": 3, "Type": "Audio", "Codec": "truehd", "Language": "eng",
+         "DisplayTitle": "English - TrueHD 7.1"},
+        {"Index": 4, "Type": "Subtitle", "Codec": "pgssub", "Language": "fre",
+         "DisplayTitle": "Français forcé - PGS", "IsForced": True},
+        {"Index": 5, "Type": "Subtitle", "Codec": "pgssub", "Language": "fre",
+         "DisplayTitle": "Français - PGS"},
+    ]
+
+
+class FakeClient:
+    def __init__(self, base_url: str = BASE, device_id: str = "dev", token: str | None = "tok",
+                 user_id: str | None = "u1", **_kw: Any) -> None:
+        self.base_url = base_url
+        self.device_id = device_id
+        self.token = token
+        self.user_id = user_id
+        self.password = "secret"
+        self.calls: list[tuple[str, Any]] = []
+        self.fail_auth = False
+        self.closed = False
+        self._lock = threading.Lock()
+        self.movies = [
+            _movie(1, "Dune : Deuxième partie", 2024,
+                   UserData={"Played": False, "PlaybackPositionTicks": int(0.55 * H),
+                             "PlayedPercentage": 29.0}),
+            _movie(2, "Blade Runner 2049", 2017, UserData={"Played": True}),
+            _movie(3, "Interstellar", 2014),
+            _movie(4, "Le Voyage de Chihiro", 2001),
+            _movie(5, "Mad Max : Fury Road", 2015),
+            _movie(6, "Arrival", 2016, ImageTags={}),  # no poster: placeholder
+            _movie(7, "La La Land", 2016),
+            _movie(8, "Oppenheimer", 2023),
+            _movie(9, "Parasite", 2019),
+            _movie(10, "Whiplash", 2014),
+        ]
+        self.series = [
+            {"Id": f"s{i:031d}", "Type": "Series", "Name": name, "ProductionYear": year,
+             "Status": status, "EndDate": end, "Overview": f"Résumé de {name}. " * 5,
+             "Genres": ["Drame"], "CommunityRating": 8.4, "ImageTags": {"Primary": f"sp{i}"},
+             "BackdropImageTags": [f"sb{i}"],
+             "UserData": {"Played": False, "UnplayedItemCount": unplayed}}
+            for i, (name, year, status, end, unplayed) in enumerate([
+                ("Severance", 2022, "Continuing", None, 7),
+                ("Dark", 2017, "Ended", "2020-06-27", 0),
+                ("Le Bureau des légendes", 2015, "Ended", "2020-05-04", 12),
+            ], start=1)
+        ]
+        self.series[1]["UserData"]["Played"] = True
+        self.seasons_by_series: dict[str, list[dict[str, Any]]] = {}
+        self.episodes_by_season: dict[str, list[dict[str, Any]]] = {}
+        for s in self.series:
+            seasons = []
+            for n in (1, 2):
+                sid = f"{s['Id']}-season{n}"
+                seasons.append({"Id": sid, "Type": "Season", "Name": f"Saison {n}",
+                                "IndexNumber": n, "SeriesId": s["Id"], "SeriesName": s["Name"],
+                                "UserData": {"UnplayedItemCount": 3 if n == 2 else 0}})
+                self.episodes_by_season[sid] = [
+                    {"Id": f"{sid}-ep{e}", "Type": "Episode",
+                     "Name": f"Épisode {e} de la saison {n}", "IndexNumber": e,
+                     "ParentIndexNumber": n, "SeriesId": s["Id"], "SeriesName": s["Name"],
+                     "SeasonId": sid, "RunTimeTicks": int(0.8 * H),
+                     "SeriesPrimaryImageTag": s["ImageTags"]["Primary"],
+                     "ImageTags": {"Primary": f"ep{n}{e}"},
+                     "Overview": "Un épisode.",
+                     "UserData": {"Played": n == 1,
+                                  "PlaybackPositionTicks": int(0.3 * H) if (n, e) == (2, 1) else 0,
+                                  "PlayedPercentage": 37.0 if (n, e) == (2, 1) else None}}
+                    for e in range(1, 6)
+                ]
+            self.seasons_by_series[s["Id"]] = seasons
+        # Only Severance S02E01 is in progress.
+        for s in self.series[1:]:
+            for season in self.seasons_by_series[s["Id"]]:
+                for ep in self.episodes_by_season[season["Id"]]:
+                    ep["UserData"].update(PlaybackPositionTicks=0, PlayedPercentage=None)
+        self.views = [
+            {"Id": "lib-movies", "Name": "Films", "CollectionType": "movies"},
+            {"Id": "lib-shows", "Name": "Séries", "CollectionType": "tvshows"},
+            {"Id": "lib-music", "Name": "Musique", "CollectionType": "music"},
+        ]
+
+    # -- helpers ------------------------------------------------------------------------
+
+    def _log(self, name: str, *args: Any) -> None:
+        with self._lock:
+            self.calls.append((name, args))
+
+    def _check(self) -> None:
+        if self.fail_auth:
+            raise AuthError("Accès refusé (401)")
+
+    def all_items(self) -> list[dict[str, Any]]:
+        eps = [e for lst in self.episodes_by_season.values() for e in lst]
+        return self.movies + self.series + eps
+
+    def find(self, item_id: str) -> dict[str, Any]:
+        for it in self.all_items():
+            if it["Id"] == item_id:
+                return it
+        raise KeyError(item_id)
+
+    # -- JellyfinClient API ---------------------------------------------------------------
+
+    def close(self) -> None:
+        self.closed = True
+
+    def public_info(self) -> dict[str, Any]:
+        return {"ServerName": "nas", "Version": "12.4.0"}
+
+    def authenticate(self, username: str, password: str) -> tuple[str, str]:
+        self._log("authenticate", username)
+        if password != self.password:
+            raise AuthError("Accès refusé (401) sur /Users/AuthenticateByName")
+        self.token, self.user_id = "new-token", "u1"
+        return self.token, self.user_id
+
+    def logout(self) -> None:
+        self._log("logout")
+
+    def user_views(self) -> list[dict[str, Any]]:
+        self._check()
+        return copy.deepcopy(self.views)
+
+    def items(self, parent_id: str | None = None, **kw: Any) -> dict[str, Any]:
+        self._check()
+        self._log("items", parent_id, kw)
+        if parent_id == "lib-movies":
+            pool = self.movies
+        elif parent_id == "lib-shows":
+            pool = self.series
+        else:
+            pool = self.movies + self.series
+        term = (kw.get("search_term") or "").casefold()
+        if term:
+            pool = [i for i in pool if term in i["Name"].casefold()]
+        key = (kw.get("sort_by") or ["SortName"])[0]
+        field = {"SortName": "Name", "ProductionYear": "ProductionYear",
+                 "CommunityRating": "CommunityRating"}.get(key, "Name")
+        pool = sorted(pool, key=lambda i: i.get(field) or 0 if field != "Name" else i["Name"],
+                      reverse=kw.get("sort_order") == "Descending")
+        start, limit = kw.get("start_index") or 0, kw.get("limit") or len(pool)
+        return {"Items": copy.deepcopy(pool[start:start + limit]), "TotalRecordCount": len(pool)}
+
+    def item(self, item_id: str) -> dict[str, Any]:
+        self._check()
+        self._log("item", item_id)
+        it = copy.deepcopy(self.find(item_id))
+        if it["Type"] in ("Movie", "Episode"):
+            it["MediaSources"] = [{"Id": item_id, "Name": "Original", "Container": "mkv",
+                                   "Size": 18 * 1024**3, "MediaStreams": _streams(),
+                                   "DefaultAudioStreamIndex": 2, "DefaultSubtitleStreamIndex": 4}]
+        return it
+
+    def resume_items(self, limit: int = 24) -> list[dict[str, Any]]:
+        self._check()
+        eps = [e for lst in self.episodes_by_season.values() for e in lst]
+        items = [i for i in self.movies + eps if (i["UserData"].get("PlaybackPositionTicks") or 0)
+                 and not i["UserData"].get("Played")]
+        return copy.deepcopy(items[:limit])
+
+    def next_up(self, limit: int = 24, series_id: str | None = None) -> list[dict[str, Any]]:
+        self._check()
+        out = []
+        for s in self.series:
+            if series_id and s["Id"] != series_id:
+                continue
+            for season in self.seasons_by_series[s["Id"]]:
+                eps = [e for e in self.episodes_by_season[season["Id"]]
+                       if not e["UserData"].get("Played")]
+                if eps:
+                    out.append(eps[0])
+                    break
+        return copy.deepcopy(out[:limit])
+
+    def latest(self, parent_id: str, limit: int = 24) -> list[dict[str, Any]]:
+        self._check()
+        pool = self.movies if parent_id == "lib-movies" else self.series
+        return copy.deepcopy(pool[::-1][:limit])
+
+    def seasons(self, series_id: str) -> list[dict[str, Any]]:
+        self._check()
+        return copy.deepcopy(self.seasons_by_series.get(series_id, []))
+
+    def episodes(self, series_id: str, season_id: str | None = None) -> list[dict[str, Any]]:
+        self._check()
+        return copy.deepcopy(self.episodes_by_season.get(season_id or "", []))
+
+    def set_played(self, item_id: str, played: bool) -> dict[str, Any]:
+        self._check()
+        self._log("set_played", item_id, played)
+        it = self.find(item_id)
+        it["UserData"]["Played"] = played
+        if played:
+            it["UserData"]["PlaybackPositionTicks"] = 0
+        return copy.deepcopy(it["UserData"])
+
+    def image_url(self, item_id: str, image_type: str = "Primary", **kw: Any) -> str:
+        return f"{self.base_url}/Items/{item_id}/Images/{image_type}?tag={kw.get('tag')}"
+
+    def get_bytes(self, url: str) -> bytes:
+        from tests.fakes_images import fake_image
+
+        return fake_image(url)
+
+    def playback_info(self, item_id: str) -> PlaybackInfo:
+        full = self.item(item_id)
+        return PlaybackInfo("ps-1", full.get("MediaSources", []))
+
+    def stream_url(self, item_id: str, media_source_id: str, **_kw: Any) -> str:
+        return (
+            f"{self.base_url}/Videos/{item_id}/stream?static=true&mediaSourceId={media_source_id}"
+        )
+
+    def mpv_auth_header(self) -> str:
+        return 'Authorization: MediaBrowser Token="tok"'
+
+    def subtitle_url(self, item_id: str, media_source_id: str, stream: dict[str, Any]) -> str:
+        idx = stream["Index"]
+        return f"{self.base_url}/Videos/{item_id}/{media_source_id}/Subtitles/{idx}/Stream.srt"
+
+    def report_start(self, *a: Any, **kw: Any) -> None:
+        self._log("report_start", a, kw)
+
+    def report_progress(self, *a: Any, **kw: Any) -> None:
+        self._log("report_progress", a, kw)
+
+    def report_stopped(self, *a: Any, **kw: Any) -> None:
+        self._log("report_stopped", a, kw)

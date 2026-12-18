@@ -1,0 +1,405 @@
+"""Main window: login screen or the app shell (top bar, page history, playback status)."""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+from PySide6.QtGui import QAction, QCloseEvent, QKeySequence, QMouseEvent, QShortcut
+from PySide6.QtWidgets import (
+    QApplication,
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMenu,
+    QMessageBox,
+    QPushButton,
+    QStackedWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from jellyplayer import config
+from jellyplayer.api import JellyfinClient
+from jellyplayer.player import PlaybackState
+from jellyplayer.ui.details import DetailsPage, SeriesPage
+from jellyplayer.ui.grid import GridPage, library_query
+from jellyplayer.ui.home import HomePage, video_libraries
+from jellyplayer.ui.labels import CONTAINER_TYPES, fmt_time, playback_title
+from jellyplayer.ui.login import ClientFactory, LoginPage
+from jellyplayer.ui.playback import PlaybackController
+from jellyplayer.ui.session import Session
+
+log = logging.getLogger(__name__)
+
+Item = dict[str, Any]
+SEARCH_TYPES = ["Movie", "Series", "Episode"]
+
+
+class Shell(QWidget):
+    """Logged-in UI: top bar + stack of pages with a back history."""
+
+    logout_requested = Signal()
+
+    def __init__(self, session: Session, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.session = session
+        self.history: list[QWidget] = []
+        self.views: list[Item] = []
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+
+        bar = QFrame()
+        bar.setObjectName("TopBar")
+        top = QHBoxLayout(bar)
+        top.setContentsMargins(12, 8, 16, 8)
+        top.setSpacing(6)
+        self.back_button = QToolButton()
+        self.back_button.setText("←")
+        self.back_button.setToolTip("Retour (Alt+←)")
+        self.back_button.clicked.connect(self.back)
+        name = QLabel("JellyPlayer")
+        name.setObjectName("AppName")
+        top.addWidget(self.back_button)
+        top.addWidget(name)
+        self.nav_layout = QHBoxLayout()
+        self.nav_layout.setSpacing(2)
+        top.addLayout(self.nav_layout)
+        top.addStretch(1)
+        self.search_edit = QLineEdit()
+        self.search_edit.setPlaceholderText("Rechercher un film, une série…")
+        self.search_edit.setClearButtonEnabled(True)
+        self.search_edit.setFixedWidth(280)
+        self.search_edit.returnPressed.connect(self._on_search)
+        top.addWidget(self.search_edit)
+        self.user_button = QToolButton()
+        self.user_button.setText("☰")
+        self.user_button.setToolTip("Compte")
+        self.user_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        menu = QMenu(self.user_button)
+        server = QAction(f"Serveur : {session.client.base_url}", menu)
+        server.setEnabled(False)
+        menu.addAction(server)
+        menu.addSeparator()
+        logout = QAction("Se déconnecter", menu)
+        logout.triggered.connect(self.logout_requested)
+        menu.addAction(logout)
+        self.user_button.setMenu(menu)
+        top.addWidget(self.user_button)
+        lay.addWidget(bar)
+
+        self.nav_group = QButtonGroup(self)
+        self.nav_group.setExclusive(True)
+        self.home_button = self._nav_button("Accueil")
+        self.home_button.clicked.connect(self.go_home)
+
+        self.stack = QStackedWidget()
+        lay.addWidget(self.stack, 1)
+
+        footer = QFrame()
+        footer.setObjectName("TopBar")
+        foot = QHBoxLayout(footer)
+        foot.setContentsMargins(16, 6, 16, 6)
+        self.playing_label = QLabel()
+        self.playing_label.setObjectName("Muted")
+        foot.addWidget(self.playing_label, 1)
+        self.footer = footer
+        footer.hide()
+        lay.addWidget(footer)
+        self._footer_timer = QTimer(self)
+        self._footer_timer.setSingleShot(True)
+        self._footer_timer.timeout.connect(footer.hide)
+
+        QShortcut(QKeySequence(QKeySequence.StandardKey.Back), self, self.back)
+        QShortcut(QKeySequence("Ctrl+F"), self, self._focus_search)
+
+        self.home = HomePage(session)
+        self._wire(self.home)
+        self.home.library_requested.connect(self.open_library)
+        self._show_root(self.home)
+        self.home_button.setChecked(True)
+        self.home.refresh()
+
+        session.item_changed.connect(self._refresh_pages)
+        session.playback.started.connect(self._on_playback_started)
+        session.playback.finished.connect(self._on_playback_finished)
+        session.playback.failed.connect(self._on_playback_failed)
+        self._load_views()
+
+    # -- top bar ------------------------------------------------------------------------
+
+    def _nav_button(self, text: str) -> QPushButton:
+        b = QPushButton(text)
+        b.setObjectName("NavButton")
+        b.setCheckable(True)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.nav_group.addButton(b)
+        self.nav_layout.addWidget(b)
+        return b
+
+    def _load_views(self) -> None:
+        client = self.session.client
+        self.session.run(client.user_views, self._on_views, owner=self)
+
+    def _on_views(self, views: list[Item]) -> None:
+        self.views = video_libraries(views)
+        for view in self.views:
+            b = self._nav_button(view.get("Name", ""))
+            b.clicked.connect(lambda _c=False, v=view: self.open_library(v))
+            b.setProperty("view_id", view.get("Id"))
+        self.home.set_libraries(views)
+
+    def _check_nav(self, view_id: str | None) -> None:
+        for b in self.nav_group.buttons():
+            if b is self.home_button:
+                b.setChecked(view_id is None)
+            elif b.property("view_id") == view_id:
+                b.setChecked(True)
+
+    def _focus_search(self) -> None:
+        self.search_edit.setFocus()
+        self.search_edit.selectAll()
+
+    def _on_search(self) -> None:
+        term = self.search_edit.text().strip()
+        if term:
+            self.search(term)
+
+    # -- navigation ---------------------------------------------------------------------
+
+    @property
+    def current(self) -> QWidget | None:
+        return self.history[-1] if self.history else None
+
+    def _wire(self, page: QWidget) -> None:
+        signal = getattr(page, "item_activated", None)
+        if signal is not None:
+            signal.connect(self.open_item)
+
+    def _drop(self, page: QWidget) -> None:
+        if page is self.home:
+            return
+        self.stack.removeWidget(page)
+        page.deleteLater()
+
+    def _show_root(self, page: QWidget) -> None:
+        for old in self.history:
+            self._drop(old)
+        self.history = [page]
+        if self.stack.indexOf(page) < 0:
+            self.stack.addWidget(page)
+        self.stack.setCurrentWidget(page)
+        self._update_back()
+
+    def push(self, page: QWidget) -> None:
+        self._wire(page)
+        self.history.append(page)
+        self.stack.addWidget(page)
+        self.stack.setCurrentWidget(page)
+        self._update_back()
+
+    def back(self) -> None:
+        if len(self.history) <= 1:
+            return
+        self._drop(self.history.pop())
+        self.stack.setCurrentWidget(self.history[-1])
+        self._update_back()
+
+    def _update_back(self) -> None:
+        self.back_button.setEnabled(len(self.history) > 1)
+
+    def go_home(self) -> None:
+        self._show_root(self.home)
+        self._check_nav(None)
+        self.home.refresh()
+
+    def open_library(self, view: Item) -> None:
+        page = GridPage(
+            self.session, view.get("Name", ""), parent_id=view["Id"], **library_query(view)
+        )
+        self._wire(page)
+        self._show_root(page)
+        self._check_nav(view.get("Id"))
+
+    def search(self, term: str) -> None:
+        page = GridPage(
+            self.session,
+            f"Résultats pour « {term} »",
+            search_term=term,
+            recursive=True,
+            include_item_types=SEARCH_TYPES,
+            show_tools=False,
+        )
+        current = self.current
+        if isinstance(current, GridPage) and current.search_term:
+            self.history.pop()  # replace the previous search instead of stacking them
+            self._drop(current)
+        self.push(page)
+
+    def open_item(self, item: Item) -> None:
+        kind = item.get("Type")
+        if kind == "Series":
+            self.push(SeriesPage(self.session, item))
+        elif kind == "Season" and item.get("SeriesId"):
+            series = {"Id": item["SeriesId"], "Type": "Series", "Name": item.get("SeriesName")}
+            self.push(SeriesPage(self.session, series, initial_season_id=item.get("Id")))
+        elif kind in CONTAINER_TYPES:
+            self.push(GridPage(self.session, item.get("Name", ""), parent_id=item["Id"]))
+        else:
+            self.push(DetailsPage(self.session, item))
+
+    def _refresh_pages(self, item_id: str | None = None) -> None:
+        for page in self.history:
+            refresh: Callable[[str | None], None] | None = getattr(page, "refresh", None)
+            if refresh is not None:
+                refresh(item_id)
+
+    # -- playback -------------------------------------------------------------------------
+
+    def _show_footer(self, text: str, *, hide_after_ms: int | None = None) -> None:
+        self.playing_label.setText(text)
+        self.footer.show()
+        if hide_after_ms:
+            self._footer_timer.start(hide_after_ms)
+        else:
+            self._footer_timer.stop()
+
+    def _on_playback_started(self, item: Item) -> None:
+        self._show_footer(
+            f"▶  Lecture en cours : {playback_title(item)} — "
+            "fermez la fenêtre mpv pour revenir ici."
+        )
+
+    def _on_playback_finished(self, item: Item, state: PlaybackState) -> None:
+        if state.reached_end:
+            text = f"Terminé : {playback_title(item)}"
+        else:
+            text = f"Arrêté à {fmt_time(state.position)} : {playback_title(item)}"
+        self._show_footer(text, hide_after_ms=8000)
+        self._refresh_pages(None)
+        window = self.window()
+        window.activateWindow()
+        window.raise_()
+
+    def _on_playback_failed(self, item: Item, message: str) -> None:
+        self._show_footer("", hide_after_ms=1)
+        QMessageBox.warning(
+            self, "Lecture impossible", f"{playback_title(item)}\n\n{message}"
+        )
+        self._refresh_pages(None)
+
+
+class MainWindow(QMainWindow):
+    def __init__(
+        self,
+        cfg: config.Config,
+        *,
+        client_factory: ClientFactory = JellyfinClient,
+        cache_dir: Path | None = None,
+        playback_factory: Callable[[JellyfinClient], PlaybackController] | None = None,
+    ) -> None:
+        super().__init__()
+        self.cfg = cfg
+        self.client_factory = client_factory
+        self.cache_dir = cache_dir
+        self.playback_factory = playback_factory
+        self.session: Session | None = None
+        self.shell: Shell | None = None
+        self.setWindowTitle("JellyPlayer")
+        self.resize(1360, 860)
+        self.setMinimumSize(900, 600)
+
+        self.stack = QStackedWidget()
+        self.setCentralWidget(self.stack)
+        self.login = LoginPage(cfg, client_factory)
+        self.login.logged_in.connect(self.start_session)
+        self.stack.addWidget(self.login)
+
+        app = QApplication.instance()
+        if app is not None:
+            app.installEventFilter(self)
+
+        if cfg.is_logged_in:
+            client = client_factory(cfg.server_url, cfg.device_id, cfg.token, cfg.user_id)
+            self.start_session(client)
+        else:
+            self.show_login()
+
+    def show_login(self, message: str = "") -> None:
+        self.stack.setCurrentWidget(self.login)
+        self.login.set_message(message, error=bool(message))
+        self.login.focus_first_empty()
+
+    def start_session(self, client: JellyfinClient) -> None:
+        playback = self.playback_factory(client) if self.playback_factory else None
+        self.session = Session(self.cfg, client, cache_dir=self.cache_dir, playback=playback)
+        self.session.auth_failed.connect(self._on_auth_failed)
+        self.session.images.prune_async()
+        self.shell = Shell(self.session)
+        self.shell.logout_requested.connect(self.logout)
+        self.stack.addWidget(self.shell)
+        self.stack.setCurrentWidget(self.shell)
+
+    def _end_session(self) -> JellyfinClient | None:
+        if self.session is None:
+            return None
+        client = self.session.client
+        self.session.close()
+        if self.shell is not None:
+            self.stack.removeWidget(self.shell)
+            self.shell.deleteLater()
+        self.session, self.shell = None, None
+        return client
+
+    def logout(self) -> None:
+        client = self._end_session()
+        if client is not None:
+
+            def work() -> None:
+                try:
+                    client.logout()  # POST /Sessions/Logout: revokes the token
+                finally:
+                    client.close()
+
+            from jellyplayer.ui import workers
+
+            workers.run(work, on_error=lambda e: log.info("Déconnexion serveur : %s", e))
+        self.cfg.clear_auth()
+        self.cfg.save()
+        self.show_login()
+
+    def _on_auth_failed(self, _message: str) -> None:
+        if self.session is None:
+            return
+        client = self._end_session()
+        if client is not None:
+            client.close()
+        self.cfg.clear_auth()
+        self.cfg.save()
+        self.show_login("Session expirée ou refusée par le serveur : reconnectez-vous.")
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+        if (
+            event.type() == QEvent.Type.MouseButtonPress
+            and isinstance(event, QMouseEvent)
+            and event.button() == Qt.MouseButton.BackButton
+            and self.shell is not None
+            and self.isActiveWindow()
+        ):
+            self.shell.back()
+            return True
+        return super().eventFilter(obj, event)
+
+    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        if self.session is not None:
+            self.session.close()  # closes mpv and sends the final position
+        super().closeEvent(event)

@@ -80,3 +80,24 @@ def test_fallback_by_rank_when_offset_does_not_match() -> None:
 def test_unknown_types_and_missing_ff_index() -> None:
     assert tr.jellyfin_index(TRON_STREAMS, [], {"type": "video", "id": 1}) is None
     assert tr.jellyfin_index(TRON_STREAMS, [], {"type": "attachment", "ff-index": 9}) is None
+
+
+# The external FR .srt of Avatar once loaded in mpv with `sub-add <url>`.
+SRT_URL = "http://jellyfin.test/Videos/it/src/Subtitles/0/Stream.srt"
+AVATAR_TRACKS_WITH_EXTERNAL = [
+    *AVATAR_TRACKS[:2],
+    {"type": "sub", "id": 1, "ff-index": 2, "lang": "eng", "selected": False},
+    {"type": "sub", "id": 2, "external": True, "external-filename": SRT_URL, "selected": True},
+]
+
+
+def test_external_subtitle_mapped_by_url() -> None:
+    ext = {SRT_URL: 0}
+    tracks = AVATAR_TRACKS_WITH_EXTERNAL
+    assert tr.jellyfin_index(AVATAR_STREAMS, tracks, tracks[3], ext) == 0
+    assert tr.selected_jellyfin_index(AVATAR_STREAMS, tracks, "sub", ext) == 0
+    assert tr.mpv_track_id(AVATAR_STREAMS, tracks, 0, ext) == 2
+    # embedded tracks keep the shifted mapping
+    assert tr.mpv_track_id(AVATAR_STREAMS, tracks, 3, ext) == 1
+    # without the url map the external track stays unmapped
+    assert tr.jellyfin_index(AVATAR_STREAMS, tracks, tracks[3]) is None

@@ -60,7 +60,7 @@ def series_years(item: Item) -> str:
         return ""
     end = (item.get("EndDate") or "")[:4]
     if item.get("Status") == "Continuing":
-        return f"{start}–"
+        return f"Depuis {start}"
     if end and end != str(start):
         return f"{start}–{end}"
     return str(start)

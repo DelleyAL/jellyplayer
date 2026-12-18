@@ -18,7 +18,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 from jellyplayer import player
 from jellyplayer.api import JellyfinClient
 from jellyplayer.player import ExternalSub, PlaybackState, PlayerHandle
-from jellyplayer.ui.labels import playback_title
+from jellyplayer.ui.labels import default_audio_index, default_subtitle_index, playback_title
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +33,9 @@ class PlayRequest:
     subtitle_index: int | None = None
     start: float = 0.0
     fullscreen: bool = False
+    # True: ignore audio/subtitle_index and use the server's defaults for the source
+    # (DefaultAudioStreamIndex / DefaultSubtitleStreamIndex, which follow user settings).
+    server_defaults: bool = False
 
 
 def run_playback(
@@ -47,6 +50,9 @@ def run_playback(
     src = info.source(req.media_source_id)
     source_id = src["Id"]
     streams: list[dict[str, Any]] = src.get("MediaStreams") or []
+    audio_index, subtitle_index = req.audio_index, req.subtitle_index
+    if req.server_defaults:
+        audio_index, subtitle_index = default_audio_index(src), default_subtitle_index(src)
 
     external_subs: list[ExternalSub] = []
     external: dict[str, int] = {}
@@ -64,8 +70,8 @@ def run_playback(
             streams,
             external_subs=external_subs,
             external=external,
-            audio_index=req.audio_index,
-            subtitle_index=req.subtitle_index,
+            audio_index=audio_index,
+            subtitle_index=subtitle_index,
         )
 
     reporter = player.Reporter(client, item_id, source_id, info.play_session_id, streams, external)

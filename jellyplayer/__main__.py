@@ -1,6 +1,9 @@
-"""Entry point for `python -m jellyplayer` (phase 1: delegates to the CLI)."""
+"""Entry point for `python -m jellyplayer`: the graphical app.
 
-from jellyplayer.cli import main
+The command-line test tool stays available as `python -m jellyplayer.cli`.
+"""
+
+from jellyplayer.ui.app import main
 
 if __name__ == "__main__":
     raise SystemExit(main())

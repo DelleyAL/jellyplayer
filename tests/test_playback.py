@@ -1,0 +1,166 @@
+"""Track selection in mpv and playback started from the UI (mpv replaced by fakes)."""
+
+from __future__ import annotations
+
+import threading
+from typing import Any
+
+from jellyplayer.player import (
+    Event,
+    ExternalSub,
+    PlaybackState,
+    PlayerHandle,
+    apply_tracks,
+)
+from jellyplayer.ui.playback import PlaybackController, PlayRequest, run_playback
+from tests.fakes import FakeClient
+
+STREAMS = [
+    {"Index": 0, "Type": "Subtitle", "Language": "fre", "IsExternal": True},
+    {"Index": 1, "Type": "Video"},
+    {"Index": 2, "Type": "Audio", "Language": "fre"},
+    {"Index": 3, "Type": "Audio", "Language": "eng"},
+    {"Index": 4, "Type": "Subtitle", "Language": "fre", "IsForced": True},
+    {"Index": 5, "Type": "Subtitle", "Language": "fre"},
+]
+SRT = "http://jellyfin.test/Videos/it/src/Subtitles/0/Stream.srt"
+
+
+class FakeMpv:
+    """Just enough of python-mpv's MPV for apply_tracks / PlayerHandle."""
+
+    def __init__(self) -> None:
+        self.track_list: list[dict[str, Any]] = [
+            {"type": "video", "id": 1, "ff-index": 0},
+            {"type": "audio", "id": 1, "ff-index": 1, "selected": True},
+            {"type": "audio", "id": 2, "ff-index": 2},
+            {"type": "sub", "id": 1, "ff-index": 3, "selected": True},
+            {"type": "sub", "id": 2, "ff-index": 4},
+        ]
+        self.commands: list[tuple[Any, ...]] = []
+        self.aid: Any = None  # None = never set by apply_tracks
+        self.sid: Any = None
+
+    def command(self, *args: Any) -> None:
+        self.commands.append(args)
+        if args[0] == "sub-add":
+            self.track_list.append(
+                {"type": "sub", "id": 3, "external": True, "external-filename": args[1]}
+            )
+
+
+def test_apply_tracks_adds_external_subs_and_selects() -> None:
+    mpv = FakeMpv()
+    apply_tracks(
+        mpv,
+        STREAMS,
+        external_subs=[ExternalSub(SRT, "Français", "fre")],
+        external={SRT: 0},
+        audio_index=3,  # English = 2nd audio track in mpv
+        subtitle_index=0,  # the external .srt
+    )
+    assert mpv.commands == [("sub-add", SRT, "auto", "Français", "fre")]
+    assert mpv.aid == 2
+    assert mpv.sid == 3
+
+
+def test_apply_tracks_embedded_subtitle_and_none() -> None:
+    mpv = FakeMpv()
+    apply_tracks(mpv, STREAMS, subtitle_index=5)
+    assert mpv.sid == 2 and mpv.aid is None  # audio untouched when not chosen
+    apply_tracks(mpv, STREAMS, subtitle_index=None)
+    assert mpv.sid == "no"
+
+
+def test_player_handle_stop_before_and_after_attach() -> None:
+    early = PlayerHandle()
+    early.stop()
+    mpv = FakeMpv()
+    early._attach(mpv)
+    assert mpv.commands == [("quit",)]
+    handle = PlayerHandle()
+    mpv2 = FakeMpv()
+    handle._attach(mpv2)
+    handle.stop()
+    assert mpv2.commands == [("quit",)]
+    handle._detach()
+    handle.stop()  # nothing attached: no error
+    assert mpv2.commands == [("quit",)]
+
+
+class FakePlay:
+    """Replaces player.play: simulates load + a few events, records arguments."""
+
+    def __init__(self, position: float = 1200.0, block: threading.Event | None = None) -> None:
+        self.calls: list[tuple[str, list[str], dict[str, Any]]] = []
+        self.mpv = FakeMpv()
+        self.position = position
+        self.block = block
+
+    def __call__(self, url: str, headers: list[str], **kw: Any) -> PlaybackState:
+        self.calls.append((url, headers, kw))
+        kw["on_loaded"](self.mpv)
+        state = PlaybackState(position=kw.get("start") or 0.0, tracks=self.mpv.track_list)
+        kw["on_event"](Event.LOADED, state)
+        if self.block is not None:
+            self.block.wait(5)
+        state.position = self.position
+        kw["on_event"](Event.TICK, state)
+        return state
+
+
+def test_run_playback_uses_static_stream_header_and_server_defaults() -> None:
+    client = FakeClient()
+    play = FakePlay()
+    movie = client.movies[0]
+    req = PlayRequest(item=movie, start=60.0, server_defaults=True)
+    state = run_playback(client, req, play=play)  # type: ignore[arg-type]
+    url, headers, kw = play.calls[0]
+    assert "static=true" in url and f"/Videos/{movie['Id']}/stream" in url
+    assert headers == ['Authorization: MediaBrowser Token="tok"']
+    assert kw["start"] == 60.0 and kw["title"] == movie["Name"]
+    # fake source: default audio #2 (French = 1st mpv audio), default subtitle #4
+    # (forced = 1st embedded subtitle in mpv, behind the external one in Jellyfin)
+    assert play.mpv.aid == 1 and play.mpv.sid == 1
+    # the external .srt is loaded with sub-add
+    assert play.mpv.commands[0][0] == "sub-add"
+    names = [c[0] for c in client.calls if c[0].startswith("report_")]
+    assert names == ["report_start", "report_progress", "report_stopped"]
+    stopped = [c for c in client.calls if c[0] == "report_stopped"][0]
+    assert stopped[1][1]["position_ticks"] == 1200 * 10_000_000
+    assert state.position == 1200.0
+
+
+def test_controller_runs_in_thread_and_reports_back(qapp, wait_until) -> None:
+    client = FakeClient()
+    gate = threading.Event()
+    play = FakePlay(block=gate)
+    ctrl = PlaybackController(client, play=play)  # type: ignore[arg-type]
+    started: list[Any] = []
+    finished: list[tuple[Any, PlaybackState]] = []
+    ctrl.started.connect(started.append)
+    ctrl.finished.connect(lambda item, state: finished.append((item, state)))
+    movie = client.movies[2]
+    assert ctrl.play(PlayRequest(item=movie, audio_index=3, subtitle_index=None))
+    assert ctrl.is_playing and started == [movie]
+    assert not ctrl.play(PlayRequest(item=movie))  # one playback at a time
+    gate.set()
+    wait_until(lambda: bool(finished))
+    assert finished[0][1].position == 1200.0
+    assert not ctrl.is_playing
+    assert play.mpv.aid == 2 and play.mpv.sid == "no"
+
+
+def test_controller_reports_errors(qapp, wait_until) -> None:
+    client = FakeClient()
+
+    def broken_play(*_a: Any, **_kw: Any) -> PlaybackState:
+        raise RuntimeError("libmpv-2.dll introuvable")
+
+    ctrl = PlaybackController(client, play=broken_play)
+    failed: list[str] = []
+    ctrl.failed.connect(lambda _item, msg: failed.append(msg))
+    ctrl.play(PlayRequest(item=client.movies[0]))
+    wait_until(lambda: bool(failed))
+    assert "libmpv" in failed[0]
+    assert not ctrl.is_playing
