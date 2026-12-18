@@ -99,6 +99,17 @@ class PlayerHandle:
         except Exception:  # core already gone
             pass
 
+    def command(self, *args: Any) -> None:
+        """Send an input command to mpv without waiting (no-op when mpv is not running)."""
+        with self._lock:
+            player = self._player
+        if player is None:
+            return
+        try:
+            player.command_async(*args)
+        except Exception:  # core shutting down
+            pass
+
     def stop(self) -> None:
         with self._lock:
             self._stop_requested = True
@@ -202,7 +213,11 @@ def play(
         "http_header_fields": ",".join(http_headers),
     }
     if wid is not None:
+        # Embedded: the host shows its own loading screen until the video starts (no
+        # mpv logo), and forwards mouse/keyboard (an embedded mpv window gets no input).
         options["wid"] = str(wid)
+        options["force_window"] = False
+        options["script_opts"] = "osc-idlescreen=no"
     if title:
         options["force_media_title"] = title
         options["title"] = f"{title} — JellyPlayer"

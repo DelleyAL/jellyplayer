@@ -74,8 +74,11 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
 - **Lecteur intégré** : la vidéo s'affiche dans la fenêtre de l'application (`ui/player_page.py`) :
   mpv dessine dans un QWidget natif (`wid`). En mode intégré mpv ne peut pas passer seul en
   plein écran : on observe sa propriété `fullscreen` (f, double-clic, Échap) et la fenêtre Qt
-  suit. Le focus clavier est donné à la fenêtre enfant de mpv dès qu'elle existe (Win32
-  `SetFocus`). « ← Retour », `q`, Alt+← ou le bouton précédent de la souris arrêtent la lecture.
+  suit. Sous Windows, une fenêtre mpv intégrée ne reçoit **ni souris ni clavier** : le
+  QWidget les transmet à mpv (`mouse`, `keydown`/`keyup`, `keypress`), ce qui fait marcher
+  l'OSC (barre, volume, pistes) et les raccourcis. Pas de logo mpv au chargement
+  (`force-window=no`, `osc-idlescreen=no`) : un spinner Qt s'affiche jusqu'à la vidéo.
+  « ← Retour », `q`, Alt+← ou le bouton précédent de la souris arrêtent la lecture.
 - **Rangées de l'accueil** : la molette fait défiler la page ; une rangée défile avec ses
   flèches ‹ › (au survol), Maj+molette, la molette inclinable ou le pavé tactile.
 - Le serveur n'est joignable que depuis le réseau local : une session distante ne peut ni

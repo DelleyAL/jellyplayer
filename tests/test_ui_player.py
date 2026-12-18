@@ -124,3 +124,55 @@ def test_back_during_playback_stops_mpv(qapp, wait_until, tmp_path: Path, cfg_pa
     assert stops == [True]
     wait_until(lambda: not shell.in_player)
     win.close()
+
+
+def test_mpv_key_names() -> None:
+    from jellyplayer.ui.player_page import mpv_key_name
+
+    none = Qt.KeyboardModifier.NoModifier
+    shift = Qt.KeyboardModifier.ShiftModifier
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    assert mpv_key_name(Qt.Key.Key_Space, " ", none) == "SPACE"
+    assert mpv_key_name(Qt.Key.Key_F, "f", none) == "f"
+    assert mpv_key_name(Qt.Key.Key_F, "F", shift) == "F"
+    assert mpv_key_name(Qt.Key.Key_NumberSign, "#", shift) == "#"
+    assert mpv_key_name(Qt.Key.Key_Right, "", shift) == "Shift+RIGHT"
+    assert mpv_key_name(Qt.Key.Key_Left, "", ctrl) == "Ctrl+LEFT"
+    assert mpv_key_name(Qt.Key.Key_S, "\x13", ctrl) == "Ctrl+s"
+    assert mpv_key_name(Qt.Key.Key_Shift, "", shift) is None
+
+
+def test_video_surface_forwards_input_to_mpv(qapp) -> None:
+    from PySide6.QtCore import QEvent
+    from PySide6.QtGui import QKeyEvent, QMouseEvent
+
+    from jellyplayer.ui.player_page import VideoSurface
+
+    surface = VideoSurface()
+    surface.resize(400, 300)
+    sent: list[tuple[str, ...]] = []
+    surface.send = lambda *a: sent.append(a)
+    ratio = surface.devicePixelRatioF()
+
+    def mouse(kind: QEvent.Type, button: Qt.MouseButton) -> QMouseEvent:
+        return QMouseEvent(
+            kind, QPointF(100, 50), QPointF(100, 50), button, button, Qt.KeyboardModifier.NoModifier
+        )
+
+    surface.mouseMoveEvent(mouse(QEvent.Type.MouseMove, Qt.MouseButton.NoButton))
+    surface.mousePressEvent(mouse(QEvent.Type.MouseButtonPress, Qt.MouseButton.LeftButton))
+    surface.mouseReleaseEvent(mouse(QEvent.Type.MouseButtonRelease, Qt.MouseButton.LeftButton))
+    surface.wheelEvent(wheel(0, 120))
+    surface.keyPressEvent(
+        QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Space, Qt.KeyboardModifier.NoModifier, " ")
+    )
+    pos = (str(int(100 * ratio)), str(int(50 * ratio)))
+    assert sent == [
+        ("mouse", *pos),
+        ("mouse", *pos),
+        ("keydown", "MBTN_LEFT"),
+        ("keyup", "MBTN_LEFT"),
+        ("keypress", "WHEEL_UP"),
+        ("keypress", "SPACE"),
+    ]
+    surface.stop_input()

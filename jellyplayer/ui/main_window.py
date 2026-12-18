@@ -141,6 +141,7 @@ class Shell(QWidget):
         session.playback.failed.connect(self._on_playback_failed)
         session.playback.fullscreen_changed.connect(self._set_fullscreen)
         session.playback.video_target = self.player_page.video_wid
+        self.player_page.surface.send = session.playback.send_command
         self.player_page.stop_requested.connect(session.playback.request_stop)
         self._load_views()
 

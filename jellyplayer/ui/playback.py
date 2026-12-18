@@ -172,6 +172,11 @@ class PlaybackController(QObject):
         self._finish()
         self.failed.emit(item, message)
 
+    def send_command(self, *args: str) -> None:
+        """Input for the running mpv (keys, mouse), from the UI thread, without waiting."""
+        if self._handle is not None:
+            self._handle.command(*args)
+
     def request_stop(self) -> None:
         """Close mpv without waiting: `finished` follows once the final report is sent."""
         if self._handle is not None:

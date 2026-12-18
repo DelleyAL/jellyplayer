@@ -1,24 +1,149 @@
 """Player page: mpv draws the video inside the main window (like a streaming app).
 
 The video surface is a native child window whose id is handed to mpv (`wid`); mpv then
-creates its own child window inside it and handles mouse, keyboard and its on-screen
-controller there. Qt only provides the « Retour » bar and the fullscreen switch.
+creates its own child window inside it. On Windows an embedded mpv window is transparent
+to the mouse and never gets the keyboard focus, so the surface receives the input and
+forwards it to mpv (`mouse`, `keydown`/`keyup`, `keypress`): that is what makes mpv's
+on-screen controller (seek bar, volume, tracks) and its key bindings work.
 """
 
 from __future__ import annotations
 
 import ctypes
 import sys
+from collections.abc import Callable
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QColor,
+    QKeyEvent,
+    QKeySequence,
+    QMouseEvent,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QWheelEvent,
+)
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-FOCUS_RETRY_MS = 200
-FOCUS_ATTEMPTS = 50  # mpv's window may appear only after PlaybackInfo + opening the stream
+from jellyplayer.ui import theme
+
+CURSOR_HIDE_MS = 2000
+WINDOW_POLL_MS = 150
+
+# Qt keys without text -> mpv key names (see mpv's input.conf documentation).
+MPV_KEYS: dict[Qt.Key, str] = {
+    Qt.Key.Key_Space: "SPACE",
+    Qt.Key.Key_Left: "LEFT",
+    Qt.Key.Key_Right: "RIGHT",
+    Qt.Key.Key_Up: "UP",
+    Qt.Key.Key_Down: "DOWN",
+    Qt.Key.Key_Escape: "ESC",
+    Qt.Key.Key_Return: "ENTER",
+    Qt.Key.Key_Enter: "KP_ENTER",
+    Qt.Key.Key_Backspace: "BS",
+    Qt.Key.Key_Tab: "TAB",
+    Qt.Key.Key_Delete: "DEL",
+    Qt.Key.Key_Insert: "INS",
+    Qt.Key.Key_Home: "HOME",
+    Qt.Key.Key_End: "END",
+    Qt.Key.Key_PageUp: "PGUP",
+    Qt.Key.Key_PageDown: "PGDWN",
+    Qt.Key.Key_MediaPlay: "PLAY",
+    Qt.Key.Key_MediaPause: "PAUSE",
+    Qt.Key.Key_MediaTogglePlayPause: "PLAYPAUSE",
+    Qt.Key.Key_MediaStop: "STOP",
+    Qt.Key.Key_MediaNext: "NEXT",
+    Qt.Key.Key_MediaPrevious: "PREV",
+    Qt.Key.Key_VolumeUp: "VOLUME_UP",
+    Qt.Key.Key_VolumeDown: "VOLUME_DOWN",
+    Qt.Key.Key_VolumeMute: "MUTE",
+    **{getattr(Qt.Key, f"Key_F{i}"): f"F{i}" for i in range(1, 13)},
+}
+MODIFIER_KEYS = {
+    Qt.Key.Key_Shift,
+    Qt.Key.Key_Control,
+    Qt.Key.Key_Alt,
+    Qt.Key.Key_Meta,
+    Qt.Key.Key_AltGr,
+}
+MOUSE_BUTTONS: dict[Qt.MouseButton, str] = {
+    Qt.MouseButton.LeftButton: "MBTN_LEFT",
+    Qt.MouseButton.RightButton: "MBTN_RIGHT",
+    Qt.MouseButton.MiddleButton: "MBTN_MID",
+}
 
 
-def focus_child_window(hwnd: int) -> bool:
-    """Give keyboard focus to the first child window of `hwnd` (mpv's). Windows only."""
+def mpv_key_name(key: int, text: str, modifiers: Qt.KeyboardModifier) -> str | None:
+    """Name of a key press for mpv's `keypress` command, e.g. "SPACE", "f", "Ctrl+LEFT"."""
+    try:
+        qkey = Qt.Key(key)
+    except ValueError:
+        return None
+    if qkey in MODIFIER_KEYS:
+        return None
+    ctrl = bool(modifiers & Qt.KeyboardModifier.ControlModifier)
+    alt = bool(modifiers & Qt.KeyboardModifier.AltModifier)
+    shift = bool(modifiers & Qt.KeyboardModifier.ShiftModifier)
+    name = MPV_KEYS.get(qkey)
+    if name is None:
+        if text and text.isprintable() and not ctrl and not alt:
+            return text  # already shifted: "F", "#", "!"…
+        name = QKeySequence(key).toString().lower()
+        if not name or len(name) != 1:
+            return None
+        shift = False  # Ctrl+Shift+letter: keep it simple, mpv names it by the letter
+    prefix = "".join(
+        p for p, on in (("Ctrl+", ctrl), ("Alt+", alt), ("Shift+", shift and len(name) > 1)) if on
+    )
+    return prefix + name
+
+
+class Spinner(QWidget):
+    """Spinning ring shown while the stream opens."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(72, 72)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._angle = 0
+        self._timer = QTimer(self)
+        self._timer.setInterval(16)
+        self._timer.timeout.connect(self._step)
+
+    def start(self) -> None:
+        self._angle = 0
+        self._timer.start()
+        self.show()
+
+    def stop(self) -> None:
+        self._timer.stop()
+        self.hide()
+
+    @property
+    def running(self) -> bool:
+        return self._timer.isActive()
+
+    def _step(self) -> None:
+        self._angle = (self._angle + 6) % 360
+        self.update()
+
+    def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        width = 6.0
+        rect = QRectF(self.rect()).adjusted(width, width, -width, -width)
+        p.setPen(QPen(QColor(255, 255, 255, 30), width))
+        p.drawEllipse(rect)
+        pen = QPen(QColor(theme.ACCENT), width)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        p.drawArc(rect, int(-self._angle * 16), 100 * 16)
+        p.end()
+
+
+def has_child_window(hwnd: int) -> bool:
+    """True once mpv has created its video window inside `hwnd`. Windows only."""
     if sys.platform != "win32" or not hwnd:
         return False
     from ctypes import wintypes
@@ -26,17 +151,12 @@ def focus_child_window(hwnd: int) -> bool:
     user32 = ctypes.windll.user32  # type: ignore[attr-defined]
     user32.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
     user32.GetWindow.restype = wintypes.HWND
-    user32.SetFocus.argtypes = [wintypes.HWND]
     gw_child = 5
-    child = user32.GetWindow(wintypes.HWND(hwnd), gw_child)
-    if not child:
-        return False
-    user32.SetFocus(child)
-    return True
+    return bool(user32.GetWindow(wintypes.HWND(hwnd), gw_child))
 
 
 class VideoSurface(QWidget):
-    """Black native window that mpv renders into."""
+    """Black native window that mpv renders into; forwards mouse and keyboard to mpv."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -44,13 +164,100 @@ class VideoSurface(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
         self.setAttribute(Qt.WidgetAttribute.WA_DontCreateNativeAncestors)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setMouseTracking(True)
+        # Input for mpv: set by the shell to PlaybackController.send_command.
+        self.send: Callable[..., None] | None = None
+
         lay = QVBoxLayout(self)
-        self.status = QLabel("Chargement…")
+        lay.addStretch(1)
+        self.spinner = Spinner(self)
+        lay.addWidget(self.spinner, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.status = QLabel()
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addSpacing(12)
         lay.addWidget(self.status)
+        lay.addStretch(1)
+
+        self._cursor_timer = QTimer(self)
+        self._cursor_timer.setSingleShot(True)
+        self._cursor_timer.setInterval(CURSOR_HIDE_MS)
+        self._cursor_timer.timeout.connect(
+            lambda: self.setCursor(Qt.CursorShape.BlankCursor)
+        )
 
     def wid(self) -> int:
         return int(self.winId())
+
+    def _send(self, *args: str) -> None:
+        if self.send is not None:
+            self.send(*args)
+
+    def _show_cursor(self) -> None:
+        self.unsetCursor()
+        self._cursor_timer.start()
+
+    def stop_input(self) -> None:
+        self._cursor_timer.stop()
+        self.unsetCursor()
+
+    # -- mouse ----------------------------------------------------------------------------
+
+    def _move_to(self, pos: QPointF) -> None:
+        ratio = self.devicePixelRatioF()  # mpv counts physical pixels
+        self._send("mouse", str(int(pos.x() * ratio)), str(int(pos.y() * ratio)))
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        self._move_to(event.position())
+        self._show_cursor()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        self.setFocus()
+        self._move_to(event.position())
+        self._show_cursor()
+        if name := MOUSE_BUTTONS.get(event.button()):
+            self._send("keydown", name)
+        elif event.button() == Qt.MouseButton.BackButton:
+            event.ignore()  # the main window stops playback
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if name := MOUSE_BUTTONS.get(event.button()):
+            self._send("keyup", name)
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        self._move_to(event.position())
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._send("keypress", "MBTN_LEFT_DBL")  # mpv: toggle fullscreen
+            self._send("keydown", "MBTN_LEFT")
+
+    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
+        self._show_cursor()
+        delta = event.angleDelta()
+        if delta.y():
+            self._send("keypress", "WHEEL_UP" if delta.y() > 0 else "WHEEL_DOWN")
+        elif delta.x():
+            self._send("keypress", "WHEEL_RIGHT" if delta.x() < 0 else "WHEEL_LEFT")
+
+    def leaveEvent(self, event: QEvent) -> None:  # noqa: N802
+        self._send("keypress", "MOUSE_LEAVE")  # lets mpv hide its controller
+        super().leaveEvent(event)
+
+    # -- keyboard -------------------------------------------------------------------------
+
+    def event(self, e: QEvent) -> bool:
+        # Tab / Shift+Tab would move the Qt focus: give them to mpv instead.
+        if e.type() == QEvent.Type.KeyPress and isinstance(e, QKeyEvent):
+            if e.key() in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+                self.keyPressEvent(e)
+                return True
+        return super().event(e)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        name = mpv_key_name(event.key(), event.text(), event.modifiers())
+        if name is None:
+            super().keyPressEvent(event)
+            return
+        self._send("keypress", name)
 
 
 class PlayerPage(QWidget):
@@ -69,11 +276,12 @@ class PlayerPage(QWidget):
         self.back_button = QPushButton("←  Retour")
         self.back_button.setObjectName("Link")
         self.back_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.back_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.back_button.setToolTip("Arrêter la lecture (q dans la vidéo)")
         self.back_button.clicked.connect(self.stop_requested)
         self.title = QLabel()
         self.title.setObjectName("SectionTitle")
-        hint = QLabel("f : plein écran · espace : pause · ← → : avancer / reculer")
+        hint = QLabel("f : plein écran · espace : pause · ← → : reculer / avancer · q : quitter")
         hint.setObjectName("Muted")
         top.addWidget(self.back_button)
         top.addSpacing(12)
@@ -84,31 +292,35 @@ class PlayerPage(QWidget):
         self.surface = VideoSurface()
         lay.addWidget(self.surface, 1)
 
-        self._focus_attempts = 0
-        self._focus_timer = QTimer(self)
-        self._focus_timer.setInterval(FOCUS_RETRY_MS)
-        self._focus_timer.timeout.connect(self._try_focus)
+        self._window_timer = QTimer(self)
+        self._window_timer.setInterval(WINDOW_POLL_MS)
+        self._window_timer.timeout.connect(self._check_video_window)
 
     def video_wid(self) -> int:
         return self.surface.wid()
 
     def start(self, title: str) -> None:
         self.title.setText(title)
-        self.surface.status.setText("Chargement…")
+        self.surface.status.setText(title)
+        self.surface.status.show()
+        self.surface.spinner.start()
         self.set_immersive(False)
-        self._focus_attempts = 0
-        self._focus_timer.start()
+        self.surface.setFocus()
+        self._window_timer.start()
 
     def stop(self) -> None:
-        self._focus_timer.stop()
+        self._window_timer.stop()
+        self.surface.spinner.stop()
+        self.surface.stop_input()
         self.set_immersive(False)
 
     def set_immersive(self, on: bool) -> None:
         """Fullscreen: video only, no bar."""
         self.bar.setVisible(not on)
 
-    def _try_focus(self) -> None:
-        """Send keystrokes to mpv as soon as its window exists, without a first click."""
-        self._focus_attempts += 1
-        if focus_child_window(self.video_wid()) or self._focus_attempts >= FOCUS_ATTEMPTS:
-            self._focus_timer.stop()
+    def _check_video_window(self) -> None:
+        """mpv's window covers the loading screen: stop animating it once it exists."""
+        if has_child_window(self.video_wid()):
+            self._window_timer.stop()
+            self.surface.spinner.stop()
+            self.surface.status.hide()
