@@ -157,3 +157,16 @@ def test_french_film_in_vo_keeps_french_audio_without_subtitles() -> None:
     ]
     assert tr.choose_streams(streams, "vo") == (0, None)
     assert tr.choose_streams([], "vf") == (None, None)
+
+
+def test_forced_detected_from_title_and_no_subtitles_mode() -> None:
+    # Casino Royale: forced French subtitles flagged only by their title
+    streams = [
+        {"Index": 1, "Type": "Audio", "Language": "fra", "IsDefault": True},
+        {"Index": 2, "Type": "Audio", "Language": "eng"},
+        {"Index": 3, "Type": "Subtitle", "Language": "fra", "Title": "Forced French subtitles"},
+        {"Index": 4, "Type": "Subtitle", "Language": "eng"},
+    ]
+    assert tr.choose_streams(streams, "vf") == (1, 3)
+    assert tr.choose_streams(streams, "vo") == (2, 3)  # no full French: forced ones
+    assert tr.choose_streams(streams, "vo", "none") == (2, None)

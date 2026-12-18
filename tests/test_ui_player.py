@@ -231,11 +231,19 @@ def test_settings_dialog_saves_prefs(qapp, cfg_path: Path) -> None:  # noqa: F81
 
     cfg = logged_cfg()
     dialog = SettingsDialog(cfg)
-    assert dialog.vf.isChecked() and dialog.autoplay.isChecked()
-    dialog.vo.setChecked(True)
+    assert dialog.vo.isChecked() and dialog.autoplay.isChecked()
+    assert dialog.subtitles.currentData() == "none"
+    dialog.vf.setChecked(True)
+    dialog.subtitles.setCurrentIndex(dialog.subtitles.findData("auto"))
     dialog.fullscreen.setChecked(True)
     dialog.autoplay.setChecked(False)
     dialog.hwdec.setCurrentIndex(dialog.hwdec.findData("no"))
     dialog.accept()
     saved = json.loads(cfg_path.read_text())["prefs"]
-    assert saved == {"lang": "vo", "fullscreen": True, "hwdec": "no", "autoplay_next": False}
+    assert saved == {
+        "lang": "vf",
+        "subtitles": "auto",
+        "fullscreen": True,
+        "hwdec": "no",
+        "autoplay_next": False,
+    }

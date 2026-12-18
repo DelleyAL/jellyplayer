@@ -46,14 +46,14 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
   de la souris), cache d'images disque (`%LOCALAPPDATA%\JellyPlayer\cache`, purgé au-delà
   de 500 Mo), lecture intégrée à la fenêtre (page lecteur, plein écran, OSC de mpv).
 - [ ] **Phase 4** — **Code terminé, à valider sur le PC** :
-  - pistes automatiques selon la préférence (`tracks.choose_streams`) : **VF** = audio
-    français (sinon anglais) + sous-titres français forcés seulement ; **VO** = piste
-    `IsOriginal` (sinon la première non française) + sous-titres français complets (SDH en
-    dernier). Sans VF, l'audio choisi reçoit les sous-titres français complets. Les listes
-    de la fiche sont pré-remplies avec ce choix et restent modifiables ;
+  - pistes automatiques (`tracks.choose_streams`). Par défaut : **VO** (piste `IsOriginal`,
+    sinon la première non française) **sans sous-titres**. Réglable : VF (audio français,
+    sinon anglais) et sous-titres « automatiques » (VF : français forcés seulement ; VO :
+    français complets, SDH en dernier ; « forcé » reconnu aussi dans le titre de la piste).
+    Les listes de la fiche sont pré-remplies avec ce choix et restent modifiables ;
   - fin d'un épisode → carte « Épisode suivant » dans le lecteur, compte à rebours de 10 s,
     « Lire maintenant » / « Annuler » (ou Échap) ; le plein écran est conservé ;
-  - menu ☰ → **Réglages** : VF / VO, plein écran au lancement, épisode suivant automatique,
+  - menu ☰ → **Réglages** : VO / VF, sous-titres aucun / automatiques, plein écran au lancement, épisode suivant automatique,
     décodage matériel (auto-safe, d3d11va, nvdec, désactivé).
 - [ ] Phase 5 — packaging PyInstaller.
 
@@ -86,5 +86,8 @@ dans `tests/fakes.py`, mpv remplacé par un faux lecteur).
   « ← Retour », `q`, Alt+← ou le bouton précédent de la souris arrêtent la lecture.
 - **Rangées de l'accueil** : la molette fait défiler la page ; une rangée défile avec ses
   flèches ‹ › (au survol), Maj+molette, la molette inclinable ou le pavé tactile.
+- **Fenêtre** : taille et position calculées sur l'écran sous la souris (zone libre, barre de
+  titre comprise) : à 150 % sur l'écran du portable, une fenêtre fixe de 1360×860 sortait
+  par le haut et ne pouvait plus être déplacée.
 - Le serveur n'est joignable que depuis le réseau local : une session distante ne peut ni
   le contacter ni lancer mpv ; les tests (`respx`) n'ont pas besoin du serveur.

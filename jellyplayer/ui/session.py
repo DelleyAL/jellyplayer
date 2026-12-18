@@ -70,7 +70,8 @@ class Session(QObject):
     def play(self, req: PlayRequest) -> bool:
         """Start playback with the user's preferences; False if one is already running."""
         prefs = self.cfg.prefs
-        req.lang = "vo" if prefs.get("lang") == "vo" else "vf"
+        req.lang = "vf" if prefs.get("lang") == "vf" else "vo"
+        req.subtitles = "auto" if prefs.get("subtitles") == "auto" else "none"
         req.hwdec = str(prefs.get("hwdec") or "auto-safe")
         if req.fullscreen is None:
             req.fullscreen = bool(prefs.get("fullscreen"))

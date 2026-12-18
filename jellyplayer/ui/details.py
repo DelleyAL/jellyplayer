@@ -353,8 +353,10 @@ class DetailsPage(InfoPage):
             self.audio_combo.addItem(label, index)
         for label, sub_index in subtitle_options(src):
             self.subtitle_combo.addItem(label, sub_index)
-        lang = "vo" if self.session.cfg.prefs.get("lang") == "vo" else "vf"
-        audio, sub = choose_streams(src.get("MediaStreams") or [], lang)
+        prefs = self.session.cfg.prefs
+        lang = "vf" if prefs.get("lang") == "vf" else "vo"
+        subtitles = "auto" if prefs.get("subtitles") == "auto" else "none"
+        audio, sub = choose_streams(src.get("MediaStreams") or [], lang, subtitles)
         a = self.audio_combo.findData(audio)
         self.audio_combo.setCurrentIndex(max(a, 0))
         s = self.subtitle_combo.findData(sub) if sub is not None else 0

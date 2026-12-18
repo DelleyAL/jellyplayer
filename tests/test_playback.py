@@ -126,9 +126,8 @@ def test_run_playback_uses_static_stream_header_and_auto_tracks() -> None:
     assert "static=true" in url and f"/Videos/{movie['Id']}/stream" in url
     assert headers == ['Authorization: MediaBrowser Token="tok"']
     assert kw["start"] == 60.0 and kw["title"] == movie["Name"]
-    # fake source: default audio #2 (French = 1st mpv audio), default subtitle #4
-    # (forced = 1st embedded subtitle in mpv, behind the external one in Jellyfin)
-    assert play.mpv.aid == 1 and play.mpv.sid == 1
+    # defaults: VO (English = 2nd mpv audio), no subtitles
+    assert play.mpv.aid == 2 and play.mpv.sid == "no"
     # the external .srt is loaded with sub-add
     assert play.mpv.commands[0][0] == "sub-add"
     names = [c[0] for c in client.calls if c[0].startswith("report_")]
@@ -136,6 +135,16 @@ def test_run_playback_uses_static_stream_header_and_auto_tracks() -> None:
     stopped = [c for c in client.calls if c[0] == "report_stopped"][0]
     assert stopped[1][1]["position_ticks"] == 1200 * 10_000_000
     assert state.position == 1200.0
+
+
+def test_run_playback_vf_with_automatic_subtitles() -> None:
+    client = FakeClient()
+    play = FakePlay()
+    req = PlayRequest(item=client.movies[0], auto_tracks=True, lang="vf", subtitles="auto")
+    run_playback(client, req, play=play)  # type: ignore[arg-type]
+    # French audio #2 (1st mpv audio) + French forced #4 (1st embedded subtitle in mpv,
+    # behind the external one in Jellyfin)
+    assert play.mpv.aid == 1 and play.mpv.sid == 1
 
 
 def test_controller_runs_in_thread_and_reports_back(qapp, wait_until) -> None:

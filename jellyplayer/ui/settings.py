@@ -43,24 +43,32 @@ class SettingsDialog(QDialog):
         form = QFormLayout()
         form.setSpacing(12)
 
-        self.vf = QRadioButton("VF — audio français, sous-titres forcés uniquement")
-        self.vo = QRadioButton("VO — audio d'origine, sous-titres français")
+        self.vo = QRadioButton("VO — audio d'origine")
+        self.vf = QRadioButton("VF — audio français (sinon anglais)")
         group = QButtonGroup(self)
-        group.addButton(self.vf)
         group.addButton(self.vo)
-        (self.vo if prefs.get("lang") == "vo" else self.vf).setChecked(True)
+        group.addButton(self.vf)
+        (self.vf if prefs.get("lang") == "vf" else self.vo).setChecked(True)
         langs = QVBoxLayout()
         langs.setSpacing(4)
-        langs.addWidget(self.vf)
         langs.addWidget(self.vo)
-        hint = QLabel(
-            "Sans VF disponible, l'audio anglais (ou d'origine) est choisi avec les "
-            "sous-titres français. Les pistes restent modifiables sur chaque fiche."
+        langs.addWidget(self.vf)
+        form.addRow("Audio", langs)
+
+        self.subtitles = QComboBox()
+        self.subtitles.addItem("Aucun", "none")
+        self.subtitles.addItem(
+            "Automatiques (forcés français en VF, français complets en VO)", "auto"
         )
+        self.subtitles.setCurrentIndex(max(self.subtitles.findData(prefs.get("subtitles")), 0))
+        subs = QVBoxLayout()
+        subs.setSpacing(4)
+        subs.addWidget(self.subtitles)
+        hint = QLabel("Les pistes restent modifiables sur chaque fiche, et dans la vidéo (# et j).")
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
-        langs.addWidget(hint)
-        form.addRow("Langue", langs)
+        subs.addWidget(hint)
+        form.addRow("Sous-titres", subs)
 
         self.fullscreen = QCheckBox("Lancer la lecture en plein écran")
         self.fullscreen.setChecked(bool(prefs.get("fullscreen")))
@@ -92,7 +100,8 @@ class SettingsDialog(QDialog):
         """Copy the choices into the config and save it."""
         self.cfg.prefs.update(
             {
-                "lang": "vo" if self.vo.isChecked() else "vf",
+                "lang": "vf" if self.vf.isChecked() else "vo",
+                "subtitles": self.subtitles.currentData(),
                 "fullscreen": self.fullscreen.isChecked(),
                 "autoplay_next": self.autoplay.isChecked(),
                 "hwdec": self.hwdec.currentData(),

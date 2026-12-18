@@ -19,7 +19,8 @@ from platformdirs import user_config_dir
 APP_NAME = "JellyPlayer"
 
 DEFAULT_PREFS: dict[str, Any] = {
-    "lang": "vf",  # "vf": French audio + forced subtitles; "vo": original + French subtitles
+    "lang": "vo",  # "vo": original audio; "vf": French audio
+    "subtitles": "none",  # "none": no subtitles; "auto": forced in VF, full French in VO
     "fullscreen": False,  # start playback fullscreen
     "hwdec": "auto-safe",  # mpv hardware decoding
     "autoplay_next": True,  # offer the next episode with a countdown

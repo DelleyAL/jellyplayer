@@ -157,6 +157,11 @@ def choose_audio(streams: list[Stream], pref: str) -> int | None:
     return None
 
 
+def _is_forced(s: Stream) -> bool:
+    title = (s.get("Title") or "").lower()
+    return bool(s.get("IsForced")) or "forced" in title or "forcé" in title
+
+
 def choose_subtitle(streams: list[Stream], audio_index: int | None) -> int | None:
     """Jellyfin Index of the subtitles to show with `audio_index`, None for none.
 
@@ -166,17 +171,25 @@ def choose_subtitle(streams: list[Stream], audio_index: int | None) -> int | Non
     """
     audio = next((s for s in streams if s.get("Index") == audio_index), None)
     french_subs = [s for s in _by_type(streams, "Subtitle") if _lang(s) in FRENCH]
-    forced = [s for s in french_subs if s.get("IsForced")]
+    forced = [s for s in french_subs if _is_forced(s)]
     if audio is None or _lang(audio) in FRENCH:
         chosen = _first(forced)
     else:
-        full = [s for s in french_subs if not s.get("IsForced")]
+        full = [s for s in french_subs if not _is_forced(s)]
         full.sort(key=lambda s: bool(s.get("IsHearingImpaired")))
         chosen = (full[0] if full else None) or _first(forced)
     return int(chosen["Index"]) if chosen is not None else None
 
 
-def choose_streams(streams: list[Stream], pref: str) -> tuple[int | None, int | None]:
-    """(audio, subtitle) Jellyfin indexes for the language preference "vf" or "vo"."""
+def choose_streams(
+    streams: list[Stream], pref: str, subtitles: str = "auto"
+) -> tuple[int | None, int | None]:
+    """(audio, subtitle) Jellyfin indexes for the language preference "vf" or "vo".
+
+    `subtitles="none"` never selects subtitles (they stay available in the details page
+    and in mpv with the j key).
+    """
     audio = choose_audio(streams, pref)
+    if subtitles == "none":
+        return audio, None
     return audio, choose_subtitle(streams, audio)

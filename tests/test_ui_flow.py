@@ -100,8 +100,8 @@ def test_home_library_details_play_and_mark_played(
     wait_until(lambda: page.audio_combo.count() == 2)
     assert page.play_button.text() == "▶  Reprendre à 0:33:00"
     assert page.restart_button.isVisible()
-    assert page.audio_combo.currentData() == 2
-    assert page.subtitle_combo.currentData() == 4
+    assert page.audio_combo.currentData() == 3  # VO (English) by default
+    assert page.subtitle_combo.currentData() is None  # no subtitles by default
     assert page.subtitle_combo.itemText(1) == "Français (SRT externe)"
 
     # Choose English audio + external subtitles, resume.

@@ -37,7 +37,8 @@ class PlayRequest:
     # True: ignore audio/subtitle_index and choose the tracks from `lang` once the
     # source is known (« Lire » without the details page, next episode).
     auto_tracks: bool = False
-    lang: str = "vf"  # "vf" or "vo"
+    lang: str = "vo"  # "vo" or "vf"
+    subtitles: str = "none"  # "none" or "auto"
     hwdec: str = "auto-safe"
     # Native window to draw the video in (set by the controller); None = own mpv window.
     wid: int | None = None
@@ -58,7 +59,7 @@ def run_playback(
     streams: list[dict[str, Any]] = src.get("MediaStreams") or []
     audio_index, subtitle_index = req.audio_index, req.subtitle_index
     if req.auto_tracks:
-        audio_index, subtitle_index = choose_streams(streams, req.lang)
+        audio_index, subtitle_index = choose_streams(streams, req.lang, req.subtitles)
 
     external_subs: list[ExternalSub] = []
     external: dict[str, int] = {}
