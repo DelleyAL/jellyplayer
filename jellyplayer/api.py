@@ -230,6 +230,34 @@ class JellyfinClient:
             raise AuthError("Non connecté")
         return f'Authorization: MediaBrowser Token="{_quote(self.token)}"'
 
+    @staticmethod
+    def _playing_body(
+        item_id: str,
+        media_source_id: str,
+        play_session_id: str,
+        position_ticks: int,
+        is_paused: bool,
+        audio_stream_index: int | None,
+        subtitle_stream_index: int | None,
+    ) -> dict[str, Any]:
+        """Shared body of PlaybackStartInfo / PlaybackProgressInfo.
+
+        SubtitleStreamIndex is -1 when no subtitle is shown (Jellyfin's convention).
+        """
+        body: dict[str, Any] = {
+            "ItemId": item_id,
+            "MediaSourceId": media_source_id,
+            "PlaySessionId": play_session_id,
+            "PlayMethod": "DirectPlay",
+            "CanSeek": True,
+            "IsPaused": is_paused,
+            "PositionTicks": position_ticks,
+            "SubtitleStreamIndex": -1 if subtitle_stream_index is None else subtitle_stream_index,
+        }
+        if audio_stream_index is not None:
+            body["AudioStreamIndex"] = audio_stream_index
+        return body
+
     def report_start(
         self,
         item_id: str,
@@ -237,24 +265,34 @@ class JellyfinClient:
         play_session_id: str,
         *,
         position_ticks: int = 0,
+        is_paused: bool = False,
         audio_stream_index: int | None = None,
         subtitle_stream_index: int | None = None,
     ) -> None:
         """POST /Sessions/Playing (PlaybackStartInfo)."""
-        body: dict[str, Any] = {
-            "ItemId": item_id,
-            "MediaSourceId": media_source_id,
-            "PlaySessionId": play_session_id,
-            "PlayMethod": "DirectPlay",
-            "CanSeek": True,
-            "IsPaused": False,
-            "PositionTicks": position_ticks,
-        }
-        if audio_stream_index is not None:
-            body["AudioStreamIndex"] = audio_stream_index
-        if subtitle_stream_index is not None:
-            body["SubtitleStreamIndex"] = subtitle_stream_index
+        body = self._playing_body(
+            item_id, media_source_id, play_session_id, position_ticks, is_paused,
+            audio_stream_index, subtitle_stream_index,
+        )
         self._request("POST", "/Sessions/Playing", json=body)
+
+    def report_progress(
+        self,
+        item_id: str,
+        media_source_id: str,
+        play_session_id: str,
+        *,
+        position_ticks: int,
+        is_paused: bool,
+        audio_stream_index: int | None = None,
+        subtitle_stream_index: int | None = None,
+    ) -> None:
+        """POST /Sessions/Playing/Progress (PlaybackProgressInfo)."""
+        body = self._playing_body(
+            item_id, media_source_id, play_session_id, position_ticks, is_paused,
+            audio_stream_index, subtitle_stream_index,
+        )
+        self._request("POST", "/Sessions/Playing/Progress", json=body)
 
     def report_stopped(
         self, item_id: str, media_source_id: str, play_session_id: str, *, position_ticks: int

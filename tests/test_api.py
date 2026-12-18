@@ -159,8 +159,32 @@ def test_report_start_and_stopped(client: api.JellyfinClient) -> None:
     assert body["ItemId"] == "it" and body["MediaSourceId"] == "s1"
     assert body["PlaySessionId"] == "ps"
     assert body["PositionTicks"] == 5 and body["AudioStreamIndex"] == 1
-    assert "SubtitleStreamIndex" not in body
+    assert body["SubtitleStreamIndex"] == -1
+    assert body["IsPaused"] is False
     assert json.loads(stop.calls.last.request.content)["PositionTicks"] == 12_000_000_000
+
+
+@respx.mock
+def test_report_progress(client: api.JellyfinClient) -> None:
+    route = respx.post(f"{BASE}/Sessions/Playing/Progress").mock(
+        return_value=httpx.Response(204)
+    )
+    client.report_progress(
+        "it", "s1", "ps", position_ticks=42, is_paused=True,
+        audio_stream_index=2, subtitle_stream_index=5,
+    )
+    body = json.loads(route.calls.last.request.content)
+    assert body == {
+        "ItemId": "it",
+        "MediaSourceId": "s1",
+        "PlaySessionId": "ps",
+        "PlayMethod": "DirectPlay",
+        "CanSeek": True,
+        "IsPaused": True,
+        "PositionTicks": 42,
+        "AudioStreamIndex": 2,
+        "SubtitleStreamIndex": 5,
+    }
 
 
 def test_ticks_conversions() -> None:
