@@ -265,7 +265,7 @@ l'exécutable sur `main`. Pousser un tag `vX.Y.Z` publie une release avec le zip
 ### Issues corrigées par Claude
 
 Le workflow `claude-issues.yml` confie les issues à Claude (secret de dépôt
-`ANTHROPIC_API_KEY` requis) :
+`CLAUDE_CODE_OAUTH_TOKEN`, créé avec `claude setup-token`) :
 
 - **issue ouverte par le propriétaire du dépôt** : Claude la corrige sur la branche
   `claude/issue-N` et ouvre une pull request ; la CI la teste ;

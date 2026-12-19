@@ -7,7 +7,7 @@ name: Claude (issues)
 # have it fixed anyway. A comment by the owner containing @claude on an issue resumes the
 # work. Claude never pushes to main and never merges: the owner reviews every pull request.
 #
-# Needs the repository secret ANTHROPIC_API_KEY.
+# Needs the repository secret CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`).
 
 on:
   issues:
@@ -47,7 +47,7 @@ jobs:
         id: judge
         uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           allowed_non_write_users: "*" # the author may not have write access
           prompt: |
@@ -135,7 +135,7 @@ jobs:
       - name: Claude fixes the issue
         uses: anthropics/claude-code-action@v1
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
           # Only for an issue from someone else that the triage found legitimate.
           allowed_non_write_users: ${{ needs.triage.outputs.verdict == 'legit' && github.event.issue.user.login || '' }}
