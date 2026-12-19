@@ -106,7 +106,7 @@ class Skip10Button(IconButton):
         super().paintEvent(event)  # hover background
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QColor(theme.TEXT))
+        p.setPen(QColor(theme.DARK.text))
         r = QRectF(self.rect())
         if not self.forward:  # mirror the clockwise arrow
             p.setTransform(QTransform(-1, 0, 0, 1, r.width(), 0))

@@ -40,6 +40,7 @@ from jellyplayer import config
 from jellyplayer.api import JellyfinClient
 from jellyplayer.player import PlaybackState
 from jellyplayer.segments import Zone
+from jellyplayer.ui import theme
 from jellyplayer.ui.details import DetailsPage, SeriesPage
 from jellyplayer.ui.grid import GridPage, library_query
 from jellyplayer.ui.home import HomePage, video_libraries
@@ -396,6 +397,9 @@ class Shell(QWidget):
 
     def open_settings(self) -> None:
         if SettingsDialog(self.session.cfg, self).exec():
+            app = QApplication.instance()
+            if isinstance(app, QApplication):
+                theme.apply(app, str(self.session.cfg.prefs.get("theme", "system")))
             self.session.prefs_changed.emit()
 
     def _on_player_back(self) -> None:
