@@ -262,6 +262,23 @@ scripts/        libmpv, construction de l'exécutable, icône
 GitHub Actions lance le lint et les tests à chaque push et pull request, puis construit
 l'exécutable sur `main`. Pousser un tag `vX.Y.Z` publie une release avec le zip.
 
+### Issues corrigées par Claude
+
+Le workflow `claude-issues.yml` confie les issues à Claude (secret de dépôt
+`ANTHROPIC_API_KEY` requis) :
+
+- **issue ouverte par le propriétaire du dépôt** : Claude la corrige sur la branche
+  `claude/issue-N` et ouvre une pull request ; la CI la teste ;
+- **issue d'un autre utilisateur** : Claude la juge d'abord, sans droit d'écriture.
+  Légitime : corrigée de la même façon. Douteuse ou abusive : rien n'est modifié, le
+  propriétaire est mentionné et l'issue reçoit l'étiquette `à valider` ; ajouter
+  l'étiquette `claude-fix` lance la correction ;
+- **commentaire du propriétaire contenant `@claude`** sur une issue : Claude reprend le
+  travail avec ces consignes.
+
+Claude ne pousse jamais sur `main` et ne fusionne rien : chaque pull request attend une
+relecture.
+
 ## Licence
 
 [MIT](LICENSE)
