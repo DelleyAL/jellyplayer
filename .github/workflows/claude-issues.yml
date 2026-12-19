@@ -112,6 +112,9 @@ jobs:
       actions: write # to start the CI on Claude's branch
     env:
       BRANCH: claude/issue-${{ github.event.issue.number }}
+      # The owner's own request (not an issue from someone else that the triage passed):
+      # Claude may then run the tests, which runs code from the repository.
+      TRUSTED: ${{ needs.triage.outputs.verdict != 'legit' }}
     steps:
       - name: Checkout (SHA-256 repository), with push access for Claude
         env:
@@ -131,6 +134,13 @@ jobs:
           python-version: "3.12"
       - name: Install ruff (version pinned in requirements.txt)
         run: pip install "$(grep -E '^ruff==' requirements.txt)"
+      - name: Install the test dependencies (Qt offscreen)
+        if: env.TRUSTED == 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+          grep -v '^pyinstaller' requirements.txt > "$RUNNER_TEMP/requirements-test.txt"
+          pip install -r "$RUNNER_TEMP/requirements-test.txt"
 
       - name: Claude fixes the issue
         uses: anthropics/claude-code-action@v1
@@ -153,7 +163,8 @@ jobs:
             - Work on the branch `${{ env.BRANCH }}`: if `git fetch origin ${{ env.BRANCH }}`
               finds it, check it out and continue it; otherwise create it from main.
             - Make the smallest correct change, and add or update tests in tests/.
-            - Run `ruff check .` and fix what it reports. The tests run in the CI on Windows.
+            - Run `ruff check .` and fix what it reports.
+            ${{ env.TRUSTED == 'true' && '- Run `pytest -q` (Qt runs offscreen, no server or libmpv needed) and make every test pass before you push, including tests your change makes outdated. The CI on Windows runs them again.' || '- You cannot run the tests here: the CI on Windows will.' }}
             - Commit with a short English imperative message ending with
               "Fixes #${{ github.event.issue.number }}", then `git push origin ${{ env.BRANCH }}`.
             - If no pull request exists for the branch, open one to main with `gh pr create`
@@ -164,7 +175,7 @@ jobs:
               nothing: comment on the issue with your questions instead.
             Finish with a short comment on the issue in French linking the pull request.
           claude_args: |
-            --allowedTools "Read,Edit,Write,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git fetch:*),Bash(git checkout:*),Bash(git switch:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin claude/*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(ruff check:*)"
+            --allowedTools "Read,Edit,Write,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git fetch:*),Bash(git checkout:*),Bash(git switch:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin claude/*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(ruff check:*)${{ env.TRUSTED == 'true' && ',Bash(pytest:*),Bash(python -m pytest:*)' || '' }}"
 
       - name: Start the CI on Claude's branch
         # Pull requests opened with the job's token do not start workflows by themselves.
