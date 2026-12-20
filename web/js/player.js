@@ -7,7 +7,9 @@ import { secondsToTicks, ticksToSeconds } from "./api.js";
 import {
   audioOptions,
   chooseStreams,
+  episodeCode,
   isImageSubtitle,
+  metaLine,
   nextEpisode,
   playbackTitle,
   subtitleOptions,
@@ -39,7 +41,7 @@ export async function playItem(app, item, opts = {}) {
   const page = document.querySelector("#page");
   // iPhone / iPad: the video plays in the page with the system controls, under our bar
   // (never under it), and the « Lecture » tap opens the system full-screen player.
-  const ios = isIOS();
+  const ios = isIOS() || document.body.classList.contains("ios"); // ?ios=1: same layout elsewhere
   const video = h("video", { controls: true, autoplay: true, preload: "auto" });
   video.playsInline = true;
   video.setAttribute("webkit-playsinline", "");
@@ -83,7 +85,30 @@ export async function playItem(app, item, opts = {}) {
       /* stays in the page */
     }
   }
-  const root = h("div.player", { class: ios ? "ios-player" : undefined, "data-own-keys": true }, video, bar, skipBtn, tapToPlay, status);
+  const pickLabel = () => h("span.pick-value", "—");
+  const audioValue = pickLabel();
+  const subValue = pickLabel();
+  const info = h(
+    "div.player-info",
+    item.Type === "Episode" && item.SeriesName ? h("div.player-series", item.SeriesName) : null,
+    h("h1.player-name", item.Type === "Episode" ? `${episodeCode(item)} · ${item.Name}` : item.Name),
+    h("div.meta", metaLine(item)),
+    h("button.primary.play", { on: { click: () => enterFull() } }, "⛶ Plein écran"),
+    h(
+      "div.track-picks",
+      h("button.pick", { on: { click: () => pickAudio() } }, h("small", "Audio"), audioValue),
+      h("button.pick", { on: { click: () => pickSubtitle() } }, h("small", "Sous-titres"), subValue),
+    ),
+    item.Overview ? h("p.overview", item.Overview) : null,
+  );
+  function showPicks() {
+    if (!source || !session) return;
+    const a = audioOptions(source).find((o) => o.index === session.audioIndex);
+    const t = subtitleOptions(source).find((o) => o.index === session.subtitleIndex);
+    audioValue.textContent = a ? a.label : "—";
+    subValue.textContent = t ? t.label : "Aucun";
+  }
+  const root = h("div.player", { class: ios ? "ios-player" : undefined, "data-own-keys": true }, video, bar, skipBtn, tapToPlay, status, ios ? info : null);
   page.replaceChildren(root);
   document.body.classList.add("playing");
   // Known to the app before anything is awaited: « Retour » while the server is still
@@ -165,6 +190,7 @@ export async function playItem(app, item, opts = {}) {
     if (stopped) return;
     if (startSeconds) video.currentTime = startSeconds;
     showSubtitle(session.subtitleIndex);
+    showPicks();
     status.textContent = "";
     // Safari may refuse to start without a fresh tap (the « Lecture » tap was before the
     // server's answer): then a big button starts it, and opens the full-screen player.
@@ -206,6 +232,7 @@ export async function playItem(app, item, opts = {}) {
     if (v === null || (stream && !isImageSubtitle(stream) && video.querySelector(`track[data-index="${v}"]`))) {
       session.subtitleIndex = v;
       showSubtitle(v);
+      showPicks();
       report((b) => client.reportProgress(b));
       return;
     }

@@ -442,3 +442,25 @@ body.ios .player .player-title { font-size: 15px; min-width: 0; flex: 1; }
 body.ios .player .player-bar .grow { display: none; }
 body.ios .player video { flex: 1; min-height: 0; height: auto; }
 body.ios .player .skip { bottom: calc(70px + env(safe-area-inset-bottom)); }
+
+/* iPhone portrait: « Retour » on top, the video in 16:9, then title, full screen and tracks
+   (like VidHub / Netflix). Landscape and iPad keep the bar as a strip above the video. */
+body.ios .player-info { display: none; }
+@media (max-width: 700px) and (orientation: portrait) {
+  body.ios .player { overflow-y: auto; background: var(--bg); }
+  body.ios .player .player-bar { background: var(--bg); }
+  body.ios .player .player-bar > :not(:first-child) { display: none; }
+  body.ios .player video { flex: none; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #000; }
+  body.ios .player .tap-play { top: calc(env(safe-area-inset-top) + 52px + 28vw); font-size: 17px; padding: 12px 26px; }
+  body.ios .player .player-status { top: calc(env(safe-area-inset-top) + 52px + 28vw); }
+  body.ios .player .skip { top: calc(env(safe-area-inset-top) + 52px + 56.25vw - 54px); bottom: auto; right: 12px; }
+  body.ios .player-info { display: grid; gap: 8px; padding: 14px var(--pad) calc(24px + env(safe-area-inset-bottom)); }
+  body.ios .player-series { color: var(--muted); font-size: 14px; font-weight: 600; }
+  body.ios .player-name { font-size: 22px; font-weight: 800; letter-spacing: -.01em; line-height: 1.2; }
+  body.ios .player-info .meta { font-size: 13px; }
+  body.ios .player-info .play { width: 100%; margin-top: 8px; }
+  body.ios .player-info .track-picks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
+  body.ios .player-info .pick { min-width: 0; }
+  body.ios .player-info .pick span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+  body.ios .player-info .overview { font-size: 14px; line-height: 1.45; color: #d9dbe0; margin-top: 6px; }
+}
