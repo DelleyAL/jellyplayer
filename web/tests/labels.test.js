@@ -1,5 +1,5 @@
 // Same cases as tests/test_labels.py and tests/test_tracks.py: the web app must name and
-// choose tracks exactly like the PC app. Run: node --test web/tests
+// choose tracks exactly like the PC app. Run: node --test web/tests/*.test.js
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

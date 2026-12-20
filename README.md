@@ -298,7 +298,7 @@ puis **Partager → Sur l'écran d'accueil**. L'appli s'ouvre alors en plein éc
 appli installée. Le serveur Jellyfin autorise déjà les appels depuis une autre adresse
 (CORS), rien à régler de ce côté.
 
-Tests de la partie web : `node --test web/tests`.
+Tests de la partie web : `node --test web/tests/*.test.js`.
 
 ## Swisscom TV box (Android TV)
 

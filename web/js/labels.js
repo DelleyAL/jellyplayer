@@ -1,6 +1,6 @@
 // Display helpers and automatic track choice: port of jellyplayer/ui/labels.py and
 // jellyplayer/tracks.py (same rules, same French names). Pure functions, tested with
-// `node --test web/tests`.
+// `node --test web/tests/*.test.js`.
 
 import { ticksToSeconds } from "./api.js";
 

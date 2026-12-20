@@ -60,7 +60,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
-      - run: node --test web/tests
+      - run: node --test web/tests/*.test.js
 
   test:
     name: Tests (Windows, Python 3.12)
