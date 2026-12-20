@@ -241,6 +241,7 @@ def test_settings_dialog_saves_prefs(qapp, cfg_path: Path) -> None:  # noqa: F81
     dialog.fullscreen.setChecked(True)
     dialog.autoplay.setChecked(False)
     dialog.hwdec.setCurrentIndex(dialog.hwdec.findData("no"))
+    dialog.theme.setCurrentIndex(dialog.theme.findData("light"))
     dialog.accept()
     saved = json.loads(cfg_path.read_text())["prefs"]
     assert saved == {
@@ -248,6 +249,7 @@ def test_settings_dialog_saves_prefs(qapp, cfg_path: Path) -> None:  # noqa: F81
         "subtitles": "auto",
         "fullscreen": True,
         "hwdec": "no",
+        "theme": "light",
         "autoplay_next": False,
     }
 

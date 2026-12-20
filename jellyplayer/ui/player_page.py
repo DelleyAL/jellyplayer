@@ -243,7 +243,7 @@ class UpNext(QFrame):
             return
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor(theme.BORDER), 1.0))
+        p.setPen(QPen(QColor(theme.DARK.border), 1.0))
         p.setBrush(QColor(FLOATING_BACKGROUND))
         p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 12, 12)
         p.end()

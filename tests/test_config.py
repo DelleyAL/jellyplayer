@@ -47,3 +47,11 @@ def test_no_password_field() -> None:
 def test_default_path_is_under_appdata(monkeypatch) -> None:
     monkeypatch.setenv("APPDATA", r"C:\fake\Roaming")
     assert config.config_path().parts[-2:] == ("JellyPlayer", "config.json")
+
+
+def test_theme_pref_defaults_to_system_for_old_config(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text('{"prefs": {"lang": "vf"}}', encoding="utf-8")
+    cfg = config.load(path)
+    assert cfg.prefs["theme"] == "system"
+    assert cfg.prefs["lang"] == "vf"
