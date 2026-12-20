@@ -197,8 +197,15 @@ class JellyfinClient:
         search_term: str | None = None,
         start_index: int | None = None,
         limit: int | None = None,
+        genres: list[str] | None = None,
+        filters: list[str] | None = None,
+        image_types: list[str] | None = None,
     ) -> dict[str, Any]:
-        """GET /Items; returns the BaseItemDtoQueryResult (Items, TotalRecordCount)."""
+        """GET /Items; returns the BaseItemDtoQueryResult (Items, TotalRecordCount).
+
+        `genres` are names (pipe-separated in the query, they may contain commas);
+        `filters`: IsPlayed, IsUnplayed, IsResumable…; `image_types`: items that have
+        all of these images (Backdrop, Logo…)."""
         params: dict[str, Any] = {
             "userId": self._require_user(),
             "parentId": parent_id,
@@ -210,8 +217,20 @@ class JellyfinClient:
             "searchTerm": search_term,
             "startIndex": start_index,
             "limit": limit,
+            "genres": "|".join(genres) if genres else None,
+            "filters": ",".join(filters) if filters else None,
+            "imageTypes": ",".join(image_types) if image_types else None,
         }
         return self._request("GET", "/Items", params=params).json()
+
+    def similar(self, item_id: str, limit: int = 16) -> list[dict[str, Any]]:
+        """GET /Items/{id}/Similar: « Vous pourriez aussi aimer »."""
+        data = self._request(
+            "GET",
+            f"/Items/{item_id}/Similar",
+            params={"userId": self._require_user(), "limit": limit},
+        ).json()
+        return data.get("Items", [])
 
     def item(self, item_id: str) -> dict[str, Any]:
         return self._request(

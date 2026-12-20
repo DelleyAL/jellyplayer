@@ -319,3 +319,22 @@ def test_subtitle_timeout_is_a_jellyfin_error(client: api.JellyfinClient) -> Non
     )
     with pytest.raises(api.JellyfinError):
         client.subtitle("it", "src", {"Index": 3, "Codec": "subrip"})
+
+
+@respx.mock
+def test_discovery_params(client: api.JellyfinClient) -> None:
+    items = respx.get(f"{BASE}/Items").mock(
+        return_value=httpx.Response(200, json={"Items": [], "TotalRecordCount": 0})
+    )
+    client.items(recursive=True, genres=["Science-Fiction", "Action & Aventure"],
+                 filters=["IsUnplayed"], image_types=["Backdrop"])
+    params = items.calls.last.request.url.params
+    assert params["genres"] == "Science-Fiction|Action & Aventure"
+    assert params["filters"] == "IsUnplayed" and params["imageTypes"] == "Backdrop"
+
+    similar = respx.get(f"{BASE}/Items/m1/Similar").mock(
+        return_value=httpx.Response(200, json={"Items": [{"Id": "m2"}]})
+    )
+    assert client.similar("m1", limit=5) == [{"Id": "m2"}]
+    assert similar.calls.last.request.url.params["limit"] == "5"
+
