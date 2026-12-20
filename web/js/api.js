@@ -6,6 +6,7 @@
 export const TICKS_PER_SECOND = 10_000_000;
 export const CLIENT_NAME = "JellyPlayer";
 export const VERSION = "0.1.0";
+export const REQUEST_TIMEOUT_MS = 15_000;
 
 export const ticksToSeconds = (t) => (t || 0) / TICKS_PER_SECOND;
 export const secondsToTicks = (s) => Math.round((s || 0) * TICKS_PER_SECOND);
@@ -62,9 +63,12 @@ export class JellyfinClient {
     return `${this.baseUrl}${path}${qs ? "?" + qs : ""}`;
   }
 
-  async request(method, path, { params, json, keepalive = false } = {}) {
+  async request(method, path, { params, json, keepalive = false, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
     const headers = { Authorization: this.authHeader() };
     if (json !== undefined) headers["Content-Type"] = "application/json";
+    // Without a limit, an unreachable address (VPN off, wrong name) waits for minutes.
+    const abort = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = abort ? setTimeout(() => abort.abort(), timeoutMs) : null;
     let resp;
     try {
       resp = await this._fetch(this.url(path, params), {
@@ -72,9 +76,15 @@ export class JellyfinClient {
         headers,
         body: json !== undefined ? JSON.stringify(json) : undefined,
         keepalive,
+        signal: abort ? abort.signal : undefined,
       });
     } catch (e) {
-      throw new JellyfinError(`Serveur injoignable (${this.baseUrl})`);
+      const late = abort && abort.signal.aborted;
+      throw new JellyfinError(
+        late ? `Le serveur ne répond pas (${this.baseUrl})` : `Serveur injoignable (${this.baseUrl})`,
+      );
+    } finally {
+      if (timer) clearTimeout(timer);
     }
     if (resp.status === 401 || resp.status === 403) throw new AuthError(`Accès refusé (${resp.status})`);
     if (resp.status === 404) throw new NotFoundError(`Introuvable (404) : ${path}`);

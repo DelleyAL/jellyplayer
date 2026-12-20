@@ -2,7 +2,7 @@
 // Hash routes: #/home, #/library/<id>, #/item/<id>, #/genre/<name>, #/person/<id>,
 // #/search, #/settings, #/play/<id>.
 
-import { AuthError, JellyfinClient, normalizeUrl } from "./api.js";
+import { AuthError, JellyfinClient, normalizeUrl, NotFoundError } from "./api.js";
 import {
   cast,
   episodeCode,
@@ -120,7 +120,15 @@ function onError(e) {
 
 function renderLogin(message = "") {
   setTitle("Connexion");
-  const url = h("input", { type: "url", value: store.serverUrl || "http://jellyfin.local", autocapitalize: "off", autocorrect: "off" });
+  // type=text: with type=url, iOS refuses an address without http:// and says nothing.
+  const url = h("input", {
+    type: "text",
+    inputmode: "url",
+    value: store.serverUrl || "http://jellyfin.local",
+    autocapitalize: "off",
+    autocorrect: "off",
+    spellcheck: "false",
+  });
   const user = h("input", { value: store.userName || "", autocapitalize: "off", autocorrect: "off", autocomplete: "username" });
   const pass = h("input", { type: "password", autocomplete: "current-password" });
   const err = h("div.error", message);
@@ -128,10 +136,12 @@ function renderLogin(message = "") {
   const form = h(
     "form.login",
     {
+      novalidate: true,
       on: {
         submit: async (ev) => {
           ev.preventDefault();
           btn.disabled = true;
+          btn.textContent = "Connexion…";
           err.textContent = "";
           try {
             store.serverUrl = normalizeUrl(url.value);
@@ -144,9 +154,14 @@ function renderLogin(message = "") {
             start();
           } catch (e) {
             err.textContent =
-              e instanceof AuthError ? "Utilisateur ou mot de passe incorrect." : `Connexion impossible : ${e.message}`;
+              e instanceof AuthError
+                ? "Utilisateur ou mot de passe incorrect."
+                : e instanceof NotFoundError
+                  ? "Pas de serveur Jellyfin à cette adresse (essaie http://jellyfin.local)."
+                  : `Connexion impossible : ${e.message}. Hors de la maison, Tailscale doit être activé.`;
           } finally {
             btn.disabled = false;
+            btn.textContent = "Se connecter";
           }
         },
       },

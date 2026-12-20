@@ -92,3 +92,10 @@ test("remote navigation prefers the neighbour in the same row", () => {
   assert.equal(directionalDistance(from, right, "left"), Infinity);
   assert.ok(directionalDistance(from, below, "down") < Infinity);
 });
+
+test("a server that never answers fails after the time limit", async () => {
+  const hang = (_url, init) =>
+    new Promise((_resolve, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted"))));
+  const c = new JellyfinClient({ baseUrl: "http://srv", deviceId: "d", fetchImpl: hang });
+  await assert.rejects(c.request("GET", "/System/Info/Public", { timeoutMs: 20 }), /ne répond pas/);
+});
