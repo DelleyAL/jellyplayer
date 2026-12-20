@@ -58,6 +58,7 @@ const app = {
     return true;
   },
   replace(route) {
+    if (route.startsWith("#/play/")) pendingPlay = pendingPlay || {};
     location.replace(route);
   },
   open(item) {
@@ -701,7 +702,13 @@ function startPlay(item, opts) {
 let pendingPlay = null;
 
 async function renderPlay(id) {
-  const opts = pendingPlay || {};
+  // Reached by « back », « forward » or a reload, not by a « Lecture » button: show the
+  // item's page instead of starting again (that made « Retour » loop on the player).
+  if (!pendingPlay) {
+    location.replace(`#/item/${id}`);
+    return;
+  }
+  const opts = pendingPlay;
   pendingPlay = null;
   const here = location.hash;
   const item = await app.client.item(id);

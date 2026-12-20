@@ -17,6 +17,7 @@ export function h(tag, attrs = {}, ...children) {
   for (const [k, v] of Object.entries(attrs)) {
     if (v === undefined || v === null || v === false) continue;
     if (k === "on") for (const [ev, fn] of Object.entries(v)) el.addEventListener(ev, fn);
+    else if (k === "class") el.classList.add(...String(v).split(/\s+/).filter(Boolean)); // keeps "div.a" classes
     else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
     else if (k in el && k !== "list" && typeof v !== "string") el[k] = v;
     else el.setAttribute(k, v === true ? "" : v);
