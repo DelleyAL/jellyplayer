@@ -1,4 +1,4 @@
-"""Draw the app icon and save it as assets/jellyplayer.ico (PNG images, 16 to 256 px).
+"""Draw the app icon: assets/jellyplayer.ico (PNG images, 16 to 256 px) and the web icons.
 
 Run: .venv\\Scripts\\python scripts\\make_icon.py
 """
@@ -16,20 +16,24 @@ SIZES = (16, 24, 32, 48, 64, 128, 256)
 OUT = Path(__file__).resolve().parent.parent / "assets" / "jellyplayer.ico"
 
 
-def draw(size: int) -> QImage:
+def draw(size: int, *, full: bool = False) -> QImage:
+    """`full`: opaque square without margin (iOS and Android round the corners)."""
     img = QImage(size, size, QImage.Format.Format_ARGB32)
     img.fill(Qt.GlobalColor.transparent)
     p = QPainter(img)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     s = float(size)
-    margin = s * 0.04
+    margin = 0.0 if full else s * 0.04
     rect = QRectF(margin, margin, s - 2 * margin, s - 2 * margin)
     grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
     grad.setColorAt(0.0, QColor("#7b5cff"))  # violet -> blue, like a jellyfish glow
     grad.setColorAt(1.0, QColor("#00a4dc"))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(grad)
-    p.drawRoundedRect(rect, s * 0.22, s * 0.22)
+    if full:
+        p.drawRect(rect)
+    else:
+        p.drawRoundedRect(rect, s * 0.22, s * 0.22)
     # play triangle, optically centred
     c = s / 2
     h = s * 0.42
@@ -69,6 +73,12 @@ def main() -> int:
     _app = QGuiApplication(sys.argv)
     write_ico([(n, png_bytes(draw(n))) for n in SIZES], OUT)
     draw(256).save(str(OUT.with_suffix(".png")))
+    # Web app (iPhone / iPad Home Screen, Android TV WebView)
+    web = OUT.parent.parent / "web" / "icons"
+    web.mkdir(parents=True, exist_ok=True)
+    draw(180, full=True).save(str(web / "apple-touch-icon.png"))
+    draw(192).save(str(web / "icon-192.png"))
+    draw(512, full=True).save(str(web / "icon-512.png"))
     print(OUT)
     return 0
 

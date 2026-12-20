@@ -1,0 +1,673 @@
+// JellyPlayer web: the same app as on the PC, for iPhone, iPad and the TV box.
+// Hash routes: #/home, #/library/<id>, #/item/<id>, #/genre/<name>, #/person/<id>,
+// #/search, #/settings, #/play/<id>.
+
+import { AuthError, JellyfinClient, normalizeUrl } from "./api.js";
+import {
+  cast,
+  episodeCode,
+  fmtTime,
+  isPlayed,
+  metaLine,
+  peopleLine,
+  PERSON_TYPES,
+  PLAYABLE_TYPES,
+  remainingLabel,
+  resumeSeconds,
+  tagline,
+  trailers,
+} from "./labels.js";
+import { installNav } from "./nav.js";
+import { native, playItem } from "./player.js";
+import { card, choose, h, imageRef, lazyImg, row, setTitle, toast } from "./ui.js";
+
+const STORE_KEY = "jellyplayer";
+const FIELDS = "PrimaryImageAspectRatio,Overview,Genres,CommunityRating,CriticRating,OfficialRating,Taglines";
+const PAGE_SIZE = 60;
+const HERO_EVERY_MS = 8000;
+
+// -- persisted state (localStorage): url, ids, token — never the password ---------------
+
+function loadStore() {
+  let s = {};
+  try {
+    s = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
+  } catch {
+    s = {};
+  }
+  s.deviceId ||= crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "") : String(Math.random()).slice(2);
+  s.prefs = { lang: "vf", subtitles: "auto", ...(s.prefs || {}) };
+  return s;
+}
+
+const store = loadStore();
+const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(store));
+save();
+
+const app = {
+  client: null,
+  prefs: store.prefs,
+  stopPlayback: null,
+  back() {
+    if (history.length > 1) history.back();
+    else location.hash = "#/home";
+    return true;
+  },
+  replace(route) {
+    location.replace(route);
+  },
+  open(item) {
+    if (PERSON_TYPES.has(item.Type)) location.hash = `#/person/${item.Id}`;
+    else if (["CollectionFolder", "UserView", "Folder", "BoxSet", "Playlist"].includes(item.Type))
+      location.hash = `#/library/${item.Id}`;
+    else location.hash = `#/item/${item.Id}`;
+  },
+};
+
+function makeClient() {
+  app.client = new JellyfinClient({
+    baseUrl: store.serverUrl,
+    deviceId: store.deviceId,
+    token: store.token,
+    userId: store.userId,
+  });
+  globalThis.JellyNative?.setServer?.(store.serverUrl || "");
+}
+
+// -- shell -------------------------------------------------------------------------------
+
+const page = () => document.querySelector("#page");
+
+function shell() {
+  const nav = h(
+    "nav.topbar",
+    h("a.brand", { href: "#/home" }, "JellyPlayer"),
+    h("a.nav", { href: "#/home", "data-route": "home" }, "Accueil"),
+    h("span.nav-libs"),
+    h("span.grow"),
+    h("a.nav.icon", { href: "#/search", "data-route": "search", title: "Rechercher" }, "⌕"),
+    h("a.nav.icon", { href: "#/settings", "data-route": "settings", title: "Réglages" }, "⚙"),
+  );
+  document.body.replaceChildren(nav, h("main#page"));
+  app.client
+    .userViews()
+    .then((views) => {
+      nav.querySelector(".nav-libs").replaceChildren(
+        ...views.map((v) => h("a.nav", { href: `#/library/${v.Id}`, "data-route": `library/${v.Id}` }, v.Name)),
+      );
+      markNav();
+    })
+    .catch(onError);
+}
+
+function markNav() {
+  const route = location.hash.replace(/^#\//, "");
+  for (const a of document.querySelectorAll(".topbar .nav")) {
+    a.classList.toggle("active", route === a.dataset.route || route.startsWith(a.dataset.route + "/"));
+  }
+}
+
+function onError(e) {
+  if (e instanceof AuthError) {
+    store.token = null;
+    save();
+    return renderLogin("Session expirée : reconnecte-toi.");
+  }
+  page()?.replaceChildren(h("div.status.error", e.message || String(e)));
+}
+
+// -- login -------------------------------------------------------------------------------
+
+function renderLogin(message = "") {
+  setTitle("Connexion");
+  const url = h("input", { type: "url", value: store.serverUrl || "http://jellyfin.local", autocapitalize: "off", autocorrect: "off" });
+  const user = h("input", { value: store.userName || "", autocapitalize: "off", autocorrect: "off", autocomplete: "username" });
+  const pass = h("input", { type: "password", autocomplete: "current-password" });
+  const err = h("div.error", message);
+  const btn = h("button.primary", { type: "submit" }, "Se connecter");
+  const form = h(
+    "form.login",
+    {
+      on: {
+        submit: async (ev) => {
+          ev.preventDefault();
+          btn.disabled = true;
+          err.textContent = "";
+          try {
+            store.serverUrl = normalizeUrl(url.value);
+            store.token = null;
+            makeClient();
+            await app.client.publicInfo();
+            const r = await app.client.authenticate(user.value.trim(), pass.value);
+            Object.assign(store, { token: r.token, userId: r.userId, userName: r.userName });
+            save();
+            start();
+          } catch (e) {
+            err.textContent =
+              e instanceof AuthError ? "Utilisateur ou mot de passe incorrect." : `Connexion impossible : ${e.message}`;
+          } finally {
+            btn.disabled = false;
+          }
+        },
+      },
+    },
+    h("h1", "JellyPlayer"),
+    h("label", "Serveur", url),
+    h("label", "Utilisateur", user),
+    h("label", "Mot de passe", pass),
+    err,
+    btn,
+  );
+  document.body.replaceChildren(h("main.login-page", form));
+  (store.userName ? pass : user).focus();
+}
+
+// -- home --------------------------------------------------------------------------------
+
+function shuffle(list) {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+let homeCache = null; // banner and genre picks stay the same while the app is open
+
+async function homeData() {
+  if (homeCache) return homeCache;
+  const c = app.client;
+  const [resume, fresh] = await Promise.all([
+    c.resumeItems(4, FIELDS).catch(() => []),
+    c
+      .items({
+        recursive: true,
+        includeItemTypes: ["Movie", "Series"],
+        sortBy: ["Random"],
+        filters: ["IsUnplayed"],
+        imageTypes: ["Backdrop"],
+        fields: FIELDS,
+        limit: 8,
+      })
+      .then((r) => r.Items || [])
+      .catch(() => []),
+  ]);
+  const hero = [...resume.filter((i) => i.BackdropImageTags?.length || i.ParentBackdropImageTags?.length).slice(0, 2), ...fresh].slice(0, 8);
+  const genreSample = await c
+    .items({ recursive: true, includeItemTypes: ["Movie", "Series"], fields: "Genres", limit: 400 })
+    .then((r) => r.Items || [])
+    .catch(() => []);
+  const counts = {};
+  for (const it of genreSample) for (const g of it.Genres || []) counts[g] = (counts[g] || 0) + 1;
+  const popular = Object.entries(counts)
+    .filter(([, n]) => n >= 6)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([g]) => g);
+  homeCache = { hero, genres: shuffle(popular).slice(0, 4) };
+  return homeCache;
+}
+
+function heroBanner(items) {
+  if (!items.length) return null;
+  let i = 0;
+  let timer = null;
+  const bg = h("div.hero-bg");
+  const info = h("div.hero-info");
+  const dots = h("div.hero-dots");
+  const el = h("section.hero", bg, h("div.hero-shade"), info, dots);
+  const show = (n) => {
+    i = (n + items.length) % items.length;
+    const it = items[i];
+    const backdropId = it.BackdropImageTags?.length ? it.Id : it.ParentBackdropItemId;
+    const tag = it.BackdropImageTags?.[0] || it.ParentBackdropImageTags?.[0];
+    const img = lazyImg(app.client.imageUrl(backdropId, "Backdrop", { tag, maxWidth: 1920 }));
+    img.loading = "eager";
+    bg.append(img);
+    while (bg.children.length > 2) bg.firstChild.remove();
+    const logoId = it.ImageTags?.Logo ? it.Id : it.ParentLogoItemId;
+    const logoTag = it.ImageTags?.Logo || it.ParentLogoImageTag;
+    const resume = resumeSeconds(it) > 0;
+    info.replaceChildren(
+      logoId && logoTag
+        ? h("img.hero-logo", { src: app.client.imageUrl(logoId, "Logo", { tag: logoTag, maxWidth: 600 }), alt: it.SeriesName || it.Name })
+        : h("h1", it.Type === "Episode" ? it.SeriesName : it.Name),
+      tagline(it) ? h("div.hero-tagline", tagline(it)) : null,
+      h("div.meta", metaLine(it)),
+      h("p.hero-overview", it.Overview || ""),
+      h(
+        "div.buttons",
+        h("button.primary", { on: { click: () => playTitle(it) } }, resume ? "▶ Reprendre" : "▶ Lire"),
+        h("button", { on: { click: () => app.open(it.Type === "Episode" ? { Id: it.SeriesId, Type: "Series" } : it) } }, "ⓘ Plus d'infos"),
+      ),
+    );
+    dots.replaceChildren(
+      ...items.map((_, k) => h("button.dot", { class: k === i ? "on" : undefined, "aria-label": `Élément ${k + 1}`, on: { click: () => restart(k) } })),
+    );
+  };
+  const restart = (n) => {
+    clearInterval(timer);
+    show(n);
+    timer = setInterval(() => (document.contains(el) ? show(i + 1) : clearInterval(timer)), HERO_EVERY_MS);
+  };
+  el.addEventListener("mouseenter", () => clearInterval(timer));
+  el.addEventListener("mouseleave", () => restart(i));
+  el.addEventListener("focusin", () => clearInterval(timer));
+  restart(0);
+  return el;
+}
+
+async function playTitle(item) {
+  if (item.Type === "Series") {
+    const next = await app.client.nextUp(1, item.Id).catch(() => []);
+    if (next[0]) return startPlay(next[0], { startSeconds: resumeSeconds(next[0]) });
+    return app.open(item);
+  }
+  startPlay(item, { startSeconds: resumeSeconds(item) });
+}
+
+async function renderHome() {
+  setTitle("");
+  const c = app.client;
+  const ctx = { client: c, open: app.open };
+  const top = h("div");
+  const libs = h("div");
+  const genres = h("div");
+  page().replaceChildren(top, libs, genres);
+  homeData().then(({ hero, genres: picked }) => {
+    const banner = heroBanner(hero);
+    if (banner) top.prepend(banner);
+    for (const g of picked) {
+      genres.append(
+        row(
+          g,
+          "poster",
+          ctx,
+          c
+            .items({ recursive: true, includeItemTypes: ["Movie", "Series"], genres: [g], sortBy: ["Random"], limit: 20, filters: ["IsUnplayed"] })
+            .then((r) => r.Items),
+          { more: () => (location.hash = `#/genre/${encodeURIComponent(g)}`) },
+        ),
+      );
+    }
+  });
+  top.append(
+    row("Reprendre", "thumb", ctx, c.resumeItems()),
+    row("À suivre", "thumb", ctx, c.nextUp()),
+  );
+  const lastPlayed = c
+    .items({ recursive: true, includeItemTypes: ["Movie", "Episode"], sortBy: ["DatePlayed"], sortOrder: "Descending", filters: ["IsPlayed"], limit: 1 })
+    .then((r) => r.Items?.[0])
+    .catch(() => null);
+  lastPlayed.then((it) => {
+    if (!it) return;
+    const id = it.Type === "Episode" ? it.SeriesId : it.Id;
+    const name = it.Type === "Episode" ? it.SeriesName : it.Name;
+    top.append(row(`Parce que vous avez regardé ${name}`, "poster", ctx, c.similar(id)));
+  });
+  try {
+    const views = await c.userViews();
+    for (const v of views) {
+      libs.append(row(`Ajouts récents — ${v.Name}`, "poster", ctx, c.latest(v.Id), { more: () => app.open(v) }));
+    }
+  } catch (e) {
+    onError(e);
+  }
+}
+
+// -- grids (library, genre, person, search) ------------------------------------------------
+
+const SORTS = [
+  ["Titre", "SortName", "Ascending"],
+  ["Ajout récent", "DateCreated", "Descending"],
+  ["Année", "ProductionYear,SortName", "Descending"],
+  ["Note", "CommunityRating,SortName", "Descending"],
+  ["Au hasard", "Random", "Ascending"],
+];
+
+function gridPage(titleText, query, { sortable = true } = {}) {
+  setTitle(titleText);
+  const ctx = { client: app.client, open: app.open };
+  let sort = SORTS[0];
+  let start = 0;
+  let total = Infinity;
+  let busy = false;
+  const grid = h("div.grid");
+  const more = h("div.loading", "Chargement…");
+  const sortBtn = sortable
+    ? h("button.pill", { on: { click: pickSort } }, `Tri : ${sort[0]}`)
+    : null;
+  page().replaceChildren(h("div.page-head", h("h1", titleText), sortBtn), grid, more);
+
+  async function pickSort() {
+    const v = await choose("Trier par", SORTS.map((s) => ({ label: s[0], value: s, checked: s === sort })));
+    if (!v) return;
+    sort = v;
+    sortBtn.textContent = `Tri : ${sort[0]}`;
+    start = 0;
+    total = Infinity;
+    grid.replaceChildren();
+    loadMore();
+  }
+
+  async function loadMore() {
+    if (busy || start >= total) return;
+    busy = true;
+    try {
+      const r = await app.client.items({
+        ...query,
+        sortBy: sortable ? sort[1].split(",") : query.sortBy,
+        sortOrder: sortable ? sort[2] : query.sortOrder,
+        fields: "PrimaryImageAspectRatio",
+        startIndex: start,
+        limit: PAGE_SIZE,
+      });
+      total = r.TotalRecordCount ?? 0;
+      start += (r.Items || []).length;
+      grid.append(...(r.Items || []).map((it) => card(it, it.Type === "Episode" ? "thumb" : "poster", ctx)));
+      more.textContent = total === 0 ? "Rien ici." : "";
+      if (!(r.Items || []).length) total = start;
+    } catch (e) {
+      onError(e);
+    } finally {
+      busy = false;
+    }
+  }
+  const obs = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && loadMore(), {
+    rootMargin: "800px",
+  });
+  obs.observe(more);
+  loadMore();
+}
+
+async function renderLibrary(id) {
+  const lib = await app.client.item(id);
+  const type = { movies: ["Movie"], tvshows: ["Series"], boxsets: ["BoxSet"] }[lib.CollectionType];
+  gridPage(lib.Name, { parentId: id, recursive: !!type, includeItemTypes: type });
+}
+
+function renderGenre(name) {
+  gridPage(name, { recursive: true, includeItemTypes: ["Movie", "Series"], genres: [name] });
+}
+
+async function renderPerson(id) {
+  const p = await app.client.item(id);
+  gridPage(p.Name, { recursive: true, includeItemTypes: ["Movie", "Series"], personIds: [id] });
+}
+
+function renderSearch() {
+  setTitle("Rechercher");
+  const ctx = { client: app.client, open: app.open };
+  const input = h("input.search", { type: "search", placeholder: "Film, série, acteur…", autocapitalize: "off" });
+  const results = h("div.grid");
+  let timer = null;
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      const q = input.value.trim();
+      if (q.length < 2) return results.replaceChildren();
+      try {
+        const r = await app.client.items({
+          recursive: true,
+          searchTerm: q,
+          includeItemTypes: ["Movie", "Series", "Episode", "Person"],
+          limit: 60,
+        });
+        results.replaceChildren(...(r.Items || []).map((it) => card(it, it.Type === "Episode" ? "thumb" : it.Type === "Person" ? "person" : "poster", ctx)));
+      } catch (e) {
+        onError(e);
+      }
+    }, 300);
+  });
+  page().replaceChildren(h("div.page-head", h("h1", "Rechercher")), input, results);
+  input.focus();
+}
+
+// -- details -------------------------------------------------------------------------------
+
+function backdrop(item) {
+  const id = item.BackdropImageTags?.length ? item.Id : item.ParentBackdropItemId;
+  const tag = item.BackdropImageTags?.[0] || item.ParentBackdropImageTags?.[0];
+  if (!id || !tag) return h("div.details-bg");
+  return h("div.details-bg", lazyImg(app.client.imageUrl(id, "Backdrop", { tag, maxWidth: 1920 })));
+}
+
+async function renderItem(id) {
+  const c = app.client;
+  const item = await c.item(id);
+  setTitle(item.Name);
+  const ctx = { client: c, open: app.open };
+  const poster = imageRef(item, "poster");
+  const resume = resumeSeconds(item);
+  const playable = PLAYABLE_TYPES.has(item.Type);
+  const buttons = h("div.buttons");
+  if (playable) {
+    if (resume > 0) {
+      buttons.append(
+        h("button.primary", { on: { click: () => startPlay(item, { startSeconds: resume }) } }, `▶ Reprendre à ${fmtTime(resume)}`),
+        h("button", { on: { click: () => startPlay(item, { startSeconds: 0 }) } }, "Depuis le début"),
+      );
+    } else buttons.append(h("button.primary", { on: { click: () => startPlay(item, {}) } }, "▶ Lire"));
+  } else if (item.Type === "Series") {
+    buttons.append(h("button.primary", { on: { click: () => playTitle(item) } }, "▶ Lire"));
+  }
+  const tr = trailers(item);
+  if (tr.length) {
+    buttons.append(
+      h("button", {
+        on: {
+          click: async () => {
+            const url = tr.length === 1 ? tr[0].url : await choose("Bande-annonce", tr.map((t) => ({ label: t.name, value: t.url })));
+            if (url) window.open(url, "_blank", "noopener");
+          },
+        },
+      }, "▶ Bande-annonce"),
+    );
+  }
+  if (playable || item.Type === "Series") {
+    const watched = isPlayed(item);
+    buttons.append(
+      h("button", {
+        on: {
+          click: async (ev) => {
+            await c.setPlayed(item.Id, !watched).catch(onError);
+            ev.target.textContent = !watched ? "✓ Vu" : "Marquer comme vu";
+            toast(!watched ? "Marqué comme vu" : "Marqué comme non vu");
+          },
+        },
+      }, watched ? "✓ Vu" : "Marquer comme vu"),
+    );
+  }
+  const director = peopleLine(item, ["Director"]);
+  const writers = peopleLine(item, ["Writer"]);
+  const credits = [director && `Réalisation : ${director}`, writers && `Scénario : ${writers}`].filter(Boolean).join(" · ");
+  const head = h(
+    "section.details",
+    backdrop(item),
+    h(
+      "div.details-body",
+      poster ? h("div.details-poster", lazyImg(c.imageUrl(poster[0], poster[1], { tag: poster[2], maxHeight: 600 }))) : null,
+      h(
+        "div.details-info",
+        item.Type === "Episode"
+          ? h("a.series-link", { href: `#/item/${item.SeriesId}` }, `${item.SeriesName} · ${episodeCode(item)}`)
+          : null,
+        h("h1", item.Name),
+        tagline(item) ? h("div.tagline", tagline(item)) : null,
+        h("div.meta", metaLine(item)),
+        remainingLabel(item) ? h("div.meta", remainingLabel(item)) : null,
+        h("div.chips", (item.Genres || []).map((g) => h("a.chip", { href: `#/genre/${encodeURIComponent(g)}` }, g))),
+        buttons,
+        h("p.overview", item.Overview || ""),
+        credits ? h("div.meta", credits) : null,
+      ),
+    ),
+  );
+  page().replaceChildren(head);
+  if (item.Type === "Series") page().append(await seasonsBlock(item));
+  const people = cast(item).map((p) => ({ ...p, Type: p.Type || "Actor" }));
+  if (people.length) page().append(row("Distribution", "person", ctx, people));
+  if (item.Type !== "Episode") page().append(row("Vous pourriez aussi aimer", "poster", ctx, c.similar(item.Id)));
+  buttons.querySelector("button")?.focus({ preventScroll: true });
+}
+
+async function seasonsBlock(series) {
+  const c = app.client;
+  const ctx = { client: c, open: app.open };
+  const seasons = await c.seasons(series.Id);
+  const tabs = h("div.tabs");
+  const list = h("div.episodes");
+  const el = h("section.seasons", tabs, list);
+  const next = (await c.nextUp(1, series.Id).catch(() => []))[0];
+  const show = async (season) => {
+    for (const b of tabs.children) b.classList.toggle("active", b.dataset.id === season.Id);
+    list.replaceChildren(h("div.loading", "Chargement…"));
+    const eps = await c.episodes(series.Id, season.Id);
+    list.replaceChildren(
+      ...eps.map((e) =>
+        h(
+          "div.episode",
+          card(e, "thumb", ctx, "season"),
+          h("p.episode-overview", e.Overview || ""),
+        ),
+      ),
+    );
+  };
+  tabs.append(...seasons.map((s) => h("button.tab", { "data-id": s.Id, on: { click: () => show(s) } }, s.Name)));
+  const first = seasons.find((s) => next && s.Id === next.SeasonId) || seasons.find((s) => s.IndexNumber !== 0) || seasons[0];
+  if (first) show(first);
+  return el;
+}
+
+// -- settings ------------------------------------------------------------------------------
+
+function renderSettings() {
+  setTitle("Réglages");
+  const opt = (name, value, label) =>
+    h("button.pill", {
+      class: store.prefs[name] === value ? "active" : undefined,
+      on: {
+        click: () => {
+          store.prefs[name] = value;
+          save();
+          renderSettings();
+        },
+      },
+    }, label);
+  page().replaceChildren(
+    h("div.page-head", h("h1", "Réglages")),
+    h(
+      "div.settings",
+      h("h3", "Langue par défaut"),
+      h("div.buttons", opt("lang", "vf", "VF (français)"), opt("lang", "vo", "VO (version originale)")),
+      h("h3", "Sous-titres"),
+      h("div.buttons", opt("subtitles", "auto", "Automatiques"), opt("subtitles", "none", "Jamais par défaut")),
+      h("h3", "Compte"),
+      h("p.meta", `${store.userName || ""} sur ${store.serverUrl}`),
+      h("div.buttons", h("button", {
+        on: {
+          click: async () => {
+            await app.client.logout().catch(() => {});
+            store.token = null;
+            save();
+            homeCache = null;
+            renderLogin();
+          },
+        },
+      }, "Se déconnecter")),
+      h("p.meta.small", native() ? "Application TV · lecture directe du fichier original." : "Version web · ajoutez-la à l'écran d'accueil depuis le menu Partager."),
+    ),
+  );
+}
+
+// -- playback route ------------------------------------------------------------------------
+
+function startPlay(item, opts) {
+  pendingPlay = opts;
+  location.hash = `#/play/${item.Id}`;
+}
+let pendingPlay = null;
+
+async function renderPlay(id) {
+  const opts = pendingPlay || {};
+  pendingPlay = null;
+  const item = await app.client.item(id);
+  if (opts.startSeconds === undefined) {
+    const at = resumeSeconds(item);
+    if (at > 0) {
+      const v = await choose(item.Name, [
+        { label: `Reprendre à ${fmtTime(at)}`, value: at },
+        { label: "Depuis le début", value: 0 },
+      ]);
+      if (v === undefined) return app.back();
+      opts.startSeconds = v;
+    }
+  }
+  if (native()) {
+    // the TV app plays in its own screen: come back to the item's page underneath
+    history.replaceState(null, "", `#/item/${id}`);
+    route();
+  }
+  app.stopPlayback = await playItem(app, item, opts);
+}
+
+// -- router --------------------------------------------------------------------------------
+
+async function route() {
+  if (app.stopPlayback) {
+    const stop = app.stopPlayback;
+    app.stopPlayback = null;
+    await stop();
+  }
+  if (!document.querySelector(".topbar")) shell();
+  markNav();
+  const [name, ...rest] = location.hash.replace(/^#\/?/, "").split("/");
+  const arg = decodeURIComponent(rest.join("/"));
+  window.scrollTo(0, 0);
+  page().replaceChildren(h("div.status", "Chargement…"));
+  try {
+    if (name === "library") await renderLibrary(arg);
+    else if (name === "item") await renderItem(arg);
+    else if (name === "genre") renderGenre(arg);
+    else if (name === "person") await renderPerson(arg);
+    else if (name === "search") renderSearch();
+    else if (name === "settings") renderSettings();
+    else if (name === "play") await renderPlay(arg);
+    else await renderHome();
+  } catch (e) {
+    onError(e);
+  }
+  if (!page().contains(document.activeElement) && name !== "search" && name !== "play") {
+    page().querySelector("button, a[href], input")?.focus({ preventScroll: true });
+  }
+}
+
+function start() {
+  makeClient();
+  shell();
+  window.onhashchange = route;
+  if (!location.hash || location.hash === "#/") location.replace("#/home");
+  route();
+}
+
+if (native()) document.body.classList.add("tv");
+installNav({ onBack: () => (store.token && location.hash !== "#/home" ? app.back() : false) });
+// Android TV app: the remote's Back key comes from the native side.
+globalThis.jellyBack = () => {
+  if (document.querySelector(".modal")) {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    return true;
+  }
+  if (location.hash && location.hash !== "#/home" && store.token) {
+    app.back();
+    return true;
+  }
+  return false;
+};
+
+if (store.serverUrl && store.token && store.userId) start();
+else {
+  makeClient();
+  renderLogin();
+}

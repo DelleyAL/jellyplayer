@@ -23,6 +23,7 @@ serveur : position, « vu » et reprise sont partagés avec les autres applicati
 - [Données enregistrées](#données-enregistrées)
 - [Dépannage](#dépannage)
 - [Outil en ligne de commande](#outil-en-ligne-de-commande)
+- [iPhone et iPad (version web)](#iphone-et-ipad-version-web)
 - [Développement](#développement)
 
 ## Fonctionnalités
@@ -244,6 +245,33 @@ Pour tester sans l'interface (la vidéo s'ouvre dans une fenêtre mpv séparée)
 .venv\Scripts\python -m jellyplayer.cli play <Id ou "titre"> [--fs] [--resume | --from-start]
 .venv\Scripts\python -m jellyplayer.cli logout
 ```
+
+## iPhone et iPad (version web)
+
+Le dossier `web/` contient la même appli en page web, sans installation : accueil avec
+bannière, rangées par genre, fiches, séries, recherche, reprise, épisode suivant, « Passer
+le générique », mêmes noms de pistes et mêmes choix VF / VO que sur le PC. Elle se pilote
+aussi au clavier ou à la télécommande (flèches, OK, Retour).
+
+**Ce que fait le serveur.** Safari ne lit pas le MKV ni le DTS. Pour ces fichiers, le
+serveur **copie la vidéo telle quelle** (HEVC compris) dans un flux HLS et ne convertit que
+le son si besoin : c'est léger, rien à voir avec un transcodage vidéo. Le Tableau de bord
+Jellyfin affiche alors « Direct Stream ». Seuls les sous-titres image (PGS) demandent de
+réencoder la vidéo : l'appli ne les choisit jamais d'elle-même et prévient avant.
+
+**Héberger la page** (une fois, sur le serveur, à côté de Jellyfin) :
+
+```sh
+docker build -t jellyplayer-web web/
+docker run -d --name jellyplayer-web --restart unless-stopped -p 8097:80 jellyplayer-web
+```
+
+Puis, sur l'iPhone ou l'iPad : ouvrir `http://<serveur>:8097` dans Safari, se connecter,
+puis **Partager → Sur l'écran d'accueil**. L'appli s'ouvre alors en plein écran, comme une
+appli installée. Le serveur Jellyfin autorise déjà les appels depuis une autre adresse
+(CORS), rien à régler de ce côté.
+
+Tests de la partie web : `node --test web/tests`.
 
 ## Développement
 

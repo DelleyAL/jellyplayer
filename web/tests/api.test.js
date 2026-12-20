@@ -1,0 +1,94 @@
+// Client and profile tests with a fake fetch: no server needed.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { AuthError, JellyfinClient, normalizeUrl } from "../js/api.js";
+import { directionalDistance } from "../js/nav.js";
+import { buildProfile, playMethod } from "../js/profile.js";
+
+function fakeFetch(responses) {
+  const calls = [];
+  const fn = async (url, init) => {
+    calls.push({ url, init });
+    const r = responses.shift() || { status: 200, body: {} };
+    return { status: r.status, ok: r.status < 400, text: async () => JSON.stringify(r.body) };
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+test("normalizeUrl", () => {
+  assert.equal(normalizeUrl(" jellyfin.local/ "), "http://jellyfin.local");
+  assert.equal(normalizeUrl("https://x.y"), "https://x.y");
+});
+
+test("auth header only, token never in the url of API calls", async () => {
+  const f = fakeFetch([{ status: 200, body: { Items: [] } }]);
+  const c = new JellyfinClient({ baseUrl: "http://srv", deviceId: "dev", token: "SECRET", userId: "u1", device: "iPhone", fetchImpl: f });
+  await c.userViews();
+  const { url, init } = f.calls[0];
+  assert.equal(url, "http://srv/UserViews?userId=u1");
+  assert.match(init.headers.Authorization, /^MediaBrowser Client="JellyPlayer", Device="iPhone", DeviceId="dev", Version="[^"]+", Token="SECRET"$/);
+  assert.ok(!url.includes("SECRET"));
+});
+
+test("login stores token and user, never the password", async () => {
+  const f = fakeFetch([{ status: 200, body: { AccessToken: "T", User: { Id: "U", Name: "alr" } } }]);
+  const c = new JellyfinClient({ baseUrl: "http://srv", deviceId: "d", fetchImpl: f });
+  const r = await c.authenticate("alr", "pw");
+  assert.deepEqual(r, { token: "T", userId: "U", userName: "alr" });
+  assert.deepEqual(JSON.parse(f.calls[0].init.body), { Username: "alr", Pw: "pw" });
+});
+
+test("401 raises AuthError", async () => {
+  const c = new JellyfinClient({ baseUrl: "http://srv", deviceId: "d", token: "t", userId: "u", fetchImpl: fakeFetch([{ status: 401, body: {} }]) });
+  await assert.rejects(c.item("x"), AuthError);
+});
+
+test("items query: genres pipe-separated, lists comma-separated", async () => {
+  const f = fakeFetch([{ status: 200, body: {} }]);
+  const c = new JellyfinClient({ baseUrl: "http://srv", deviceId: "d", token: "t", userId: "u", fetchImpl: f });
+  await c.items({ recursive: true, includeItemTypes: ["Movie", "Series"], genres: ["Action", "Science, fiction"], limit: 5 });
+  const q = new URL(f.calls[0].url).searchParams;
+  assert.equal(q.get("includeItemTypes"), "Movie,Series");
+  assert.equal(q.get("genres"), "Action|Science, fiction");
+  assert.equal(q.get("recursive"), "true");
+});
+
+test("playback reports carry the play method", async () => {
+  const f = fakeFetch([{ status: 204, body: "" }]);
+  const c = new JellyfinClient({ baseUrl: "http://srv", deviceId: "d", token: "t", userId: "u", fetchImpl: f });
+  await c.reportStart({ itemId: "i", mediaSourceId: "m", playSessionId: "p", playMethod: "DirectStream", positionTicks: 5, subtitleIndex: null });
+  const body = JSON.parse(f.calls[0].init.body);
+  assert.equal(body.PlayMethod, "DirectStream");
+  assert.equal(body.SubtitleStreamIndex, -1);
+});
+
+test("profile: HEVC copied in HLS, text subtitles as external files", () => {
+  const p = buildProfile({ h264: true, hevc: true, aac: true, ac3: true, eac3: true, hls: true });
+  const hls = p.TranscodingProfiles[0];
+  assert.equal(hls.Protocol, "hls");
+  assert.equal(hls.Container, "mp4");
+  assert.equal(hls.VideoCodec, "hevc,h264");
+  assert.equal(hls.AudioCodec, "aac,ac3,eac3");
+  assert.ok(p.SubtitleProfiles.every((s) => s.Method === "External"));
+  // without HEVC support the server must not be told to copy it
+  assert.equal(buildProfile({ h264: true, aac: true }).TranscodingProfiles[0].VideoCodec, "h264");
+});
+
+test("play method from the server's answer", () => {
+  assert.equal(playMethod({ SupportsDirectPlay: true }), "DirectPlay");
+  assert.equal(playMethod({ TranscodingUrl: "/v/master.m3u8?TranscodeReasons=ContainerNotSupported,AudioCodecNotSupported" }), "DirectStream");
+  assert.equal(playMethod({ TranscodingUrl: "/v/master.m3u8?TranscodeReasons=VideoCodecNotSupported" }), "Transcode");
+  assert.equal(playMethod({ TranscodingUrl: "/v/master.m3u8?TranscodeReasons=SubtitleCodecNotSupported" }), "Transcode");
+});
+
+test("remote navigation prefers the neighbour in the same row", () => {
+  const rect = (left, top, width = 100, height = 150) => ({ left, top, width, height });
+  const from = rect(0, 0);
+  const right = rect(120, 0);
+  const below = rect(0, 170);
+  assert.ok(directionalDistance(from, right, "right") < directionalDistance(from, below, "right"));
+  assert.equal(directionalDistance(from, right, "left"), Infinity);
+  assert.ok(directionalDistance(from, below, "down") < Infinity);
+});
