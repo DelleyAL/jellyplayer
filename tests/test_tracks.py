@@ -162,6 +162,32 @@ def test_vo_without_original_flag_takes_the_non_french_track() -> None:
     assert tr.choose_streams(streams, "vo") == (1, 2)
 
 
+def test_vo_without_original_flag_prefers_english_over_other_dubs() -> None:
+    # The Amazing Spider-Man: Russian dubs first, English (with a commentary) after
+    streams = [
+        {"Index": 1, "Type": "Audio", "Language": "rus", "IsDefault": True},
+        {"Index": 2, "Type": "Audio", "Language": "eng",
+         "Title": "Commentary with Director"},
+        {"Index": 3, "Type": "Audio", "Language": "eng", "Title": "DTS 5.1 - Original"},
+        {"Index": 4, "Type": "Audio", "Language": "fre"},
+    ]
+    assert tr.choose_audio(streams, "vo") == 3
+    flagged = [dict(s, IsOriginal=s["Index"] == 1) for s in streams]
+    assert tr.choose_audio(flagged, "vo") == 1  # the original flag still wins
+    no_english = [streams[0], streams[3]]
+    assert tr.choose_audio(no_english, "vo") == 1  # else the first non-French one
+
+
+def test_vo_anime_keeps_japanese_over_the_english_dub() -> None:
+    streams = [
+        {"Index": 1, "Type": "Audio", "Language": "fra"},
+        {"Index": 2, "Type": "Audio", "Language": "eng"},
+        {"Index": 3, "Type": "Audio", "Language": "jpn"},
+    ]
+    assert tr.choose_audio(streams, "vo") == 3
+    assert tr.choose_audio(streams, "vf") == 1
+
+
 def test_french_film_in_vo_keeps_french_audio_without_subtitles() -> None:
     streams = [
         {"Index": 0, "Type": "Audio", "Language": "fre"},
