@@ -7,6 +7,7 @@ never blocks the UI; the model repaints a card when its image arrives.
 from __future__ import annotations
 
 import math
+import time
 import zlib
 from dataclasses import dataclass
 from typing import Any
@@ -32,6 +33,7 @@ from PySide6.QtGui import (
     QFontMetrics,
     QKeyEvent,
     QLinearGradient,
+    QMouseEvent,
     QPainter,
     QPainterPath,
     QPen,
@@ -66,6 +68,10 @@ GAP = 14
 PAD = 4
 TEXT_H = 44
 RADIUS = 8.0
+HOVER_GROWTH = 0.035  # a hovered card's image grows by 3.5 %
+HOVER_MS = 140
+IMAGE_FADE_MS = 220  # an image that arrives from the network fades in
+FRAME_MS = 16
 
 
 @dataclass(frozen=True)
@@ -106,6 +112,7 @@ class ItemsModel(QAbstractListModel):
         self._items: list[Item] = []
         self._refs: list[ImageRef | None] = []
         self._rows_by_key: dict[str, list[int]] = {}
+        self._arrived: dict[str, float] = {}  # image key -> time it arrived (fade-in)
         images.loaded.connect(self._on_image_loaded)
 
     # -- content ----------------------------------------------------------------------
@@ -178,7 +185,27 @@ class ItemsModel(QAbstractListModel):
             return self.images.get(self._refs[row])
         return None
 
+    def image_opacity(self, row: int, now: float | None = None) -> float:
+        """1.0, or less while an image that just arrived fades in."""
+        if not 0 <= row < len(self._refs) or self._refs[row] is None:
+            return 1.0
+        arrived = self._arrived.get(self._refs[row].key)  # type: ignore[union-attr]
+        if arrived is None:
+            return 1.0
+        now = time.monotonic() if now is None else now
+        t = (now - arrived) * 1000 / IMAGE_FADE_MS
+        if t >= 1.0:
+            del self._arrived[self._refs[row].key]  # type: ignore[union-attr]
+            return 1.0
+        return max(0.0, t)
+
+    @property
+    def fading(self) -> bool:
+        return bool(self._arrived)
+
     def _on_image_loaded(self, key: str) -> None:
+        if key in self._rows_by_key:
+            self._arrived[key] = time.monotonic()
         for row in self._rows_by_key.get(key, []):
             idx = self.index(row)
             self.dataChanged.emit(idx, idx, [Qt.ItemDataRole.DecorationRole])
@@ -272,6 +299,11 @@ class CardDelegate(QStyledItemDelegate):
         k = self.kind
         x = rect.x() + (rect.width() - k.image_w) / 2
         img = QRectF(x, rect.y() + PAD, k.image_w, k.image_h)
+        view = self.parent()
+        grow = view.hover_amount(index.row()) if isinstance(view, CardView) else 0.0
+        if grow > 0:
+            dx, dy = k.image_w * HOVER_GROWTH * grow / 2, k.image_h * HOVER_GROWTH * grow / 2
+            img = img.adjusted(-dx, -dy, dx, dy)
 
         painter.save()
         painter.setRenderHints(
@@ -289,7 +321,12 @@ class CardDelegate(QStyledItemDelegate):
         pix = model.pixmap(index.row()) if hasattr(model, "pixmap") else None
         title = card_title(item, context)
         if pix is not None and not pix.isNull():
+            opacity = model.image_opacity(index.row()) if hasattr(model, "image_opacity") else 1.0
+            if opacity < 1.0:
+                draw_placeholder(painter, img, title)
+                painter.setOpacity(opacity)
             draw_cover(painter, img, pix)
+            painter.setOpacity(1.0)
         else:
             draw_placeholder(painter, img, title)
 
@@ -305,7 +342,15 @@ class CardDelegate(QStyledItemDelegate):
         focused = bool(state & QStyle.StateFlag.State_Selected) and bool(
             state & QStyle.StateFlag.State_HasFocus
         )
-        if hovered or focused:
+        if grow > 0 and not focused:
+            light = QColor(255, 255, 255, int(150 * grow))
+            painter.setPen(QPen(light, 2.0))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            if round_card:
+                painter.drawEllipse(img.adjusted(1, 1, -1, -1))
+            else:
+                painter.drawRoundedRect(img.adjusted(1, 1, -1, -1), RADIUS, RADIUS)
+        if focused or (hovered and not isinstance(view, CardView)):
             painter.setPen(QPen(QColor(theme.ACCENT), 2.5))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             if round_card:
@@ -401,6 +446,58 @@ class CardView(QListView):
                 model.rowsInserted.connect(self._fit_height)
                 self._fit_height()
         self.clicked.connect(self._emit_item)
+        # Hover growth (row -> 0..1) and image fade-in, animated by one timer.
+        self._hover_row = -1
+        self._hover: dict[int, float] = {}
+        self._frame = QTimer(self)
+        self._frame.setInterval(FRAME_MS)
+        self._frame.timeout.connect(self._animate)
+        model.dataChanged.connect(self._start_frames)
+        model.modelReset.connect(self._reset_hover)
+
+    def hover_amount(self, row: int) -> float:
+        return self._hover.get(row, 0.0)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        index = self.indexAt(event.position().toPoint())
+        self._set_hover_row(index.row() if index.isValid() else -1)
+        super().mouseMoveEvent(event)
+
+    def _set_hover_row(self, row: int) -> None:
+        if row != self._hover_row:
+            self._hover_row = row
+            self._start_frames()
+
+    def _reset_hover(self) -> None:
+        self._hover_row = -1
+        self._hover.clear()
+
+    def _start_frames(self, *_: Any) -> None:
+        if not self._frame.isActive():
+            self._frame.start()
+
+    def _animate(self) -> None:
+        step = FRAME_MS / HOVER_MS
+        rows = set(self._hover) | ({self._hover_row} if self._hover_row >= 0 else set())
+        for row in rows:
+            target = 1.0 if row == self._hover_row else 0.0
+            value = self._hover.get(row, 0.0)
+            value = min(target, value + step) if target > value else max(target, value - step)
+            if value <= 0.0:
+                self._hover.pop(row, None)
+            else:
+                self._hover[row] = value
+        model = self.model()
+        settled = all(
+            v == (1.0 if r == self._hover_row else 0.0) for r, v in self._hover.items()
+        ) and (self._hover_row < 0 or self._hover.get(self._hover_row) == 1.0)
+        self.viewport().update()
+        if settled and not getattr(model, "fading", False):
+            self._frame.stop()
+
+    def leaveEvent(self, event: QEvent) -> None:  # noqa: N802
+        self._set_hover_row(-1)
+        super().leaveEvent(event)
 
     def _emit_item(self, index: QModelIndex) -> None:
         item = index.data(ITEM_ROLE)

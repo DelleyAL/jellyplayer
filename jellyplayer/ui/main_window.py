@@ -8,7 +8,16 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QObject,
+    QPropertyAnimation,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
@@ -24,6 +33,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QFrame,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -69,6 +79,7 @@ log = logging.getLogger(__name__)
 
 Item = dict[str, Any]
 SEARCH_TYPES = ["Movie", "Series", "Episode"]
+PAGE_FADE_MS = 160
 
 
 class Shell(QWidget):
@@ -287,6 +298,23 @@ class Shell(QWidget):
         self.push(GridPage(self.session, f"Avec {name}", person_ids=[person["Id"]],
                            recursive=True, include_item_types=["Movie", "Series"]))
 
+    def _show_page(self, page: QWidget) -> None:
+        """Switch pages with a short fade-in (never the player: its native video window
+        cannot be drawn through an opacity effect)."""
+        self.stack.setCurrentWidget(page)
+        if page is self.player_page:
+            return
+        effect = QGraphicsOpacityEffect(page)
+        page.setGraphicsEffect(effect)
+        anim = QPropertyAnimation(effect, b"opacity", page)
+        anim.setDuration(PAGE_FADE_MS)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        # Drop the effect afterwards: it would render the page offscreen for good.
+        anim.finished.connect(lambda: page.setGraphicsEffect(None))
+        anim.start(QPropertyAnimation.DeletionPolicy.DeleteWhenStopped)
+
     def _drop(self, page: QWidget) -> None:
         if page is self.home:
             return
@@ -299,14 +327,14 @@ class Shell(QWidget):
         self.history = [page]
         if self.stack.indexOf(page) < 0:
             self.stack.addWidget(page)
-        self.stack.setCurrentWidget(page)
+        self._show_page(page)
         self._update_back()
 
     def push(self, page: QWidget) -> None:
         self._wire(page)
         self.history.append(page)
         self.stack.addWidget(page)
-        self.stack.setCurrentWidget(page)
+        self._show_page(page)
         self._update_back()
 
     def back(self) -> None:
@@ -316,7 +344,7 @@ class Shell(QWidget):
         if len(self.history) <= 1:
             return
         self._drop(self.history.pop())
-        self.stack.setCurrentWidget(self.history[-1])
+        self._show_page(self.history[-1])
         self._update_back()
 
     def _update_back(self) -> None:
@@ -413,7 +441,7 @@ class Shell(QWidget):
         self.player_page.stop()
         self.top_bar.show()
         if self.current is not None:
-            self.stack.setCurrentWidget(self.current)
+            self._show_page(self.current)
 
     def _set_fullscreen(self, on: bool) -> None:
         """Follow mpv's fullscreen property (f, double-click, Esc) with the main window."""
