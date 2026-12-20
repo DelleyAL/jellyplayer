@@ -6,9 +6,10 @@ from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QScrollArea, QVBoxLayout, QWidget
 
-from jellyplayer.ui.grid import POSTER, THUMB, CardKind, CardView, ItemsModel
+from jellyplayer.ui.grid import POSTER, THUMB, CardKind
+from jellyplayer.ui.sections import Section
 
 Item = dict[str, Any]
 
@@ -18,65 +19,6 @@ HIDDEN_COLLECTIONS = {"music", "books", "photos", "livetv"}
 
 def video_libraries(views: list[Item]) -> list[Item]:
     return [v for v in views if v.get("CollectionType") not in HIDDEN_COLLECTIONS]
-
-
-class Section(QWidget):
-    item_activated = Signal(object)
-    see_all = Signal()
-
-    def __init__(
-        self,
-        session: Any,
-        title: str,
-        kind: CardKind,
-        *,
-        hide_when_empty: bool = False,
-        with_see_all: bool = False,
-        parent: QWidget | None = None,
-    ) -> None:
-        super().__init__(parent)
-        self.hide_when_empty = hide_when_empty
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(6)
-        head = QHBoxLayout()
-        self.title = QLabel(title)
-        self.title.setObjectName("SectionTitle")
-        head.addWidget(self.title)
-        if with_see_all:
-            button = QPushButton("Tout voir ›")
-            button.setObjectName("Link")
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.clicked.connect(self.see_all)
-            head.addWidget(button)
-        head.addStretch(1)
-        lay.addLayout(head)
-        self.status = QLabel("Chargement…")
-        self.status.setObjectName("Muted")
-        lay.addWidget(self.status)
-        self.model = ItemsModel(session.images, kind, parent=self)
-        self.view = CardView(self.model, horizontal=True)
-        self.view.item_activated.connect(self.item_activated)
-        self.view.hide()
-        lay.addWidget(self.view)
-
-    def set_items(self, items: list[Item]) -> None:
-        self.model.set_items(items)
-        if items:
-            self.status.hide()
-            self.view.show()
-            self.show()
-        elif self.hide_when_empty:
-            self.hide()
-        else:
-            self.view.hide()
-            self.status.setText("Rien pour l'instant.")
-            self.status.show()
-
-    def set_error(self, exc: Exception) -> None:
-        self.view.hide()
-        self.status.setText(f"Impossible de charger : {exc}")
-        self.status.show()
 
 
 class HomePage(QScrollArea):

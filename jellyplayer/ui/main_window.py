@@ -45,6 +45,7 @@ from jellyplayer.ui.grid import GridPage, library_query
 from jellyplayer.ui.home import HomePage, video_libraries
 from jellyplayer.ui.labels import (
     CONTAINER_TYPES,
+    PERSON_TYPES,
     fmt_time,
     is_played,
     next_episode,
@@ -252,6 +253,18 @@ class Shell(QWidget):
         signal = getattr(page, "item_activated", None)
         if signal is not None:
             signal.connect(self.open_item)
+        genre = getattr(page, "genre_requested", None)
+        if genre is not None:
+            genre.connect(self.open_genre)
+
+    def open_genre(self, name: str) -> None:
+        self.push(GridPage(self.session, name, genres=[name], recursive=True,
+                           include_item_types=["Movie", "Series"]))
+
+    def open_person(self, person: Item) -> None:
+        name = person.get("Name", "")
+        self.push(GridPage(self.session, f"Avec {name}", person_ids=[person["Id"]],
+                           recursive=True, include_item_types=["Movie", "Series"]))
 
     def _drop(self, page: QWidget) -> None:
         if page is self.home:
@@ -318,7 +331,9 @@ class Shell(QWidget):
 
     def open_item(self, item: Item) -> None:
         kind = item.get("Type")
-        if kind == "Series":
+        if kind in PERSON_TYPES:
+            self.open_person(item)
+        elif kind == "Series":
             self.push(SeriesPage(self.session, item))
         elif kind == "Season" and item.get("SeriesId"):
             series = {"Id": item["SeriesId"], "Type": "Series", "Name": item.get("SeriesName")}

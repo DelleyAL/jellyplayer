@@ -200,6 +200,7 @@ class JellyfinClient:
         genres: list[str] | None = None,
         filters: list[str] | None = None,
         image_types: list[str] | None = None,
+        person_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         """GET /Items; returns the BaseItemDtoQueryResult (Items, TotalRecordCount).
 
@@ -220,6 +221,7 @@ class JellyfinClient:
             "genres": "|".join(genres) if genres else None,
             "filters": ",".join(filters) if filters else None,
             "imageTypes": ",".join(image_types) if image_types else None,
+            "personIds": ",".join(person_ids) if person_ids else None,
         }
         return self._request("GET", "/Items", params=params).json()
 

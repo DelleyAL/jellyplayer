@@ -82,11 +82,17 @@ class CardKind:
         # Ask for 2x the logical size: sharp on high-DPI screens.
         if self.name == "poster":
             return poster_ref(item, self.image_h * 2)
+        if self.name == "person":
+            tag = item.get("PrimaryImageTag")
+            if not tag:
+                return None
+            return ImageRef(item["Id"], "Primary", tag, max_height=self.image_h * 2)
         return thumb_ref(item, self.image_w * 2)
 
 
 POSTER = CardKind("poster", 150, 225)
 THUMB = CardKind("thumb", 256, 144)
+PERSON = CardKind("person", 110, 110)  # round photo, name, role
 
 
 class ItemsModel(QAbstractListModel):
@@ -274,7 +280,11 @@ class CardDelegate(QStyledItemDelegate):
             | QPainter.RenderHint.TextAntialiasing
         )
         clip = QPainterPath()
-        clip.addRoundedRect(img, RADIUS, RADIUS)
+        round_card = k.name == "person"
+        if round_card:
+            clip.addEllipse(img)
+        else:
+            clip.addRoundedRect(img, RADIUS, RADIUS)
         painter.setClipPath(clip)
         pix = model.pixmap(index.row()) if hasattr(model, "pixmap") else None
         title = card_title(item, context)
@@ -298,7 +308,10 @@ class CardDelegate(QStyledItemDelegate):
         if hovered or focused:
             painter.setPen(QPen(QColor(theme.ACCENT), 2.5))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRoundedRect(img.adjusted(1, 1, -1, -1), RADIUS, RADIUS)
+            if round_card:
+                painter.drawEllipse(img.adjusted(1, 1, -1, -1))
+            else:
+                painter.drawRoundedRect(img.adjusted(1, 1, -1, -1), RADIUS, RADIUS)
 
         if is_played(item):
             draw_check_badge(painter, QPointF(img.right() - 17, img.top() + 17))
@@ -523,12 +536,16 @@ class GridPage(QWidget):
         include_item_types: list[str] | None = None,
         recursive: bool | None = None,
         search_term: str | None = None,
+        genres: list[str] | None = None,
+        person_ids: list[str] | None = None,
         show_tools: bool = True,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self.session = session
         self.parent_id = parent_id
+        self.genres = genres
+        self.person_ids = person_ids
         self.include_item_types = include_item_types
         self.recursive = recursive
         self.search_term = search_term
@@ -619,6 +636,8 @@ class GridPage(QWidget):
             "search_term": term,
             "start_index": start,
             "limit": PAGE_SIZE,
+            "genres": self.genres,
+            "person_ids": self.person_ids,
         }
 
     def reload(self) -> None:

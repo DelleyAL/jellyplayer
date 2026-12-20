@@ -56,6 +56,12 @@ QPushButton#Link {{
     background: transparent; border: none; color: {ACCENT}; padding: 2px 4px;
 }}
 QPushButton#Link:hover {{ color: {ACCENT_HOVER}; text-decoration: underline; }}
+QPushButton#Chip {{
+    background: rgba(255, 255, 255, 18); border: 1px solid {BORDER}; border-radius: 13px;
+    padding: 3px 12px; color: {TEXT}; font-size: 9.5pt;
+}}
+QPushButton#Chip:hover {{ border-color: {ACCENT}; background: rgba(0, 164, 220, 40); }}
+#Tagline {{ color: {MUTED}; font-style: italic; font-size: 11pt; }}
 QToolButton {{
     background: transparent; border: none; border-radius: 6px; padding: 6px; font-size: 12pt;
 }}

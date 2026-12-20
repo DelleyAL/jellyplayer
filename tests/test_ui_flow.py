@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from PySide6.QtWidgets import QPushButton
 
 from jellyplayer import config
 from jellyplayer.ui.details import DetailsPage, SeriesPage
@@ -122,6 +123,24 @@ def test_home_library_details_play_and_mark_played(
     wait_until(lambda: page.played_button.text() == "Marquer comme non vu")
     assert ("set_played", (dune["Id"], True)) in client.calls
     assert page.play_button.text() == "▶  Lire"
+
+    # Discovery: tagline, cast, similar titles, genre and person grids
+    assert page.tagline.text() == f"L'accroche de {dune['Name']}"
+    assert "Réalisation : Réalisatrice" in page.credits.text()
+    wait_until(lambda: page.similar_section.model.rowCount() == len(client.movies) - 1)
+    assert [p["Role"] for p in page.cast_section.model.items] == ["Héros"]
+    chip = page.genres.findChildren(QPushButton)[0]
+    chip.click()
+    genre_grid = shell.current
+    assert isinstance(genre_grid, GridPage) and genre_grid.genres == [chip.text()]
+    wait_until(lambda: genre_grid.model.rowCount() == len(client.movies))
+    shell.back()
+    shell.open_item(page.cast_section.model.items[0])
+    person_grid = shell.current
+    assert isinstance(person_grid, GridPage) and person_grid.person_ids
+    wait_until(lambda: person_grid.model.rowCount() > 0)
+    assert person_grid.title_label.text().startswith("Avec Acteur")
+    shell.back()
 
     # Back to the grid, then home
     shell.back()

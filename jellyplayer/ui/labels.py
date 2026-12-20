@@ -11,6 +11,8 @@ Stream = dict[str, Any]
 
 PLAYABLE_TYPES = {"Movie", "Episode", "Video", "MusicVideo"}
 CONTAINER_TYPES = {"Folder", "CollectionFolder", "BoxSet", "UserView", "Playlist"}
+# Entries of an item's People (cast and crew): shown as round cards.
+PERSON_TYPES = {"Actor", "GuestStar", "Director", "Writer", "Producer", "Composer", "Person"}
 
 # ISO 639 codes (639-2/B, 639-2/T and 639-1) -> French name.
 _LANGS: list[tuple[str, tuple[str, ...]]] = [
@@ -109,6 +111,8 @@ def series_years(item: Item) -> str:
 
 
 def card_title(item: Item, context: str = "default") -> str:
+    if item.get("Type") in PERSON_TYPES:
+        return item.get("Name", "")
     if item.get("Type") == "Episode":
         if context == "season":
             num = item.get("IndexNumber")
@@ -119,6 +123,8 @@ def card_title(item: Item, context: str = "default") -> str:
 
 def card_subtitle(item: Item, context: str = "default") -> str:
     kind = item.get("Type")
+    if kind in PERSON_TYPES:
+        return item.get("Role") or ""
     if kind == "Episode":
         if context == "season":
             return fmt_runtime(item.get("RunTimeTicks"))
