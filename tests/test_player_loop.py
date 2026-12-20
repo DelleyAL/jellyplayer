@@ -73,6 +73,18 @@ def test_options_for_embedded_playback(monkeypatch: pytest.MonkeyPatch) -> None:
     assert opts["vo"] == "gpu-next" and opts["cache"] == "yes" and opts["keep_open"] == "no"
 
 
+def test_ytdl_only_for_trailers(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = use_fake(monkeypatch, lambda m: m.end())
+    player.play("http://x/stream", [HEADER], wid=42)
+    opts = module.created[0].options
+    assert opts["ytdl"] is False and opts["script_opts"] == "osc-idlescreen=no"
+    player.play("https://youtu.be/x", [], wid=42, ytdl_path=r"C:\app\vendor\yt-dlp.exe")
+    opts = module.created[1].options
+    assert opts["ytdl"] is True and "http_header_fields" not in opts  # no token to YouTube
+    assert opts["script_opts"] == (
+        r"osc-idlescreen=no,ytdl_hook-ytdl_path=C:\app\vendor\yt-dlp.exe")
+
+
 def test_header_with_comma_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     module = use_fake(monkeypatch)
     with pytest.raises(ValueError):

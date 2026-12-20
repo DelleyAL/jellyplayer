@@ -106,7 +106,7 @@ class Skip10Button(IconButton):
         super().paintEvent(event)  # hover background
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QColor(theme.TEXT))
+        p.setPen(QColor(theme.DARK.text))
         r = QRectF(self.rect())
         if not self.forward:  # mirror the clockwise arrow
             p.setTransform(QTransform(-1, 0, 0, 1, r.width(), 0))
@@ -438,6 +438,10 @@ class ControlsOverlay(Overlay):
                 f"Épisode suivant : {code} · {name}" if code else f"Épisode suivant : {name}"
             )
 
+    def clear_tracks(self) -> None:
+        self._menu = None
+        self.tracks_button.setEnabled(False)
+
     def set_tracks(self, menu: Any) -> None:
         """TrackMenu from the playback controller."""
         self._menu = menu
@@ -507,13 +511,24 @@ class ControlsOverlay(Overlay):
             menu.addAction(header)
             group = QActionGroup(menu)
             group.setExclusive(True)
+            is_subs = title == "Sous-titres"
+            secondary = getattr(tm, "secondary", frozenset()) if is_subs else frozenset()
+            others: QMenu | None = None
             for label, index in options:
-                action = QAction(label, menu)
+                target = menu
+                if index in secondary:
+                    if others is None:
+                        others = menu.addMenu("Autres langues…")
+                    target = others
+                action = QAction(label, target)
                 action.setCheckable(True)
                 action.setChecked(index == current)
                 action.triggered.connect(lambda _c=False, i=index, s=signal: s.emit(i))
                 group.addAction(action)
-                menu.addAction(action)
+                target.addAction(action)
+            if others is not None and current in secondary:
+                name = next(label for label, index in options if index == current)
+                others.setTitle(f"Autres langues… ({name})")
         return menu
 
     def _open_tracks(self) -> None:

@@ -10,6 +10,10 @@ if (-not (Test-Path "vendor\libmpv-2.dll")) {
     Write-Host "libmpv-2.dll absent : téléchargement..."
     & "$root\scripts\fetch_libmpv.ps1"
 }
+if (-not (Test-Path "vendor\yt-dlp.exe")) {
+    Write-Host "yt-dlp.exe absent : téléchargement..."
+    & "$root\scripts\fetch_ytdlp.ps1"
+}
 
 & "$root\.venv\Scripts\pyinstaller.exe" --noconfirm --clean JellyPlayer.spec
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller a échoué ($LASTEXITCODE)" }

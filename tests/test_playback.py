@@ -5,6 +5,8 @@ from __future__ import annotations
 import threading
 from typing import Any
 
+import pytest
+
 from jellyplayer.player import (
     Event,
     ExternalSub,
@@ -13,7 +15,14 @@ from jellyplayer.player import (
     apply_tracks,
 )
 from jellyplayer.segments import Zone, ZoneKind
-from jellyplayer.ui.playback import PlaybackController, PlayRequest, run_playback
+from jellyplayer.ui import playback as playback_mod
+from jellyplayer.ui.playback import (
+    PlaybackController,
+    PlayRequest,
+    TrailerError,
+    run_playback,
+    trailer_request,
+)
 from tests.fakes import FakeClient
 
 T = 10_000_000
@@ -225,7 +234,7 @@ def test_embedded_playback_uses_own_controls() -> None:
     assert ("duration", 3000.0) in props
     menu = menus[0]
     assert [label for label, _ in menu.subtitles][0] == "Aucun"
-    assert menu.audio == [("Français - E-AC3 5.1", 2), ("English - TrueHD 7.1", 3)]
+    assert menu.audio == [("Français", 2), ("Anglais — TrueHD", 3)]
     # what mpv reports as selected (the fake mpv's track list), as Jellyfin indexes
     assert (menu.audio_index, menu.subtitle_index) == (2, 4)
 
@@ -280,3 +289,36 @@ def test_subtitle_prefetch_loads_embedded_text_subtitles(tmp_path) -> None:
     while os.path.exists(paths[0]) and time.monotonic() < deadline:
         time.sleep(0.01)
     assert not os.path.exists(paths[0])  # deleted when playback ends
+
+
+def test_trailer_plays_without_server_or_token(tmp_path, monkeypatch) -> None:
+    exe = tmp_path / "yt-dlp.exe"
+    exe.write_bytes(b"")
+    monkeypatch.setattr(playback_mod, "ytdl_path", lambda: exe)
+    client = FakeClient()
+    movie = client.movies[0]
+    url = "https://www.youtube.com/watch?v=t0"
+    req = trailer_request(movie, "Bande-annonce VF", url)
+    req.wid = 7
+    calls: list[tuple[str, list[str], dict[str, Any]]] = []
+
+    def fake_play(u: str, headers: list[str], **kw: Any) -> PlaybackState:
+        calls.append((u, headers, kw))
+        return PlaybackState(position=30.0, reached_end=True)
+
+    seen: list[str] = []
+    run_playback(client, req, play=fake_play,  # type: ignore[arg-type]
+                 on_property=lambda name, _v: seen.append(name))
+    u, headers, kw = calls[0]
+    assert u == url and headers == []  # never the Jellyfin token
+    assert kw["ytdl_path"] == str(exe) and kw["wid"] == 7 and kw["osc"] is False
+    assert kw["title"] == f"Bande-annonce — {movie['Name']}"
+    assert client.calls == []  # no PlaybackInfo, no reporting
+    assert req.item["Type"] == "Trailer" and req.item["TrailerUrl"] == url
+
+
+def test_trailer_without_ytdlp(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(playback_mod, "ytdl_path", lambda: tmp_path / "missing.exe")
+    req = trailer_request({"Id": "m1", "Name": "Dune"}, "BA", "https://y/1")
+    with pytest.raises(TrailerError):
+        run_playback(FakeClient(), req, play=lambda *a, **k: PlaybackState())  # type: ignore[arg-type]

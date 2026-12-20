@@ -23,6 +23,7 @@ DEFAULT_PREFS: dict[str, Any] = {
     "subtitles": "none",  # "none": no subtitles; "auto": forced in VF, full French in VO
     "fullscreen": False,  # start playback fullscreen
     "hwdec": "auto-safe",  # mpv hardware decoding
+    "theme": "system",  # "system": follow Windows; "dark"; "light"
     "autoplay_next": True,  # offer the next episode with a countdown
 }
 

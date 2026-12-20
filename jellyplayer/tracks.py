@@ -118,6 +118,9 @@ def mpv_track_id(
 
 FRENCH = {"fre", "fra", "fr", "french", "français", "francais"}
 ENGLISH = {"eng", "en", "english"}
+# Next to an English track, these are almost always the original (anime, K-dramas…):
+# releases rarely dub into them.
+ASIAN_ORIGINALS = {"jpn", "ja", "kor", "ko", "zho", "chi", "zh", "cmn", "yue"}
 
 
 def _lang(s: Stream) -> str:
@@ -138,13 +141,19 @@ def _first(candidates: list[Stream]) -> Stream | None:
     return candidates[0] if candidates else None
 
 
+def _is_commentary(s: Stream) -> bool:
+    return "comment" in (s.get("Title") or "").lower()
+
+
 def choose_audio(streams: list[Stream], pref: str) -> int | None:
     """Jellyfin Index of the audio stream to play.
 
     VF: French, else English, else the original / default / first track.
-    VO: the track flagged original (Matroska FlagOriginal, `IsOriginal`), else the first
-    non-French track (a French track next to another language is usually the dub), else
-    the default / first one.
+    VO: the track flagged original (Matroska FlagOriginal, `IsOriginal`), else Japanese /
+    Korean / Chinese (anime and Asian films: the English track is the dub), else English
+    (rather than a Russian or other dub listed first), else the first non-French track
+    (a French track next to another language is usually the dub), else the default /
+    first one. Commentary tracks only as a last resort.
     """
     audio = _by_type(streams, "Audio")
     if not audio:
@@ -157,7 +166,13 @@ def choose_audio(streams: list[Stream], pref: str) -> int | None:
             original,
         ]
     else:
-        order = [original, [s for s in audio if _lang(s) not in FRENCH]]
+        main = [s for s in audio if not _is_commentary(s)]
+        order = [
+            original,
+            [s for s in main if _lang(s) in ASIAN_ORIGINALS],
+            [s for s in main if _lang(s) in ENGLISH],
+            [s for s in main if _lang(s) not in FRENCH],
+        ]
     for candidates in [*order, audio]:
         chosen = _first(candidates)
         if chosen is not None:

@@ -20,10 +20,16 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from jellyplayer import player
 from jellyplayer.api import SUBTITLE_FORMATS, JellyfinClient, JellyfinError, ticks_to_seconds
+from jellyplayer.paths import vendor_dir
 from jellyplayer.player import Event, ExternalSub, PlaybackState, PlayerHandle
 from jellyplayer.segments import Zone, ZoneKind, episode_zones
 from jellyplayer.tracks import choose_streams, mpv_track_id, selected_jellyfin_index
-from jellyplayer.ui.labels import audio_options, playback_title, subtitle_options
+from jellyplayer.ui.labels import (
+    audio_options,
+    playback_title,
+    secondary_subtitles,
+    subtitle_options,
+)
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +57,9 @@ class PlayRequest:
     # Native window to draw the video in (set by the controller); None = own mpv window.
     wid: int | None = None
     volume: float | None = None  # None: mpv's default (100)
+    # A YouTube trailer (`item` is then made by `trailer_request`): played through
+    # yt-dlp, nothing is reported to the server.
+    trailer_url: str | None = None
 
 
 @dataclass
@@ -61,6 +70,8 @@ class TrackMenu:
     subtitles: list[tuple[str, int | None]]  # ("Aucun", None) first
     audio_index: int | None = None  # selected Jellyfin stream indexes
     subtitle_index: int | None = None
+    # Subtitles in other languages, grouped under « Autres langues… ».
+    secondary: frozenset[int] = frozenset()
 
 
 class TrackSwitch:
@@ -189,6 +200,8 @@ def run_playback(
     playback only). `on_tracks(menu, switch)` (this thread) when the file is loaded and
     whenever the audio or subtitle track changes.
     """
+    if req.trailer_url:
+        return run_trailer(req, handle, play, on_fullscreen, on_property)
     item_id = req.item["Id"]
     info = client.playback_info(item_id)
     src = info.source(req.media_source_id)
@@ -229,7 +242,9 @@ def run_playback(
         else None
     )
     state = PlaybackState(position=req.start)
-    menu = TrackMenu(audio_options(src), subtitle_options(src))
+    menu = TrackMenu(
+        audio_options(src), subtitle_options(src), secondary=frozenset(secondary_subtitles(src))
+    )
 
     def on_event(event: Event, st: PlaybackState) -> None:
         reporter(event, st)
@@ -239,7 +254,13 @@ def run_playback(
             menu.audio_index = selected_jellyfin_index(streams, st.tracks, "audio", external)
             menu.subtitle_index = selected_jellyfin_index(streams, st.tracks, "sub", external)
             on_tracks(
-                TrackMenu(menu.audio, menu.subtitles, menu.audio_index, menu.subtitle_index),
+                TrackMenu(
+                    menu.audio,
+                    menu.subtitles,
+                    menu.audio_index,
+                    menu.subtitle_index,
+                    menu.secondary,
+                ),
                 TrackSwitch(streams, external, st),
             )
 
@@ -268,6 +289,53 @@ def run_playback(
             prefetch.stop()
         reporter.stop(reporter.last_state or state)
     return state
+
+
+def trailer_request(item: Item, name: str, url: str) -> PlayRequest:
+    """PlayRequest for a trailer of `item` (a movie or a series)."""
+    title = f"Bande-annonce — {item.get('Name') or name}"
+    trailer = {"Id": item.get("Id"), "Type": "Trailer", "Name": title, "TrailerUrl": url}
+    return PlayRequest(item=trailer, trailer_url=url)
+
+
+def ytdl_path() -> Path:
+    return vendor_dir() / "yt-dlp.exe"
+
+
+def run_trailer(
+    req: PlayRequest,
+    handle: PlayerHandle | None,
+    play: Callable[..., PlaybackState],
+    on_fullscreen: Callable[[bool], None] | None,
+    on_property: Callable[[str, Any], None] | None,
+) -> PlaybackState:
+    """Blocking: a YouTube trailer in mpv. No Jellyfin call at all, and no auth header
+    (it would send the token to YouTube)."""
+    exe = ytdl_path()
+    if not exe.is_file():
+        raise TrailerError("yt-dlp est absent (vendor\\yt-dlp.exe).")
+    own_controls = req.wid is not None and on_property is not None
+    state = play(
+        req.trailer_url,
+        [],
+        title=playback_title(req.item),
+        fullscreen=bool(req.fullscreen),
+        hwdec=req.hwdec,
+        handle=handle,
+        wid=req.wid,
+        on_fullscreen=on_fullscreen,
+        on_property=on_property if own_controls else None,
+        osc=not own_controls,
+        volume=req.volume,
+        ytdl_path=str(exe),
+    )
+    if state.error:
+        raise TrailerError(f"Bande-annonce indisponible ({state.error}).")
+    return state
+
+
+class TrailerError(Exception):
+    """A trailer could not be played (yt-dlp missing, video removed…)."""
 
 
 class PlaybackController(QObject):

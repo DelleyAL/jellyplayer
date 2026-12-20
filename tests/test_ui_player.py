@@ -241,6 +241,7 @@ def test_settings_dialog_saves_prefs(qapp, cfg_path: Path) -> None:  # noqa: F81
     dialog.fullscreen.setChecked(True)
     dialog.autoplay.setChecked(False)
     dialog.hwdec.setCurrentIndex(dialog.hwdec.findData("no"))
+    dialog.theme.setCurrentIndex(dialog.theme.findData("light"))
     dialog.accept()
     saved = json.loads(cfg_path.read_text())["prefs"]
     assert saved == {
@@ -248,6 +249,7 @@ def test_settings_dialog_saves_prefs(qapp, cfg_path: Path) -> None:  # noqa: F81
         "subtitles": "auto",
         "fullscreen": True,
         "hwdec": "no",
+        "theme": "light",
         "autoplay_next": False,
     }
 
@@ -349,3 +351,26 @@ def test_skip_intro_button(qapp, wait_until, tmp_path: Path, cfg_path: Path) -> 
     gate.set()
     wait_until(lambda: not ctrl.is_playing)
     win.close()
+
+
+def test_hovered_card_grows_then_shrinks_back(qapp, wait_until, tmp_path: Path) -> None:
+    view = make_row(tmp_path)
+    view._set_hover_row(2)
+    wait_until(lambda: view.hover_amount(2) == 1.0)
+    assert view.hover_amount(1) == 0.0
+    view._set_hover_row(-1)
+    wait_until(lambda: view.hover_amount(2) == 0.0 and not view._frame.isActive())
+
+
+def test_arriving_image_fades_in(qapp, tmp_path: Path) -> None:
+    images = ImageCache(lambda _ref: b"", tmp_path / "cache")
+    model = ItemsModel(images, POSTER)
+    model.set_items([{"Id": "a", "Name": "A", "Type": "Movie", "ImageTags": {"Primary": "t"}}])
+    key = POSTER.ref(model.items[0]).key  # type: ignore[union-attr]
+    images.loaded.emit(key)
+    assert model.fading
+    import time
+    now = time.monotonic()
+    assert 0.0 <= model.image_opacity(0, now) < 0.2
+    assert model.image_opacity(0, now + 1.0) == 1.0
+    assert not model.fading  # done: no more repaints needed

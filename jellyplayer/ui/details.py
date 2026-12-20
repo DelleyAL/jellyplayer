@@ -5,13 +5,22 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPaintEvent, QPixmap
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QColor,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPaintEvent,
+    QPixmap,
+    QResizeEvent,
+)
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QScrollArea,
     QTabBar,
@@ -22,22 +31,35 @@ from PySide6.QtWidgets import (
 from jellyplayer.api import JellyfinError
 from jellyplayer.tracks import choose_streams
 from jellyplayer.ui import theme
-from jellyplayer.ui.grid import THUMB, CardView, ItemsModel, draw_cover, draw_placeholder
+from jellyplayer.ui.grid import (
+    PERSON,
+    POSTER,
+    THUMB,
+    CardView,
+    ItemsModel,
+    draw_cover,
+    draw_placeholder,
+)
 from jellyplayer.ui.images import ImageRef, backdrop_ref, poster_ref, thumb_ref
 from jellyplayer.ui.labels import (
     PLAYABLE_TYPES,
     audio_options,
+    cast,
     episode_code,
     fmt_time,
-    genres_line,
     is_played,
     meta_line,
+    people_line,
     remaining_label,
     resume_seconds,
+    secondary_subtitles,
     source_label,
     subtitle_options,
+    tagline,
+    trailers,
 )
-from jellyplayer.ui.playback import PlayRequest
+from jellyplayer.ui.playback import PlayRequest, trailer_request
+from jellyplayer.ui.sections import Section
 
 Item = dict[str, Any]
 POSTER_SIZE = QSize(220, 330)
@@ -103,11 +125,13 @@ class InfoPage(QScrollArea):
     """Common layout: backdrop, poster, title, meta, actions, overview."""
 
     item_activated = Signal(object)
+    genre_requested = Signal(str)
 
     def __init__(self, session: Any, item: Item, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.session = session
         self.item = dict(item)
+        self._genres_shown: list[str] | None = None
         self.setWidgetResizable(True)
         self.setFrameShape(QScrollArea.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -137,8 +161,16 @@ class InfoPage(QScrollArea):
         self.title.setWordWrap(True)
         self.meta = QLabel()
         self.meta.setObjectName("Meta")
-        self.genres = QLabel()
-        self.genres.setObjectName("Meta")
+        self.tagline = QLabel()
+        self.tagline.setObjectName("Tagline")
+        self.tagline.setWordWrap(True)
+        self.genres = QWidget()
+        self.genres_layout = QHBoxLayout(self.genres)
+        self.genres_layout.setContentsMargins(0, 2, 0, 2)
+        self.genres_layout.setSpacing(6)
+        self.credits = QLabel()
+        self.credits.setObjectName("Meta")
+        self.credits.setWordWrap(True)
         self.state = QLabel()
         self.state.setObjectName("Muted")
         self.actions = QHBoxLayout()
@@ -153,8 +185,15 @@ class InfoPage(QScrollArea):
         self.overview.setWordWrap(True)
         self.overview.setMaximumWidth(900)
         self.overview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        for w in (self.series_link, self.title, self.meta, self.genres, self.state):
-            info.addWidget(w, 0, Qt.AlignmentFlag.AlignLeft)
+        for w in (self.series_link, self.title, self.tagline, self.meta, self.genres,
+                  self.credits, self.state):
+            if isinstance(w, QLabel) and w.wordWrap():
+                # Full column width: an aligned word-wrapping label only gets its
+                # one-line size hint and is cut off.
+                w.setMaximumWidth(900)
+                info.addWidget(w)
+            else:
+                info.addWidget(w, 0, Qt.AlignmentFlag.AlignLeft)
         info.addSpacing(6)
         info.addLayout(self.actions)
         info.addWidget(self.message)
@@ -167,10 +206,27 @@ class InfoPage(QScrollArea):
         self.below = QVBoxLayout()
         self.below.setSpacing(12)
         root.addLayout(self.below)
+        # Cast and « Vous pourriez aussi aimer » rows, under the page's own content.
+        self.cast_section = Section(session, "Distribution", PERSON, hide_when_empty=True)
+        self.similar_section = Section(
+            session, "Vous pourriez aussi aimer", POSTER, hide_when_empty=True
+        )
+        for section in (self.cast_section, self.similar_section):
+            section.hide()
+            section.item_activated.connect(self.item_activated)
+            root.addWidget(section)
         root.addStretch(1)
+
+        self.trailer_button = QPushButton("▶  Bande-annonce")
+        self.trailer_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.trailer_button.hide()
+        self.trailer_button.clicked.connect(self._play_trailer)
+        self.trailer_menu = QMenu(self.trailer_button)
 
         session.images.loaded.connect(self._on_image)
         self._render_header()
+        if self.item.get("Type") != "Episode":
+            self._load_similar()
 
     # -- header ---------------------------------------------------------------------
 
@@ -191,11 +247,78 @@ class InfoPage(QScrollArea):
             self.series_link.setVisible(bool(it.get("SeriesId")))
         self.title.setText(it.get("Name", ""))
         self.meta.setText(meta_line(it))
-        self.genres.setText(genres_line(it))
-        self.genres.setVisible(bool(self.genres.text()))
+        self.tagline.setText(tagline(it))
+        self.tagline.setVisible(bool(self.tagline.text()))
+        self._render_genres(list(it.get("Genres") or [])[:5])
+        crew = [
+            ("Réalisation", people_line(it, ("Director",))),
+            ("Création" if it.get("Type") == "Series" else "Scénario",
+             people_line(it, ("Writer",))),
+        ]
+        self.credits.setText("   ·   ".join(f"{label} : {names}" for label, names in crew if names))
+        self.credits.setVisible(bool(self.credits.text()))
+        if it.get("People") is not None:
+            self.cast_section.set_items(cast(it))
+        self._trailers = trailers(it)
+        self.trailer_button.setVisible(bool(self._trailers))
+        self.trailer_menu.clear()
+        for name, url in self._trailers:
+            action = self.trailer_menu.addAction(name)
+            action.triggered.connect(lambda _c=False, n=name, u=url: self._start_trailer(n, u))
+        self.trailer_button.setToolTip(
+            "Plusieurs bandes-annonces : choisir" if len(self._trailers) > 1 else ""
+        )
         self.overview.setText(it.get("Overview") or "")
         self.overview.setVisible(bool(self.overview.text()))
+        self._fit_labels()
         self._update_images()
+
+    def _fit_labels(self) -> None:
+        """Wrapped labels as tall as their text: the scroll area's layout does not ask
+        them for their height at the current width, and cuts long synopses off."""
+        for label in (self.title, self.tagline, self.credits, self.overview):
+            if label.isVisibleTo(self) and label.width() > 0:
+                label.setMinimumHeight(label.heightForWidth(label.width()))
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self._fit_labels)  # once the labels have their new width
+
+    def _render_genres(self, genres: list[str]) -> None:
+        if genres == self._genres_shown:
+            return
+        self._genres_shown = genres
+        while self.genres_layout.count():
+            w = self.genres_layout.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        for name in genres:
+            chip = QPushButton(name)
+            chip.setObjectName("Chip")
+            chip.setCursor(Qt.CursorShape.PointingHandCursor)
+            chip.setToolTip(f"Voir les titres « {name} »")
+            chip.clicked.connect(lambda _c=False, g=name: self.genre_requested.emit(g))
+            self.genres_layout.addWidget(chip)
+        self.genres.setVisible(bool(genres))
+
+    def _play_trailer(self) -> None:
+        if len(self._trailers) > 1:
+            pos = self.trailer_button.mapToGlobal(self.trailer_button.rect().bottomLeft())
+            self.trailer_menu.popup(pos)
+        elif self._trailers:
+            self._start_trailer(*self._trailers[0])
+
+    def _start_trailer(self, name: str, url: str) -> None:
+        self._start(trailer_request(self.item, name, url))
+
+    def _load_similar(self) -> None:
+        client, item_id = self.session.client, self.item["Id"]
+        self.session.run(
+            lambda: client.similar(item_id, limit=16),
+            self.similar_section.set_items,
+            lambda _exc: self.similar_section.hide(),
+            owner=self,
+        )
 
     def _update_images(self) -> None:
         dpr = self.devicePixelRatioF() or 1.0
@@ -244,7 +367,8 @@ class DetailsPage(InfoPage):
         self.play_button = self._primary("▶  Lire")
         self.restart_button = QPushButton("Depuis le début")
         self.played_button = QPushButton()
-        for b in (self.play_button, self.restart_button, self.played_button):
+        for b in (self.play_button, self.restart_button, self.trailer_button,
+                  self.played_button):
             self.actions.addWidget(b)
         self.actions.addStretch(1)
         self.play_button.clicked.connect(self._play_resume)
@@ -352,7 +476,15 @@ class DetailsPage(InfoPage):
             return
         for label, index in audio_options(src):
             self.audio_combo.addItem(label, index)
+        secondary = secondary_subtitles(src)
+        header_added = False
         for label, sub_index in subtitle_options(src):
+            if sub_index in secondary and not header_added:  # sorted last
+                header_added = True
+                self.subtitle_combo.insertSeparator(self.subtitle_combo.count())
+                self.subtitle_combo.addItem("Autres langues")
+                header = self.subtitle_combo.model().item(self.subtitle_combo.count() - 1)
+                header.setEnabled(False)
             self.subtitle_combo.addItem(label, sub_index)
         prefs = self.session.cfg.prefs
         lang = "vf" if prefs.get("lang") == "vf" else "vo"
@@ -455,6 +587,7 @@ class SeriesPage(InfoPage):
         self.next_button.hide()
         self.played_button = QPushButton()
         self.actions.addWidget(self.next_button)
+        self.actions.addWidget(self.trailer_button)
         self.actions.addWidget(self.played_button)
         self.actions.addStretch(1)
         self.next_button.clicked.connect(self._play_next)

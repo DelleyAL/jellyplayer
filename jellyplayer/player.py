@@ -186,6 +186,7 @@ def play(
     on_property: Callable[[str, Any], None] | None = None,
     osc: bool = True,
     volume: float | None = None,
+    ytdl_path: str | None = None,
 ) -> PlaybackState:
     """Play `url` and block until mpv is closed or the file ends.
 
@@ -205,6 +206,9 @@ def play(
 
     `on_property(name, value)` (mpv's thread) for each change of LIVE_PROPERTIES, for
     controls drawn by the host; `osc=False` then hides mpv's own controller and messages.
+
+    `ytdl_path`: yt-dlp.exe, to play a web page (a YouTube trailer) through mpv's ytdl
+    hook; no ytdl otherwise.
     """
     mpv = load_mpv()
     for h in http_headers:
@@ -229,14 +233,24 @@ def play(
         "force_window": "immediate",
         "ytdl": False,
         "fullscreen": fullscreen,
-        "http_header_fields": ",".join(http_headers),
     }
+    if http_headers:
+        options["http_header_fields"] = ",".join(http_headers)
+    script_opts: list[str] = []
     if wid is not None:
         # Embedded: the host shows its own loading screen until the video starts (no
         # mpv logo), and forwards mouse/keyboard (an embedded mpv window gets no input).
         options["wid"] = str(wid)
         options["force_window"] = False
-        options["script_opts"] = "osc-idlescreen=no"
+        script_opts.append("osc-idlescreen=no")
+    if ytdl_path:
+        if "," in ytdl_path:
+            raise ValueError("script-opts est séparé par des virgules")
+        options["ytdl"] = True
+        options["ytdl_format"] = "bestvideo[height<=?1080]+bestaudio/best"
+        script_opts.append(f"ytdl_hook-ytdl_path={ytdl_path}")
+    if script_opts:
+        options["script_opts"] = ",".join(script_opts)
     if not osc:
         options["osd_level"] = 0  # the host shows position, volume…
     if volume is not None:

@@ -26,6 +26,14 @@ def _movie(i: int, name: str, year: int, **extra: Any) -> dict[str, Any]:
         "ImageTags": {"Primary": f"p{i}"},
         "BackdropImageTags": [f"b{i}"],
         "UserData": {"Played": False, "PlaybackPositionTicks": 0},
+        "Taglines": [f"L'accroche de {name}"],
+        "People": [
+            {"Name": "Réalisatrice", "Id": "p-dir", "Type": "Director"},
+            {"Name": f"Acteur {i % 3}", "Id": f"p-actor{i % 3}", "Type": "Actor",
+             "Role": "Héros", "PrimaryImageTag": f"pa{i % 3}"},
+        ],
+        "RemoteTrailers": [{"Name": f"{name} - Bande-annonce VF",
+                            "Url": f"https://www.youtube.com/watch?v=t{i}"}],
     }
     item.update(extra)
     return item
@@ -183,6 +191,17 @@ class FakeClient:
         term = (kw.get("search_term") or "").casefold()
         if term:
             pool = [i for i in pool if term in i["Name"].casefold()]
+        if kw.get("genres"):
+            pool = [i for i in pool if set(kw["genres"]) & set(i.get("Genres") or [])]
+        if kw.get("person_ids"):
+            pool = [i for i in pool
+                    if {p["Id"] for p in i.get("People") or []} & set(kw["person_ids"])]
+        if "IsUnplayed" in (kw.get("filters") or []):
+            pool = [i for i in pool if not (i.get("UserData") or {}).get("Played")]
+        if "IsPlayed" in (kw.get("filters") or []):
+            pool = [i for i in pool if (i.get("UserData") or {}).get("Played")]
+        if kw.get("include_item_types"):
+            pool = [i for i in pool if i["Type"] in kw["include_item_types"]]
         key = (kw.get("sort_by") or ["SortName"])[0]
         field = {"SortName": "Name", "ProductionYear": "ProductionYear",
                  "CommunityRating": "CommunityRating"}.get(key, "Name")
@@ -200,6 +219,12 @@ class FakeClient:
                                    "Size": 18 * 1024**3, "MediaStreams": _streams(),
                                    "DefaultAudioStreamIndex": 2, "DefaultSubtitleStreamIndex": 4}]
         return it
+
+    def similar(self, item_id: str, limit: int = 16) -> list[dict[str, Any]]:
+        self._check()
+        self._log("similar", item_id)
+        pool = self.movies if item_id.startswith("m") else self.series
+        return copy.deepcopy([i for i in pool if i["Id"] != item_id][:limit])
 
     def resume_items(self, limit: int = 24) -> list[dict[str, Any]]:
         self._check()

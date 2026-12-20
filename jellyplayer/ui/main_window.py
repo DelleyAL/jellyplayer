@@ -8,11 +8,21 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QObject,
+    QPropertyAnimation,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
     QCursor,
+    QDesktopServices,
     QGuiApplication,
     QKeySequence,
     QMouseEvent,
@@ -23,6 +33,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QFrame,
+    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -40,11 +51,13 @@ from jellyplayer import config
 from jellyplayer.api import JellyfinClient
 from jellyplayer.player import PlaybackState
 from jellyplayer.segments import Zone
+from jellyplayer.ui import theme
 from jellyplayer.ui.details import DetailsPage, SeriesPage
 from jellyplayer.ui.grid import GridPage, library_query
 from jellyplayer.ui.home import HomePage, video_libraries
 from jellyplayer.ui.labels import (
     CONTAINER_TYPES,
+    PERSON_TYPES,
     fmt_time,
     is_played,
     next_episode,
@@ -67,6 +80,7 @@ log = logging.getLogger(__name__)
 
 Item = dict[str, Any]
 SEARCH_TYPES = ["Movie", "Series", "Episode"]
+PAGE_FADE_MS = 160
 
 
 class Shell(QWidget):
@@ -169,6 +183,7 @@ class Shell(QWidget):
         self.home = HomePage(session)
         self._wire(self.home)
         self.home.library_requested.connect(self.open_library)
+        self.home.play_requested.connect(self.play_title)
         self._show_root(self.home)
         self.home_button.setChecked(True)
         self.home.refresh()
@@ -252,6 +267,54 @@ class Shell(QWidget):
         signal = getattr(page, "item_activated", None)
         if signal is not None:
             signal.connect(self.open_item)
+        genre = getattr(page, "genre_requested", None)
+        if genre is not None:
+            genre.connect(self.open_genre)
+
+    def open_genre(self, name: str) -> None:
+        self.push(GridPage(self.session, name, genres=[name], recursive=True,
+                           include_item_types=["Movie", "Series"]))
+
+    def play_title(self, item: Item) -> None:
+        """« Lire » of the home banner: a movie or episode from where it was left, a
+        series from its next episode (its page when there is none)."""
+        if item.get("Type") == "Series":
+            client, series_id = self.session.client, item["Id"]
+
+            def done(next_up: list[Item]) -> None:
+                if next_up:
+                    self.play_title(next_up[0])
+                else:
+                    self.open_item(item)
+
+            self.session.run(lambda: client.next_up(limit=1, series_id=series_id), done,
+                             lambda _e: self.open_item(item), owner=self)
+            return
+        start = 0.0 if is_played(item) else resume_seconds(item)
+        if not self.session.play(PlayRequest(item=item, start=start, auto_tracks=True)):
+            self._show_footer("Une lecture est déjà en cours.", hide_after_ms=4000)
+
+    def open_person(self, person: Item) -> None:
+        name = person.get("Name", "")
+        self.push(GridPage(self.session, f"Avec {name}", person_ids=[person["Id"]],
+                           recursive=True, include_item_types=["Movie", "Series"]))
+
+    def _show_page(self, page: QWidget) -> None:
+        """Switch pages with a short fade-in (never the player: its native video window
+        cannot be drawn through an opacity effect)."""
+        self.stack.setCurrentWidget(page)
+        if page is self.player_page:
+            return
+        effect = QGraphicsOpacityEffect(page)
+        page.setGraphicsEffect(effect)
+        anim = QPropertyAnimation(effect, b"opacity", page)
+        anim.setDuration(PAGE_FADE_MS)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        # Drop the effect afterwards: it would render the page offscreen for good.
+        anim.finished.connect(lambda: page.setGraphicsEffect(None))
+        anim.start(QPropertyAnimation.DeletionPolicy.DeleteWhenStopped)
 
     def _drop(self, page: QWidget) -> None:
         if page is self.home:
@@ -265,14 +328,14 @@ class Shell(QWidget):
         self.history = [page]
         if self.stack.indexOf(page) < 0:
             self.stack.addWidget(page)
-        self.stack.setCurrentWidget(page)
+        self._show_page(page)
         self._update_back()
 
     def push(self, page: QWidget) -> None:
         self._wire(page)
         self.history.append(page)
         self.stack.addWidget(page)
-        self.stack.setCurrentWidget(page)
+        self._show_page(page)
         self._update_back()
 
     def back(self) -> None:
@@ -282,7 +345,7 @@ class Shell(QWidget):
         if len(self.history) <= 1:
             return
         self._drop(self.history.pop())
-        self.stack.setCurrentWidget(self.history[-1])
+        self._show_page(self.history[-1])
         self._update_back()
 
     def _update_back(self) -> None:
@@ -318,7 +381,9 @@ class Shell(QWidget):
 
     def open_item(self, item: Item) -> None:
         kind = item.get("Type")
-        if kind == "Series":
+        if kind in PERSON_TYPES:
+            self.open_person(item)
+        elif kind == "Series":
             self.push(SeriesPage(self.session, item))
         elif kind == "Season" and item.get("SeriesId"):
             series = {"Id": item["SeriesId"], "Type": "Series", "Name": item.get("SeriesName")}
@@ -377,7 +442,7 @@ class Shell(QWidget):
         self.player_page.stop()
         self.top_bar.show()
         if self.current is not None:
-            self.stack.setCurrentWidget(self.current)
+            self._show_page(self.current)
 
     def _set_fullscreen(self, on: bool) -> None:
         """Follow mpv's fullscreen property (f, double-click, Esc) with the main window."""
@@ -396,6 +461,9 @@ class Shell(QWidget):
 
     def open_settings(self) -> None:
         if SettingsDialog(self.session.cfg, self).exec():
+            app = QApplication.instance()
+            if isinstance(app, QApplication):
+                theme.apply(app, str(self.session.cfg.prefs.get("theme", "system")))
             self.session.prefs_changed.emit()
 
     def _on_player_back(self) -> None:
@@ -481,6 +549,10 @@ class Shell(QWidget):
             self._leave_player()
 
     def _on_playback_finished(self, item: Item, state: PlaybackState) -> None:
+        if item.get("Type") == "Trailer":
+            self._pending_next = None
+            self._leave_player()
+            return
         pending, self._pending_next = self._pending_next, None
         if pending is not None and self.in_player:
             if self._pending_watched:
@@ -512,10 +584,23 @@ class Shell(QWidget):
         self._pending_next = None
         self._leave_player()
         self._show_footer("", hide_after_ms=1)
+        if item.get("Type") == "Trailer":
+            self._trailer_failed(item, message)
+            return
         QMessageBox.warning(
             self, "Lecture impossible", f"{playback_title(item)}\n\n{message}"
         )
         self._refresh_pages(None)
+
+
+    def _trailer_failed(self, item: Item, message: str) -> None:
+        box = QMessageBox(QMessageBox.Icon.Warning, "Bande-annonce indisponible",
+                          f"{item.get('Name', '')}\n\n{message}", parent=self)
+        youtube = box.addButton("Ouvrir sur YouTube", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Fermer", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is youtube and item.get("TrailerUrl"):
+            QDesktopServices.openUrl(QUrl(item["TrailerUrl"]))
 
 
 class MainWindow(QMainWindow):

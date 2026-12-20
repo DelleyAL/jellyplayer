@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from PySide6.QtWidgets import QPushButton
 
 from jellyplayer import config
 from jellyplayer.ui.details import DetailsPage, SeriesPage
@@ -82,6 +83,14 @@ def test_home_library_details_play_and_mark_played(
     wait_until(lambda: home.resume.model.rowCount() == 2 and len(home.libraries) == 2)
     wait_until(lambda: all(s.model.rowCount() > 0 for _, s in home.libraries))
     assert [b.text() for b in shell.nav_group.buttons()] == ["Accueil", "Films", "Séries"]
+    # Banner and discovery rows
+    wait_until(lambda: home.hero.isVisibleTo(home) and len(home.hero.items) > 1)
+    first = home.hero.current
+    home.hero.show_index(1)
+    assert home.hero.current is not first
+    wait_until(lambda: len(home.genre_sections) > 0)
+    wait_until(lambda: home.because.model.rowCount() > 0)
+    assert home.because.title.text() == "Parce que vous avez regardé Blade Runner 2049"
 
     # Library grid
     shell.open_library(client.views[0])
@@ -102,7 +111,8 @@ def test_home_library_details_play_and_mark_played(
     assert page.restart_button.isVisible()
     assert page.audio_combo.currentData() == 3  # VO (English) by default
     assert page.subtitle_combo.currentData() is None  # no subtitles by default
-    assert page.subtitle_combo.itemText(1) == "Français (SRT externe)"
+    assert page.subtitle_combo.itemText(1) == "Français — complet — externe"
+    assert page.subtitle_combo.itemText(2) == "Français — forcé"
 
     # Choose English audio + external subtitles, resume.
     page.audio_combo.setCurrentIndex(page.audio_combo.findData(3))
@@ -121,6 +131,24 @@ def test_home_library_details_play_and_mark_played(
     wait_until(lambda: page.played_button.text() == "Marquer comme non vu")
     assert ("set_played", (dune["Id"], True)) in client.calls
     assert page.play_button.text() == "▶  Lire"
+
+    # Discovery: tagline, cast, similar titles, genre and person grids
+    assert page.tagline.text() == f"L'accroche de {dune['Name']}"
+    assert "Réalisation : Réalisatrice" in page.credits.text()
+    wait_until(lambda: page.similar_section.model.rowCount() == len(client.movies) - 1)
+    assert [p["Role"] for p in page.cast_section.model.items] == ["Héros"]
+    chip = page.genres.findChildren(QPushButton)[0]
+    chip.click()
+    genre_grid = shell.current
+    assert isinstance(genre_grid, GridPage) and genre_grid.genres == [chip.text()]
+    wait_until(lambda: genre_grid.model.rowCount() == len(client.movies))
+    shell.back()
+    shell.open_item(page.cast_section.model.items[0])
+    person_grid = shell.current
+    assert isinstance(person_grid, GridPage) and person_grid.person_ids
+    wait_until(lambda: person_grid.model.rowCount() > 0)
+    assert person_grid.title_label.text().startswith("Avec Acteur")
+    shell.back()
 
     # Back to the grid, then home
     shell.back()

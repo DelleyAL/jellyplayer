@@ -5,12 +5,21 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- Accueil « vivant » : bannière de titres non vus, « Parce que vous avez regardé… »,
+  rangées de genres.
+- Fiches : accroche, note Rotten Tomatoes, genres cliquables, réalisation, distribution
+  avec photos, « Vous pourriez aussi aimer » ; grilles par genre et par personne.
+- Bandes-annonces YouTube dans le lecteur intégré (`vendor\yt-dlp.exe`,
+  `scripts\fetch_ytdlp.ps1`).
+- Animations : fondu des pages, survol des affiches, apparition des images.
 - Intégration continue (GitHub Actions) : ruff, tests sous Windows avec couverture,
   construction de `JellyPlayer.exe` ; workflow de release sur tag ; Dependabot.
 - Tests de la boucle de lecture (faux mpv) et de la CLI.
 - Licence MIT.
 
 ### Modifié
+- Noms des pistes audio et sous-titres en français, sans codec ni « Par défaut » ; autres
+  langues regroupées sous « Autres langues… ».
 - Changement de sous-titre instantané : les sous-titres texte intégrés sont préchargés
   comme fichiers locaux.
 - Pause immédiate au clic sur la vidéo ; « Changement de langue… » pendant le changement

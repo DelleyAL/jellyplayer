@@ -11,20 +11,64 @@ Stream = dict[str, Any]
 
 PLAYABLE_TYPES = {"Movie", "Episode", "Video", "MusicVideo"}
 CONTAINER_TYPES = {"Folder", "CollectionFolder", "BoxSet", "UserView", "Playlist"}
+# Entries of an item's People (cast and crew): shown as round cards.
+PERSON_TYPES = {"Actor", "GuestStar", "Director", "Writer", "Producer", "Composer", "Person"}
 
-LANGUAGES = {
-    "fre": "Français", "fra": "Français", "fr": "Français",
-    "eng": "Anglais", "en": "Anglais",
-    "ger": "Allemand", "deu": "Allemand", "de": "Allemand",
-    "ita": "Italien", "it": "Italien",
-    "spa": "Espagnol", "es": "Espagnol",
-    "jpn": "Japonais", "ja": "Japonais",
-    "kor": "Coréen", "ko": "Coréen",
-    "por": "Portugais", "pt": "Portugais",
-    "chi": "Chinois", "zho": "Chinois", "zh": "Chinois",
-    "rus": "Russe", "ru": "Russe",
-    "dut": "Néerlandais", "nld": "Néerlandais", "nl": "Néerlandais",
-}
+# ISO 639 codes (639-2/B, 639-2/T and 639-1) -> French name.
+_LANGS: list[tuple[str, tuple[str, ...]]] = [
+    ("Français", ("fre", "fra", "fr")),
+    ("Anglais", ("eng", "en")),
+    ("Allemand", ("ger", "deu", "de")),
+    ("Italien", ("ita", "it")),
+    ("Espagnol", ("spa", "es")),
+    ("Portugais", ("por", "pt")),
+    ("Néerlandais", ("dut", "nld", "nl")),
+    ("Japonais", ("jpn", "ja")),
+    ("Coréen", ("kor", "ko")),
+    ("Chinois", ("chi", "zho", "zh")),
+    ("Cantonais", ("yue",)),
+    ("Russe", ("rus", "ru")),
+    ("Ukrainien", ("ukr", "uk")),
+    ("Polonais", ("pol", "pl")),
+    ("Tchèque", ("cze", "ces", "cs")),
+    ("Slovaque", ("slo", "slk", "sk")),
+    ("Hongrois", ("hun", "hu")),
+    ("Roumain", ("rum", "ron", "ro")),
+    ("Bulgare", ("bul", "bg")),
+    ("Grec", ("gre", "ell", "el")),
+    ("Turc", ("tur", "tr")),
+    ("Arabe", ("ara", "ar")),
+    ("Hébreu", ("heb", "he")),
+    ("Persan", ("per", "fas", "fa")),
+    ("Hindi", ("hin", "hi")),
+    ("Tamoul", ("tam", "ta")),
+    ("Télougou", ("tel", "te")),
+    ("Thaï", ("tha", "th")),
+    ("Vietnamien", ("vie", "vi")),
+    ("Indonésien", ("ind", "id")),
+    ("Malais", ("may", "msa", "ms")),
+    ("Filipino", ("fil", "tgl", "tl")),
+    ("Danois", ("dan", "da")),
+    ("Suédois", ("swe", "sv")),
+    ("Norvégien", ("nor", "nob", "nno", "no", "nb", "nn")),
+    ("Finnois", ("fin", "fi")),
+    ("Islandais", ("ice", "isl", "is")),
+    ("Estonien", ("est", "et")),
+    ("Letton", ("lav", "lv")),
+    ("Lituanien", ("lit", "lt")),
+    ("Croate", ("hrv", "hr")),
+    ("Serbe", ("srp", "sr")),
+    ("Slovène", ("slv", "sl")),
+    ("Bosniaque", ("bos", "bs")),
+    ("Macédonien", ("mac", "mkd", "mk")),
+    ("Albanais", ("alb", "sqi", "sq")),
+    ("Catalan", ("cat", "ca")),
+    ("Basque", ("baq", "eus", "eu")),
+    ("Galicien", ("glg", "gl")),
+    ("Latin", ("lat", "la")),
+]
+LANGUAGES = {code: name for name, codes in _LANGS for code in codes}
+UNKNOWN_LANGS = {"", "und", "unk", "mis", "mul", "zxx", "none"}
 
 
 def fmt_time(seconds: float) -> str:
@@ -67,6 +111,8 @@ def series_years(item: Item) -> str:
 
 
 def card_title(item: Item, context: str = "default") -> str:
+    if item.get("Type") in PERSON_TYPES:
+        return item.get("Name", "")
     if item.get("Type") == "Episode":
         if context == "season":
             num = item.get("IndexNumber")
@@ -77,6 +123,8 @@ def card_title(item: Item, context: str = "default") -> str:
 
 def card_subtitle(item: Item, context: str = "default") -> str:
     kind = item.get("Type")
+    if kind in PERSON_TYPES:
+        return item.get("Role") or ""
     if kind == "Episode":
         if context == "season":
             return fmt_runtime(item.get("RunTimeTicks"))
@@ -126,6 +174,50 @@ def remaining_label(item: Item) -> str:
     return f"Reste {left}" if left else ""
 
 
+def ratings(item: Item) -> list[str]:
+    """['★ 7.9', '🍅 87 %']: audience rating (TMDB / IMDb) and Rotten Tomatoes score."""
+    out: list[str] = []
+    rating = item.get("CommunityRating")
+    if rating:
+        out.append(f"★ {float(rating):.1f}")
+    critic = item.get("CriticRating")
+    if critic is not None:
+        out.append(f"🍅 {round(float(critic))} %")
+    return out
+
+
+def tagline(item: Item) -> str:
+    return next((t for t in item.get("Taglines") or [] if t), "")
+
+
+def people_line(item: Item, kinds: tuple[str, ...], limit: int = 3) -> str:
+    people = item.get("People") or []
+    names = [p["Name"] for p in people if p.get("Type") in kinds and p.get("Name")]
+    return ", ".join(dict.fromkeys(names[:limit]))
+
+
+def cast(item: Item, limit: int = 20) -> list[Item]:
+    return [p for p in item.get("People") or [] if p.get("Type") in ("Actor", "GuestStar")][:limit]
+
+
+def trailers(item: Item) -> list[tuple[str, str]]:
+    """(name, url) of the remote trailers, French ones first, duplicates removed."""
+    seen: set[str] = set()
+    out: list[tuple[str, str]] = []
+    for t in item.get("RemoteTrailers") or []:
+        url = t.get("Url") or ""
+        if not url or url in seen:
+            continue
+        seen.add(url)
+        out.append((t.get("Name") or "Bande-annonce", url))
+
+    def french(entry: tuple[str, str]) -> int:
+        name = entry[0].lower()
+        return 0 if any(w in name for w in ("vf", "français", "french")) else 1
+
+    return sorted(out, key=french)
+
+
 def meta_line(item: Item) -> str:
     """'2021 · 2 h 35 min · ★ 7.9 · 13+' for the details page."""
     parts: list[str] = []
@@ -138,9 +230,7 @@ def meta_line(item: Item) -> str:
     runtime = fmt_runtime(item.get("RunTimeTicks"))
     if runtime and item.get("Type") != "Series":
         parts.append(runtime)
-    rating = item.get("CommunityRating")
-    if rating:
-        parts.append(f"★ {float(rating):.1f}")
+    parts += ratings(item)
     if item.get("OfficialRating"):
         parts.append(str(item["OfficialRating"]))
     return " · ".join(parts)
@@ -151,44 +241,223 @@ def genres_line(item: Item, limit: int = 4) -> str:
 
 
 def language_name(code: str | None) -> str:
-    if not code:
+    if not code or code.lower() in UNKNOWN_LANGS:
         return ""
     return LANGUAGES.get(code.lower(), code)
 
 
+# -- audio and subtitle track names ----------------------------------------------------
+# Jellyfin's DisplayTitle mixes English language names, codecs, the stream title (often a
+# release group or a muxer's « handler ») and « Par défaut »: « Forced - Russian - Par
+# défaut - SUBRIP ». The app builds its own French name instead: language, region when it
+# tells two tracks apart, and a few useful mentions. The stream title is only searched for
+# keywords, never shown.
+
+# (keywords in the title, region shown) — first match wins.
+_REGIONS: list[tuple[tuple[str, ...], str]] = [
+    (("canad", "québ", "queb", "vfq", "fr-ca", "(ca)"), "Canada"),
+    (("belg",), "Belgique"),
+    (("suisse", "swiss"), "Suisse"),
+    (("vff", "vf2", "france", "fr-fr", "parisian", "européen", "european french"), "France"),
+    (("brazil", "brésil", "bresil", "pt-br"), "Brésil"),
+    (("portugal", "european portuguese", "pt-pt"), "Portugal"),
+    (("latin", "latam", "latino", "es-419", "mexic"), "Amérique latine"),
+    (("castilian", "castellano", "spain", "españa", "es-es"), "Espagne"),
+    (("simplified", "simplifié", "zh-hans", "chs"), "simplifié"),
+    (("traditional", "traditionnel", "zh-hant", "cht"), "traditionnel"),
+    (("cantonese",), "cantonais"),
+    (("hong kong",), "Hong Kong"),
+    (("taiwan",), "Taïwan"),
+    (("united states", "american", "en-us"), "États-Unis"),
+    (("united kingdom", "british", "en-gb"), "Royaume-Uni"),
+]
+
+_FORCED_WORDS = ("forced", "forcé", "force", "signs", "songs", "panneaux", "edits")
+_SDH_WORDS = ("sdh", "hearing", "malentendant", "cc", "hi)", "[hi]", "(hi")
+_COMMENTARY_WORDS = ("comment",)
+_FULL_WORDS = ("full", "complet", "complete", "dialogue")
+_IMAGE_CODECS = {"pgssub", "hdmv_pgs_subtitle", "pgs", "dvdsub", "dvd_subtitle", "vobsub"}
+
+
+def _title(stream: Stream) -> str:
+    return (stream.get("Title") or "").lower()
+
+
+def _has(text: str, words: tuple[str, ...]) -> bool:
+    for w in words:
+        if w in ("cc",):  # short word: whole word only
+            if w in text.replace("[", " ").replace("]", " ").replace("(", " ").split():
+                return True
+        elif w in text:
+            return True
+    return False
+
+
+def track_region(stream: Stream) -> str:
+    title = _title(stream)
+    for words, region in _REGIONS:
+        if _has(title, words):
+            return region
+    return ""
+
+
+def is_forced_track(stream: Stream) -> bool:
+    return bool(stream.get("IsForced")) or _has(_title(stream), _FORCED_WORDS)
+
+
+def is_sdh_track(stream: Stream) -> bool:
+    return bool(stream.get("IsHearingImpaired")) or _has(_title(stream), _SDH_WORDS)
+
+
+def _language(stream: Stream) -> str:
+    return language_name(stream.get("Language"))
+
+
+def _lang_key(stream: Stream) -> str:
+    return _language(stream) or "?"
+
+
+def _channels(stream: Stream) -> str:
+    layout = (stream.get("ChannelLayout") or "").lower()
+    channels = stream.get("Channels") or 0
+    if layout.startswith("7.1") or channels == 8:
+        return "7.1"
+    if layout.startswith("5.1") or channels == 6:
+        return "5.1"
+    if layout in ("stereo", "2.0") or channels == 2:
+        return "Stéréo"
+    if layout == "mono" or channels == 1:
+        return "Mono"
+    return ""
+
+
+def _audio_format(stream: Stream) -> str:
+    """Only the formats worth knowing (Atmos, DTS, TrueHD), not AAC / AC3 / Opus."""
+    codec = (stream.get("Codec") or "").lower()
+    profile = (stream.get("Profile") or "").lower()
+    if "atmos" in profile:
+        return "Atmos"
+    if codec == "truehd":
+        return "TrueHD"
+    if codec == "dts":
+        if "ma" in profile.split() or "hd" in profile:
+            return "DTS-HD"
+        return "DTS"
+    return ""
+
+
+def _base_label(stream: Stream, show_region: bool, show_full: bool) -> str:
+    kind = stream.get("Type")
+    name = _language(stream) or ("Langue inconnue" if kind == "Audio" else "Inconnu")
+    region = track_region(stream) if show_region else ""
+    if region:
+        name = f"{name} ({region})"
+    bits: list[str] = []
+    if kind == "Audio":
+        if _has(_title(stream), _COMMENTARY_WORDS):
+            bits.append("commentaire")
+        fmt = " ".join(x for x in (_channels(stream), _audio_format(stream)) if x)
+        if fmt:
+            bits.append(fmt)
+    else:
+        if _has(_title(stream), _COMMENTARY_WORDS):
+            bits.append("commentaire")
+        elif is_forced_track(stream):
+            bits.append("forcé")
+        elif show_full:
+            bits.append("complet")
+        if is_sdh_track(stream):
+            bits.append("SDH")
+        if stream.get("IsExternal"):
+            bits.append("externe")
+    return " — ".join([name, *bits])
+
+
+def _labels(streams: list[Stream]) -> dict[int, str]:
+    """French name of each stream (same type), made unique within the list."""
+    regions: dict[str, set[str]] = {}
+    forced_langs: set[str] = set()
+    for s in streams:
+        regions.setdefault(_lang_key(s), set()).add(track_region(s))
+        if s.get("Type") == "Subtitle" and is_forced_track(s):
+            forced_langs.add(_lang_key(s))
+    labels: dict[int, str] = {}
+    for s in streams:
+        key = _lang_key(s)
+        labels[int(s["Index"])] = _base_label(
+            s, show_region=len(regions[key]) > 1, show_full=key in forced_langs
+        )
+    # Still the same name: say text / image for subtitles, then number them.
+    by_label: dict[str, list[Stream]] = {}
+    for s in streams:
+        by_label.setdefault(labels[int(s["Index"])], []).append(s)
+    for label, group in by_label.items():
+        if len(group) < 2:
+            continue
+        if group[0].get("Type") == "Subtitle":
+            kinds = {(s.get("Codec") or "").lower() in _IMAGE_CODECS for s in group}
+            if len(kinds) > 1:
+                for s in group:
+                    image = (s.get("Codec") or "").lower() in _IMAGE_CODECS
+                    labels[int(s["Index"])] = f"{label} — {'image' if image else 'texte'}"
+                continue
+        for n, s in enumerate(group, 1):
+            labels[int(s["Index"])] = f"{label} ({n})"
+    return labels
+
+
 def stream_label(stream: Stream) -> str:
-    """Readable label: Jellyfin's DisplayTitle (already localized by the server) or a
-    composition of language, codec and flags."""
-    label = stream.get("DisplayTitle") or ""
-    if not label:
-        bits = [language_name(stream.get("Language")) or "Inconnu"]
-        if stream.get("Title"):
-            bits.append(str(stream["Title"]))
-        codec = (stream.get("Codec") or "").upper()
-        if codec:
-            bits.append(codec)
-        label = " — ".join(bits)
-    flags = []
-    if stream.get("IsForced") and "forc" not in label.lower():
-        flags.append("forcé")
-    if stream.get("IsExternal") and "extern" not in label.lower():
-        flags.append("externe")
-    return f"{label} ({', '.join(flags)})" if flags else label
+    """French name of one stream on its own (see `audio_options` for a whole list)."""
+    return _base_label(stream, show_region=True, show_full=False)
 
 
 def _streams(source: dict[str, Any], kind: str) -> list[Stream]:
     return [s for s in source.get("MediaStreams") or [] if s.get("Type") == kind]
 
 
+def _main_languages(source: dict[str, Any]) -> set[str]:
+    """French, English and the languages of the audio tracks."""
+    langs = {"Français", "Anglais"}
+    langs |= {_language(s) for s in _streams(source, "Audio") if _language(s)}
+    return langs
+
+
+def _sort_key(stream: Stream, main: set[str]) -> tuple[int, str, int]:
+    lang = _language(stream)
+    rank = 0 if lang == "Français" else 1 if lang == "Anglais" else 2 if lang in main else 3
+    if not lang:
+        rank = 4
+    return rank, lang, int(stream.get("Index", 0))
+
+
 def audio_options(source: dict[str, Any]) -> list[tuple[str, int]]:
-    return [(stream_label(s), int(s["Index"])) for s in _streams(source, "Audio")]
+    """(name, Jellyfin Index) of the audio tracks: French, English, then the others."""
+    streams = _streams(source, "Audio")
+    labels = _labels(streams)
+    main = _main_languages(source)
+    streams.sort(key=lambda s: _sort_key(s, main))
+    return [(labels[int(s["Index"])], int(s["Index"])) for s in streams]
 
 
 def subtitle_options(source: dict[str, Any]) -> list[tuple[str, int | None]]:
-    """'Aucun' (None) first, then every subtitle stream."""
+    """'Aucun' (None) first, then French, English, the audio languages, then the others
+    (`secondary_subtitles`) in alphabetical order."""
+    streams = _streams(source, "Subtitle")
+    labels = _labels(streams)
+    main = _main_languages(source)
+    streams.sort(key=lambda s: _sort_key(s, main))
     opts: list[tuple[str, int | None]] = [("Aucun", None)]
-    opts += [(stream_label(s), int(s["Index"])) for s in _streams(source, "Subtitle")]
+    opts += [(labels[int(s["Index"])], int(s["Index"])) for s in streams]
     return opts
+
+
+def secondary_subtitles(source: dict[str, Any]) -> set[int]:
+    """Indexes of the subtitles in other languages, shown under « Autres langues… ».
+
+    Empty when there are only a few of them (no point in hiding 2 tracks)."""
+    main = _main_languages(source)
+    others = {int(s["Index"]) for s in _streams(source, "Subtitle") if _language(s) not in main}
+    return others if len(others) > 3 else set()
 
 
 def source_label(source: dict[str, Any]) -> str:

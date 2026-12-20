@@ -42,17 +42,29 @@ serveur : position, « vu » et reprise sont partagés avec les autres applicati
 - Choix automatique des pistes : **VO** (audio d'origine) ou **VF** (audio français, sinon
   anglais) ; sous-titres aucun ou automatiques (français forcés en VF, français complets en
   VO).
-- Pistes modifiables sur chaque fiche avant la lecture, et pendant la lecture.
+- Pistes modifiables sur chaque fiche avant la lecture, et pendant la lecture. Noms en
+  français construits par l'appli (« Français — forcé », « Anglais — SDH », « Espagnol
+  (Amérique latine) », « Anglais — 7.1 DTS-HD »…), français et anglais en tête, les autres
+  langues sous « Autres langues… » quand il y en a beaucoup.
 - Sous-titres externes (.srt, .ass…) pris en charge. Les sous-titres texte intégrés sont
   préchargés pour changer de sous-titre instantanément.
 
 **Bibliothèque**
-- Accueil : « Reprendre », « À suivre », puis les ajouts récents de chaque bibliothèque.
+- Accueil : une bannière de titres non vus (image de fond, logo, notes, résumé, Lire /
+  Plus d'infos) qui défile toutes les 8 s, puis « Reprendre », « À suivre », « Parce que
+  vous avez regardé… », les ajouts récents de chaque bibliothèque et 4 rangées de genres
+  tirées au hasard à chaque ouverture.
 - Grilles de posters avec filtre, tri (nom, date d'ajout, année, note) et chargement au fil
   du défilement ; images en cache sur le disque.
 - Recherche globale (films, séries, épisodes).
-- Fiches : synopsis, année, durée, note, version, pistes audio et sous-titres, Lire /
-  Reprendre / Depuis le début, marquer vu / non vu.
+- Fiches : accroche, synopsis, année, durée, notes (★ public, 🍅 Rotten Tomatoes),
+  genres cliquables, réalisation, distribution avec photos (un clic : ses autres titres),
+  « Vous pourriez aussi aimer », version, pistes audio et sous-titres, Lire / Reprendre /
+  Depuis le début, marquer vu / non vu.
+- Bandes-annonces YouTube lues dans le lecteur intégré (via yt-dlp), VF en premier ; rien
+  n'est envoyé au serveur Jellyfin et le jeton n'est jamais transmis à YouTube.
+- Petites animations : fondu entre les pages, affiches qui grossissent au survol, images
+  qui apparaissent en fondu.
 
 **Séries**
 - Saisons et épisodes, avec la progression de chacun.
@@ -84,6 +96,7 @@ du projet :
 py -3.12 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 powershell -ExecutionPolicy Bypass -File scripts\fetch_libmpv.ps1   # télécharge vendor\libmpv-2.dll
+powershell -ExecutionPolicy Bypass -File scripts\fetch_ytdlp.ps1    # vendor\yt-dlp.exe (bandes-annonces)
 .venv\Scripts\python -m jellyplayer
 ```
 

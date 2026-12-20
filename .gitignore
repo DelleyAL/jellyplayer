@@ -1,5 +1,6 @@
 .venv/
 vendor/*.dll
+vendor/*.exe
 docs/openapi.json
 dist/
 build/

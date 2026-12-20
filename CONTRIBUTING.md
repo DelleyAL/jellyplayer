@@ -9,6 +9,7 @@ Les points essentiels :
 py -3.12 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 powershell -ExecutionPolicy Bypass -File scripts\fetch_libmpv.ps1   # pour lancer l'appli
+powershell -ExecutionPolicy Bypass -File scripts\fetch_ytdlp.ps1    # bandes-annonces
 ```
 
 ## Avant chaque commit

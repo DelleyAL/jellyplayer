@@ -97,7 +97,7 @@ def test_player_controls_drive_mpv(qapp, wait_until, tmp_path: Path, cfg_path: P
 
     wait_until(lambda: controls._menu is not None)
     sent.clear()
-    english = next(a for a in controls.build_tracks_menu().actions() if "English" in a.text())
+    english = next(a for a in controls.build_tracks_menu().actions() if "Anglais" in a.text())
     english.trigger()
     assert sent and sent[0][:2] == ("set", "aid")
 
@@ -173,3 +173,19 @@ def test_double_click_seen_as_two_plain_presses(qapp) -> None:
     press(v, 50)
     press(v, 50, QMouseEvent.Type.MouseButtonRelease)
     assert clicks == [True, True, True]  # a later click is a plain click again
+
+
+def test_other_languages_submenu(qapp) -> None:
+    c = ControlsOverlay()
+    c.set_tracks(TrackMenu([("Anglais", 1)],
+                           [("Aucun", None), ("Français", 2), ("Danois", 3), ("Grec", 4)],
+                           1, 4, frozenset({3, 4})))
+    menu = c.build_tracks_menu()
+    top = [a.text() for a in menu.actions() if a.text()]
+    assert "Français" in top and "Danois" not in top
+    sub = next(a.menu() for a in menu.actions() if a.menu() is not None)
+    assert sub.title() == "Autres langues… (Grec)"
+    subs: list[object] = []
+    c.subtitle_selected.connect(subs.append)
+    next(a for a in sub.actions() if a.text() == "Danois").trigger()
+    assert subs == [3]
