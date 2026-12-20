@@ -20,7 +20,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from jellyplayer import player
 from jellyplayer.api import SUBTITLE_FORMATS, JellyfinClient, JellyfinError, ticks_to_seconds
-from jellyplayer.paths import vendor_dir
+from jellyplayer.paths import vendor_dir, yt_dlp_name
 from jellyplayer.player import Event, ExternalSub, PlaybackState, PlayerHandle
 from jellyplayer.segments import Zone, ZoneKind, episode_zones
 from jellyplayer.tracks import choose_streams, mpv_track_id, selected_jellyfin_index
@@ -56,6 +56,8 @@ class PlayRequest:
     hwdec: str = "auto-safe"
     # Native window to draw the video in (set by the controller); None = own mpv window.
     wid: int | None = None
+    # Or a widget mpv renders into through its render API (macOS): see ui/mpv_gl.py.
+    render_host: Any = None
     volume: float | None = None  # None: mpv's default (100)
     # A YouTube trailer (`item` is then made by `trailer_request`): played through
     # yt-dlp, nothing is reported to the server.
@@ -264,7 +266,8 @@ def run_playback(
                 TrackSwitch(streams, external, st),
             )
 
-    own_controls = req.wid is not None and on_property is not None
+    embedded = req.wid is not None or req.render_host is not None
+    own_controls = embedded and on_property is not None
     try:
         state = play(
             client.stream_url(item_id, source_id),
@@ -277,6 +280,7 @@ def run_playback(
             on_loaded=on_loaded,
             handle=handle,
             wid=req.wid,
+            render_host=req.render_host,
             on_fullscreen=on_fullscreen,
             zones=zones,
             on_zone=on_zone if zones else None,
@@ -299,7 +303,12 @@ def trailer_request(item: Item, name: str, url: str) -> PlayRequest:
 
 
 def ytdl_path() -> Path:
-    return vendor_dir() / "yt-dlp.exe"
+    """yt-dlp next to libmpv (vendor/), else the one installed on the system (macOS, Linux)."""
+    exe = vendor_dir() / yt_dlp_name()
+    if exe.is_file():
+        return exe
+    found = shutil.which("yt-dlp")
+    return Path(found) if found else exe
 
 
 def run_trailer(
@@ -313,8 +322,9 @@ def run_trailer(
     (it would send the token to YouTube)."""
     exe = ytdl_path()
     if not exe.is_file():
-        raise TrailerError("yt-dlp est absent (vendor\\yt-dlp.exe).")
-    own_controls = req.wid is not None and on_property is not None
+        raise TrailerError(f"yt-dlp est absent ({exe}).")
+    embedded = req.wid is not None or req.render_host is not None
+    own_controls = embedded and on_property is not None
     state = play(
         req.trailer_url,
         [],
@@ -323,6 +333,7 @@ def run_trailer(
         hwdec=req.hwdec,
         handle=handle,
         wid=req.wid,
+        render_host=req.render_host,
         on_fullscreen=on_fullscreen,
         on_property=on_property if own_controls else None,
         osc=not own_controls,
@@ -364,7 +375,8 @@ class PlaybackController(QObject):
         self.current: Item | None = None
         self._switch: TrackSwitch | None = None
         # Returns the native window id to embed the video in (UI thread), or None.
-        self.video_target: Callable[[], int | None] | None = None
+        # Native window id (int) or render host (ui/mpv_gl.py) for the video.
+        self.video_target: Callable[[], Any] | None = None
         self._done.connect(self._on_done)
         self._error.connect(self._on_error)
 
@@ -377,7 +389,11 @@ class PlaybackController(QObject):
         if self._thread is not None:
             return False
         if self.video_target is not None:
-            req.wid = self.video_target()
+            target = self.video_target()
+            if isinstance(target, int):
+                req.wid = target
+            else:
+                req.render_host = target
         self._handle = PlayerHandle()
         self.current = req.item
         self._thread = threading.Thread(

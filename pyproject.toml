@@ -1,7 +1,7 @@
 [project]
 name = "jellyplayer"
 version = "0.1.0"
-description = "Lecteur Jellyfin pour Windows qui lit tout en Direct Play via libmpv"
+description = "Lecteur Jellyfin (Windows, Mac, Linux) qui lit tout en Direct Play via libmpv"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -9,6 +9,8 @@ requires-python = ">=3.12"
 classifiers = [
   "Environment :: Win32 (MS Windows)",
   "Operating System :: Microsoft :: Windows",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
   "Programming Language :: Python :: 3.12",
   "Topic :: Multimedia :: Video :: Display",
 ]

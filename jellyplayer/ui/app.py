@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sys
 from logging.handlers import RotatingFileHandler
 
@@ -38,8 +39,21 @@ def setup_logging() -> None:
         logging.getLogger(name).setLevel(logging.WARNING)
 
 
+def prepare_platform() -> None:
+    """Before QApplication. Linux (Raspberry Pi OS uses Wayland): mpv needs an X11 window
+    id to draw into, so Qt runs through XWayland unless told otherwise."""
+    if (
+        paths.IS_LINUX
+        and os.environ.get("WAYLAND_DISPLAY")
+        and not os.environ.get("QT_QPA_PLATFORM")
+        and not paths.use_render_api()
+    ):
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
+
+
 def main(argv: list[str] | None = None) -> int:
     setup_logging()
+    prepare_platform()
     app = QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName(config.APP_NAME)
     app.setApplicationDisplayName(config.APP_NAME)
