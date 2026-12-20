@@ -21,6 +21,15 @@ const SKIP_TYPES = { Intro: "Passer le générique", Recap: "Passer le récap", 
 
 export const native = () => globalThis.JellyNative || null;
 
+/** iPhone / iPad (iPadOS presents itself as a Mac, but with touch). */
+export function isIOS() {
+  const nav = globalThis.navigator || {};
+  const ua = nav.userAgent || "";
+  return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && (nav.maxTouchPoints || 0) > 1);
+}
+
+const isIPhone = () => /iPhone|iPod/.test((globalThis.navigator || {}).userAgent || "");
+
 /** Plays `item` (Movie / Episode). `opts`: {startSeconds, audioIndex, subtitleIndex,
  *  mediaSourceId}. `app`: {client, prefs, back(), openItem(item), replace(route)}. */
 export async function playItem(app, item, opts = {}) {
@@ -28,8 +37,15 @@ export async function playItem(app, item, opts = {}) {
   if (native()) return playNative(app, item, opts);
 
   const page = document.querySelector("#page");
-  const video = h("video", { playsInline: true, controls: true, autoplay: true, preload: "auto" });
-  video.setAttribute("webkit-playsinline", "");
+  // iPhone: no playsinline, so the video opens in the phone's own full-screen player
+  // (AirPlay, picture in picture, subtitles from the <track> elements). iPad: inline with
+  // the native controls, full screen on request. Elsewhere: inline.
+  const ios = isIOS();
+  const video = h("video", { controls: true, autoplay: true, preload: "auto" });
+  if (!isIPhone()) {
+    video.playsInline = true;
+    video.setAttribute("webkit-playsinline", "");
+  }
   const profile = buildProfile(probeCodecs(video));
   setTitle(playbackTitle(item));
 
@@ -46,7 +62,30 @@ export async function playItem(app, item, opts = {}) {
   const backBtn = h("button.pill", { on: { click: () => app.back() } }, "‹ Retour");
   const status = h("div.player-status");
   const bar = h("div.player-bar", backBtn, title, h("span.grow"), audioBtn, subBtn);
-  const root = h("div.player", { "data-own-keys": true }, video, bar, skipBtn, status);
+  const tapToPlay = h(
+    "button.tap-play.hidden",
+    {
+      on: {
+        click: () => {
+          tapToPlay.classList.add("hidden");
+          video.play().catch(() => {});
+          if (ios && video.webkitEnterFullscreen) {
+            try {
+              video.webkitEnterFullscreen();
+            } catch {
+              /* stays inline */
+            }
+          }
+        },
+      },
+    },
+    "▶ Lecture",
+  );
+  const root = h("div.player", { class: ios ? "ios-player" : undefined, "data-own-keys": true }, video, bar, skipBtn, tapToPlay, status);
+  // Leaving the phone's full-screen player (« Terminé ») leaves playback.
+  video.addEventListener("webkitendfullscreen", () => {
+    if (!stopped && !video.ended) app.back();
+  });
   page.replaceChildren(root);
   document.body.classList.add("playing");
 
@@ -113,8 +152,10 @@ export async function playItem(app, item, opts = {}) {
     });
     if (startSeconds) video.currentTime = startSeconds;
     showSubtitle(session.subtitleIndex);
-    video.play().catch(() => {});
     status.textContent = "";
+    // Safari may refuse to start without a fresh tap (the « Lecture » tap was before the
+    // server's answer): then a big button starts it, and opens the full-screen player.
+    video.play().catch(() => tapToPlay.classList.remove("hidden"));
   }
 
   function showSubtitle(index) {

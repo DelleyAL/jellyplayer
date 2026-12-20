@@ -4,7 +4,9 @@
 
 import { AuthError, JellyfinClient, normalizeUrl, NotFoundError } from "./api.js";
 import {
+  audioOptions,
   cast,
+  chooseStreams,
   episodeCode,
   fmtTime,
   isPlayed,
@@ -14,11 +16,12 @@ import {
   PLAYABLE_TYPES,
   remainingLabel,
   resumeSeconds,
+  subtitleOptions,
   tagline,
   trailers,
 } from "./labels.js";
 import { installNav } from "./nav.js";
-import { native, playItem } from "./player.js";
+import { isIOS, native, playItem } from "./player.js";
 import { card, choose, h, imageRef, lazyImg, row, setTitle, toast } from "./ui.js";
 
 const STORE_KEY = "jellyplayer";
@@ -78,6 +81,19 @@ function makeClient() {
 
 const page = () => document.querySelector("#page");
 
+const ICONS = {
+  home: '<svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
+  libraries: '<svg viewBox="0 0 24 24"><path d="M4 4h4v16H4zM10 4h4v16h-4zM16.2 4.6l3.8-1 3.9 15.4-3.8 1z"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><path d="M10.5 3a7.5 7.5 0 0 1 5.9 12.1l4.8 4.8-1.4 1.4-4.8-4.8A7.5 7.5 0 1 1 10.5 3zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/></svg>',
+  settings: '<svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm8.9 5.4-.1-2.8 2-1.6-2-3.5-2.4.9-2.4-1.4L15.6 2h-4l-.4 2.5-2.4 1.4-2.4-.9-2 3.5 2 1.6v2.8l-2 1.6 2 3.5 2.4-.9 2.4 1.4.4 2.5h4l.4-2.5 2.4-1.4 2.4.9 2-3.5z"/></svg>',
+};
+
+function tab(route, label) {
+  const icon = h("span.tab-icon");
+  icon.innerHTML = ICONS[route]; // constant SVG, no data from the server
+  return h("a.tab-item", { href: `#/${route}`, "data-route": route }, icon, h("span", label));
+}
+
 function shell() {
   const nav = h(
     "nav.topbar",
@@ -88,7 +104,14 @@ function shell() {
     h("a.nav.icon", { href: "#/search", "data-route": "search", title: "Rechercher" }, "⌕"),
     h("a.nav.icon", { href: "#/settings", "data-route": "settings", title: "Réglages" }, "⚙"),
   );
-  document.body.replaceChildren(nav, h("main#page"));
+  const tabs = h(
+    "nav.tabbar",
+    tab("home", "Accueil"),
+    tab("libraries", "Bibliothèques"),
+    tab("search", "Recherche"),
+    tab("settings", "Réglages"),
+  );
+  document.body.replaceChildren(nav, h("main#page"), tabs);
   app.client
     .userViews()
     .then((views) => {
@@ -102,9 +125,32 @@ function shell() {
 
 function markNav() {
   const route = location.hash.replace(/^#\//, "");
-  for (const a of document.querySelectorAll(".topbar .nav")) {
-    a.classList.toggle("active", route === a.dataset.route || route.startsWith(a.dataset.route + "/"));
+  for (const a of document.querySelectorAll(".topbar .nav, .tabbar .tab-item")) {
+    const r = a.dataset.route;
+    let on = route === r || route.startsWith(r + "/");
+    if (r === "libraries") on ||= /^(library|genre|person)\//.test(route);
+    if (r === "home") on ||= route === "" || /^item\//.test(route);
+    a.classList.toggle("active", on);
   }
+}
+
+async function renderLibraries() {
+  setTitle("Bibliothèques");
+  const c = app.client;
+  const views = await c.userViews();
+  const list = h(
+    "div.library-list",
+    views.map((v) => {
+      const tag = v.ImageTags?.Primary;
+      return h(
+        "a.library",
+        { href: `#/library/${v.Id}` },
+        h("div.library-art", tag ? lazyImg(c.imageUrl(v.Id, "Primary", { tag, maxWidth: 800 })) : null),
+        tag ? null : h("span", v.Name), // the picture already shows the name
+      );
+    }),
+  );
+  page().replaceChildren(h("div.page-head", h("h1", "Bibliothèques")), list);
 }
 
 function onError(e) {
@@ -456,47 +502,89 @@ async function renderItem(id) {
   const poster = imageRef(item, "poster");
   const resume = resumeSeconds(item);
   const playable = PLAYABLE_TYPES.has(item.Type);
-  const buttons = h("div.buttons");
+
+  // Audio / subtitles chosen before playing (the iPhone's own player cannot switch the
+  // audio of a stream): VF / VO rules by default, as on the PC.
+  const source = (item.MediaSources || [])[0];
+  const picks = {};
+  const trackRow = h("div.track-picks");
+  if (playable && source) {
+    [picks.audioIndex, picks.subtitleIndex] = chooseStreams(source.MediaStreams || [], app.prefs.lang, app.prefs.subtitles);
+    const audio = audioOptions(source);
+    const subs = subtitleOptions(source);
+    const label = (list, index) => (list.find((o) => o.index === index) || list[0] || {}).label || "—";
+    const audioBtn = h("button.pick", { on: { click: async () => {
+      const v = await choose("Audio", audio.map((o) => ({ label: o.label, value: o.index, checked: o.index === picks.audioIndex })));
+      if (v === undefined) return;
+      picks.audioIndex = v;
+      audioBtn.lastChild.textContent = label(audio, v);
+    } } }, h("small", "Audio"), h("span", label(audio, picks.audioIndex)));
+    const subBtn = h("button.pick", { on: { click: async () => {
+      const main = subs.filter((o) => !o.secondary);
+      const others = subs.filter((o) => o.secondary);
+      const opt = (o) => ({ label: o.label, value: o.index, checked: o.index === picks.subtitleIndex, note: o.image ? "image : le serveur devra convertir la vidéo" : undefined });
+      const list = [...main.map(opt), ...(others.length ? [{ header: true, label: "Autres langues" }, ...others.map(opt)] : [])];
+      const v = await choose("Sous-titres", list);
+      if (v === undefined) return;
+      picks.subtitleIndex = v;
+      subBtn.lastChild.textContent = label(subs, v);
+    } } }, h("small", "Sous-titres"), h("span", label(subs, picks.subtitleIndex)));
+    if (audio.length > 1) trackRow.append(audioBtn);
+    if (subs.length > 1) trackRow.append(subBtn);
+  }
+  const play = (startSeconds) => startPlay(item, { startSeconds, ...picks });
+
+  const main = h("div.buttons.main-buttons");
   if (playable) {
     if (resume > 0) {
-      buttons.append(
-        h("button.primary", { on: { click: () => startPlay(item, { startSeconds: resume }) } }, `▶ Reprendre à ${fmtTime(resume)}`),
-        h("button", { on: { click: () => startPlay(item, { startSeconds: 0 }) } }, "Depuis le début"),
+      main.append(
+        h("button.primary.play", { on: { click: () => play(resume) } }, `▶ Reprendre à ${fmtTime(resume)}`),
+        h("button.secondary", { on: { click: () => play(0) } }, "↺ Depuis le début"),
       );
-    } else buttons.append(h("button.primary", { on: { click: () => startPlay(item, {}) } }, "▶ Lire"));
+    } else main.append(h("button.primary.play", { on: { click: () => play(0) } }, "▶ Lecture"));
   } else if (item.Type === "Series") {
-    buttons.append(h("button.primary", { on: { click: () => playTitle(item) } }, "▶ Lire"));
+    main.append(h("button.primary.play", { on: { click: () => playTitle(item) } }, "▶ Lecture"));
   }
+
+  const actions = h("div.actions");
   const tr = trailers(item);
   if (tr.length) {
-    buttons.append(
-      h("button", {
+    actions.append(
+      h("button.action", {
         on: {
           click: async () => {
             const url = tr.length === 1 ? tr[0].url : await choose("Bande-annonce", tr.map((t) => ({ label: t.name, value: t.url })));
             if (url) window.open(url, "_blank", "noopener");
           },
         },
-      }, "▶ Bande-annonce"),
+      }, h("span.action-icon", "🎬"), h("span", "Bande-annonce")),
     );
   }
   if (playable || item.Type === "Series") {
-    const watched = isPlayed(item);
-    buttons.append(
-      h("button", {
+    let watched = isPlayed(item);
+    const icon = h("span.action-icon", watched ? "✓" : "○");
+    const text = h("span", watched ? "Vu" : "Pas vu");
+    actions.append(
+      h("button.action", {
         on: {
-          click: async (ev) => {
+          click: async () => {
             await c.setPlayed(item.Id, !watched).catch(onError);
-            ev.target.textContent = !watched ? "✓ Vu" : "Marquer comme vu";
-            toast(!watched ? "Marqué comme vu" : "Marqué comme non vu");
+            watched = !watched;
+            icon.textContent = watched ? "✓" : "○";
+            text.textContent = watched ? "Vu" : "Pas vu";
+            toast(watched ? "Marqué comme vu" : "Marqué comme non vu");
           },
         },
-      }, watched ? "✓ Vu" : "Marquer comme vu"),
+      }, icon, text),
     );
   }
+
+  const logoId = item.ImageTags?.Logo ? item.Id : item.Type !== "Episode" ? item.ParentLogoItemId : null;
+  const logoTag = item.ImageTags?.Logo || (item.Type !== "Episode" ? item.ParentLogoImageTag : null);
   const director = peopleLine(item, ["Director"]);
   const writers = peopleLine(item, ["Writer"]);
   const credits = [director && `Réalisation : ${director}`, writers && `Scénario : ${writers}`].filter(Boolean).join(" · ");
+  const overview = h("p.overview", { on: { click: () => overview.classList.toggle("open") } }, item.Overview || "");
   const head = h(
     "section.details",
     backdrop(item),
@@ -508,14 +596,18 @@ async function renderItem(id) {
         item.Type === "Episode"
           ? h("a.series-link", { href: `#/item/${item.SeriesId}` }, `${item.SeriesName} · ${episodeCode(item)}`)
           : null,
-        h("h1", item.Name),
+        logoId && logoTag
+          ? h("img.details-logo", { src: c.imageUrl(logoId, "Logo", { tag: logoTag, maxWidth: 800 }), alt: item.Name })
+          : h("h1", item.Name),
         tagline(item) ? h("div.tagline", tagline(item)) : null,
         h("div.meta", metaLine(item)),
         remainingLabel(item) ? h("div.meta", remainingLabel(item)) : null,
         h("div.chips", (item.Genres || []).map((g) => h("a.chip", { href: `#/genre/${encodeURIComponent(g)}` }, g))),
-        buttons,
-        h("p.overview", item.Overview || ""),
-        credits ? h("div.meta", credits) : null,
+        main,
+        trackRow.childElementCount ? trackRow : null,
+        actions.childElementCount ? actions : null,
+        overview,
+        credits ? h("div.meta.credits", credits) : null,
       ),
     ),
   );
@@ -524,7 +616,7 @@ async function renderItem(id) {
   const people = cast(item).map((p) => ({ ...p, Type: p.Type || "Actor" }));
   if (people.length) page().append(row("Distribution", "person", ctx, people));
   if (item.Type !== "Episode") page().append(row("Vous pourriez aussi aimer", "poster", ctx, c.similar(item.Id)));
-  buttons.querySelector("button")?.focus({ preventScroll: true });
+  main.querySelector("button")?.focus({ preventScroll: true });
 }
 
 async function seasonsBlock(series) {
@@ -643,6 +735,7 @@ async function route() {
   page().replaceChildren(h("div.status", "Chargement…"));
   try {
     if (name === "library") await renderLibrary(arg);
+    else if (name === "libraries") await renderLibraries();
     else if (name === "item") await renderItem(arg);
     else if (name === "genre") renderGenre(arg);
     else if (name === "person") await renderPerson(arg);
@@ -667,6 +760,9 @@ function start() {
 }
 
 if (native()) document.body.classList.add("tv");
+// iPhone / iPad (iPadOS says "Macintosh" but has touch): bottom tab bar, the phone's
+// own video player. ?ios=1 shows that layout in another browser.
+if (isIOS() || new URLSearchParams(location.search).has("ios")) document.body.classList.add("ios");
 installNav({ onBack: () => (store.token && location.hash !== "#/home" ? app.back() : false) });
 // Android TV app: the remote's Back key comes from the native side.
 globalThis.jellyBack = () => {

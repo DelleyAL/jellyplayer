@@ -258,3 +258,173 @@ body.tv button:focus, body.tv a:focus { box-shadow: var(--focus); }
 
 /* Sections after the details header must paint above its absolute backdrop. */
 #page > section, #page > .row { position: relative; }
+
+/* -- base for the new pieces (all screens) -------------------------------------------------- */
+.tabbar { display: none; }
+.details-logo { display: block; max-width: min(460px, 80%); max-height: 140px; object-fit: contain; object-position: left; margin: 4px 0 6px; }
+.track-picks { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 12px; }
+.pick { display: grid; text-align: left; gap: 1px; padding: 8px 14px; min-width: 150px; }
+.pick small { color: var(--muted); font-size: 12px; }
+.actions { display: flex; gap: 22px; margin: 6px 0 12px; }
+.action { display: grid; justify-items: center; gap: 2px; background: none; border: none; padding: 4px 6px; color: var(--text); font-size: 12px; }
+.action-icon { font-size: 22px; line-height: 1; }
+.library-list { display: grid; gap: 14px; padding: 0 var(--pad) 30px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.library { display: grid; gap: 6px; font-weight: 600; }
+.library-art { position: relative; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: var(--surface-2); }
+.library-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s; }
+.library-art img.loaded { opacity: 1; }
+.tap-play {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2;
+  background: #fff; color: #000; border: none; border-radius: 999px; font-size: 20px; font-weight: 700; padding: 16px 34px;
+}
+.overview.open { -webkit-line-clamp: unset !important; }
+
+/* == iPhone and iPad ============================================================================ */
+body.ios {
+  --pad: max(16px, env(safe-area-inset-left));
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+  padding-bottom: 0;
+}
+body.ios input { font-size: 16px; } /* below 16 px, Safari zooms in on focus */
+body.ios .topbar { display: none; }
+body.ios .tabbar {
+  display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  padding: 6px max(8px, env(safe-area-inset-left)) calc(4px + env(safe-area-inset-bottom));
+  background: rgba(18, 20, 24, .86); backdrop-filter: saturate(160%) blur(20px); -webkit-backdrop-filter: saturate(160%) blur(20px);
+  border-top: .5px solid rgba(255,255,255,.12);
+}
+body.ios.playing .tabbar { display: none; }
+.tab-item { flex: 1; display: grid; justify-items: center; gap: 2px; color: #8e9299; font-size: 10px; font-weight: 500; padding: 2px 0; }
+.tab-item.active { color: var(--accent); }
+.tab-icon svg { width: 25px; height: 25px; fill: currentColor; display: block; }
+body.ios #page { padding-bottom: calc(66px + env(safe-area-inset-bottom)); min-height: 100vh; }
+body.ios #page > * { animation: none; }
+
+/* large titles, like the system apps */
+body.ios .page-head { padding: calc(14px + env(safe-area-inset-top)) var(--pad) 10px; }
+body.ios .page-head h1 { font-size: 32px; font-weight: 800; letter-spacing: -.02em; }
+body.ios .pill { font-size: 14px; padding: 6px 12px; }
+
+/* touch: no sticky hover zoom */
+body.ios .card:hover .art { transform: none; box-shadow: none; }
+body.ios .card:active .art { transform: scale(.97); }
+body.ios button:active { opacity: .7; }
+body.ios :focus-visible { box-shadow: none; }
+
+/* buttons */
+body.ios button.primary.play { background: #fff; border-color: #fff; color: #000; font-size: 17px; font-weight: 700; border-radius: 10px; padding: 12px 22px; }
+body.ios .secondary { background: rgba(255,255,255,.14); border: none; border-radius: 10px; font-weight: 600; }
+body.ios .pick { background: rgba(255,255,255,.08); border: none; border-radius: 10px; }
+
+/* menus become bottom sheets */
+body.ios .modal { place-items: end center; padding: 0; }
+body.ios .menu { width: min(560px, 100%); border-radius: 16px 16px 0 0; border: none; padding-bottom: env(safe-area-inset-bottom); max-height: 75vh; animation: sheet .22s ease; }
+body.ios .menu-item { padding: 14px 12px; font-size: 16px; }
+@keyframes sheet { from { transform: translateY(40%); opacity: .4; } }
+
+/* hero: full bleed, under the status bar */
+body.ios .hero-shade {
+  background: linear-gradient(0deg, var(--bg) 0%, rgba(15,17,21,.72) 28%, rgba(15,17,21,0) 62%),
+              linear-gradient(180deg, rgba(0,0,0,.45) 0%, rgba(0,0,0,0) 18%);
+}
+body.ios .hero-info { animation: none; }
+body.ios .hero .buttons button { border-radius: 10px; font-weight: 700; }
+body.ios .hero .buttons button.primary { background: #fff; border-color: #fff; color: #000; }
+body.ios .hero .buttons button:not(.primary) { background: rgba(255,255,255,.18); border: none; }
+
+body.ios .row { margin: 18px 0 8px; }
+body.ios .row-head h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+body.ios .row-track { scroll-snap-type: x mandatory; }
+
+body.ios .settings h3 { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
+
+/* -- iPhone (portrait and landscape phones) ------------------------------------------------- */
+@media (max-width: 700px) {
+  body.ios .hero { height: min(68vh, 580px); }
+  body.ios .hero-info { left: var(--pad); right: var(--pad); bottom: 34px; width: auto; text-align: center; display: grid; justify-items: center; }
+  body.ios .hero-info h1 { font-size: 30px; }
+  body.ios .hero-logo { max-width: 72%; max-height: 104px; margin: 0 auto 8px; }
+  body.ios .hero-tagline, body.ios .hero-overview { display: none; }
+  body.ios .hero .meta { font-size: 13px; }
+  body.ios .hero .buttons { justify-content: center; width: 100%; gap: 10px; margin: 12px 0 0; flex-wrap: nowrap; }
+  body.ios .hero .buttons button { flex: 1; max-width: 170px; padding: 11px 10px; font-size: 16px; }
+  body.ios .hero-dots { left: 0; right: 0; justify-content: center; bottom: 12px; }
+  body.ios .dot { width: 6px; height: 6px; }
+
+  body.ios .row-head { padding: 0 var(--pad) 6px; }
+  body.ios .row-track { gap: 10px; padding: 4px var(--pad) 8px; }
+  body.ios .card-poster { width: 112px; }
+  body.ios .card-thumb { width: 260px; }
+  body.ios .card-person { width: 84px; }
+  body.ios .art-person { width: 84px; height: 84px; }
+  body.ios .card-person .card-title, body.ios .card-person .card-sub { max-width: 84px; }
+  body.ios .art { border-radius: 8px; }
+  body.ios .card-title { font-size: 13px; font-weight: 600; margin-top: 2px; }
+  body.ios .card-sub { font-size: 12px; }
+  body.ios .placeholder { font-size: 26px; }
+  body.ios .badge { min-width: 20px; height: 20px; font-size: 11px; top: 4px; right: 4px; }
+
+  body.ios .grid { grid-template-columns: repeat(3, 1fr); gap: 16px 10px; }
+  body.ios .grid .card-thumb { grid-column: span 3; }
+  body.ios .library-list { grid-template-columns: 1fr; }
+
+  /* details: picture on top, then a centred column, full-width play button */
+  body.ios .details { min-height: 0; }
+  body.ios .details-bg { position: relative; inset: auto; height: auto; aspect-ratio: 4 / 3; max-height: 56vh; }
+  body.ios .details-bg::after { background: linear-gradient(0deg, var(--bg) 2%, rgba(15,17,21,.35) 45%, rgba(15,17,21,0) 70%), linear-gradient(180deg, rgba(0,0,0,.4), rgba(0,0,0,0) 22%); }
+  body.ios .details-body { display: block; padding: 0 var(--pad); margin-top: -96px; }
+  body.ios .details-poster { display: none; }
+  body.ios .details-info { display: grid; justify-items: center; text-align: center; }
+  body.ios .details-logo { object-position: center; max-width: 78%; max-height: 96px; margin: 0 auto 6px; }
+  body.ios .details-info h1 { font-size: 26px; }
+  body.ios .series-link { font-size: 15px; font-weight: 600; }
+  body.ios .tagline { font-size: 14px; }
+  body.ios .details-info .meta { font-size: 13px; }
+  body.ios .chips { justify-content: center; gap: 6px; margin-top: 8px; }
+  body.ios .chip { font-size: 12px; padding: 3px 10px; }
+  body.ios .main-buttons { display: grid; width: 100%; gap: 8px; margin: 16px 0 10px; }
+  body.ios .main-buttons button { width: 100%; }
+  body.ios .track-picks { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 6px; }
+  body.ios .pick { min-width: 0; }
+  body.ios .pick span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
+  body.ios .actions { justify-content: center; gap: 34px; margin: 6px 0 8px; }
+  body.ios .overview { text-align: left; font-size: 15px; line-height: 1.45; color: #d9dbe0; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin: 6px 0; }
+  body.ios .credits { text-align: left; justify-self: start; font-size: 13px; }
+
+  /* episodes: thumbnail left, title and length right, summary below */
+  body.ios .tabs { padding: 4px var(--pad) 12px; }
+  body.ios .tab { font-size: 14px; padding: 6px 14px; }
+  body.ios .episodes { gap: 18px; }
+  body.ios .episode { display: block; }
+  body.ios .episode .card-thumb {
+    width: 100%; display: grid; grid-template-columns: 148px 1fr; column-gap: 12px; align-items: center;
+  }
+  body.ios .episode .art { grid-row: span 2; }
+  body.ios .episode .card-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; align-self: end; font-size: 14px; }
+  body.ios .episode .card-sub { align-self: start; }
+  body.ios .episode-overview { font-size: 13px; margin-top: 6px; -webkit-line-clamp: 3; }
+
+  body.ios input.search { margin-bottom: 12px; }
+  body.ios .toast { bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+
+/* -- iPad ---------------------------------------------------------------------------------- */
+@media (min-width: 701px) {
+  body.ios { --pad: max(28px, env(safe-area-inset-left)); }
+  body.ios .tab-item { grid-auto-flow: column; gap: 8px; align-items: center; font-size: 13px; justify-content: center; }
+  body.ios .tabbar { justify-content: center; padding-top: 8px; }
+  body.ios .tab-item { flex: 0 1 190px; }
+  body.ios .tab-icon svg { width: 22px; height: 22px; }
+  body.ios #page { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  body.ios .hero { height: min(62vh, 680px); }
+  body.ios .hero-info { bottom: 56px; }
+  body.ios .card-poster { width: 150px; }
+  body.ios .card-thumb { width: 300px; }
+  body.ios .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 22px 16px; }
+  body.ios .details-body { padding-top: calc(56px + env(safe-area-inset-top)); }
+  body.ios .details-poster { width: 260px; }
+  body.ios .main-buttons button { min-width: 220px; }
+  body.ios .overview { font-size: 16px; max-width: 720px; }
+  body.ios .episode .card-thumb { width: 300px; }
+}
