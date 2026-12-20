@@ -307,6 +307,9 @@ async function playNative(app, item, opts) {
       audioIndex,
       subtitleIndex,
       streams,
+      // French track names for the native menus (same as the PC app)
+      audio: audioOptions(full.MediaSources?.[0] || {}),
+      subtitles: subtitleOptions(full.MediaSources?.[0] || {}),
       segments: segments
         .filter((s) => SKIP_TYPES[s.Type])
         .map((s) => ({ label: SKIP_TYPES[s.Type], start: ticksToSeconds(s.StartTicks), end: ticksToSeconds(s.EndTicks) })),
