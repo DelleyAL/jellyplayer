@@ -464,3 +464,7 @@ body.ios .player-info { display: none; }
   body.ios .player-info .pick span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 14px; }
   body.ios .player-info .overview { font-size: 14px; line-height: 1.45; color: #d9dbe0; margin-top: 6px; }
 }
+
+/* banner swipe: vertical moves still scroll the page */
+.hero { touch-action: pan-y; }
+.hero-bg, .hero-info { transition: transform .25s ease; }
