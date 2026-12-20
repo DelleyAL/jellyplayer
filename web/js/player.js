@@ -58,7 +58,9 @@ export async function playItem(app, item, opts = {}) {
   const subBtn = h("button.pill", { on: { click: () => pickSubtitle() } }, "Sous-titres");
   const backBtn = h("button.pill", { on: { click: () => app.back() } }, "‹ Retour");
   const status = h("div.player-status");
-  const bar = h("div.player-bar", backBtn, title, h("span.grow"), audioBtn, subBtn);
+  // iPhone / iPad: the system full-screen player (AirPlay, picture in picture).
+  const fullBtn = h("button.pill", { title: "Plein écran", "aria-label": "Plein écran", on: { click: () => enterFull() } }, "⛶");
+  const bar = h("div.player-bar", backBtn, title, h("span.grow"), audioBtn, subBtn, isIOS() ? fullBtn : null);
   const tapToPlay = h(
     "button.tap-play.hidden",
     {
@@ -67,18 +69,20 @@ export async function playItem(app, item, opts = {}) {
           tapToPlay.classList.add("hidden");
           if (stopped) return;
           video.play().catch(() => {});
-          if (isIPhone() && video.webkitEnterFullscreen) {
-            try {
-              video.webkitEnterFullscreen();
-            } catch {
-              /* stays inline */
-            }
-          }
+          if (isIPhone()) enterFull();
         },
       },
     },
     "▶ Lecture",
   );
+  function enterFull() {
+    try {
+      if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+      else video.requestFullscreen?.();
+    } catch {
+      /* stays in the page */
+    }
+  }
   const root = h("div.player", { class: ios ? "ios-player" : undefined, "data-own-keys": true }, video, bar, skipBtn, tapToPlay, status);
   page.replaceChildren(root);
   document.body.classList.add("playing");
@@ -164,8 +168,8 @@ export async function playItem(app, item, opts = {}) {
     status.textContent = "";
     // Safari may refuse to start without a fresh tap (the « Lecture » tap was before the
     // server's answer): then a big button starts it, and opens the full-screen player.
-    if (ios) tapToPlay.classList.remove("hidden"); // a fresh tap: needed for full screen
-    else video.play().catch(() => tapToPlay.classList.remove("hidden"));
+    // Safari may refuse to start without a fresh tap: then a big button starts it.
+    video.play().catch(() => tapToPlay.classList.remove("hidden"));
   }
 
   function showSubtitle(index) {

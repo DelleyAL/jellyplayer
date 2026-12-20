@@ -54,18 +54,18 @@ const app = {
   stopPlayback: null,
   back() {
     if (history.length > 1) history.back();
-    else location.hash = "#/home";
+    else go("#/home");
     return true;
   },
   replace(route) {
     if (route.startsWith("#/play/")) pendingPlay = pendingPlay || {};
-    location.replace(route);
+    go(route, { replace: true });
   },
   open(item) {
-    if (PERSON_TYPES.has(item.Type)) location.hash = `#/person/${item.Id}`;
+    if (PERSON_TYPES.has(item.Type)) go(`#/person/${item.Id}`);
     else if (["CollectionFolder", "UserView", "Folder", "BoxSet", "Playlist"].includes(item.Type))
-      location.hash = `#/library/${item.Id}`;
-    else location.hash = `#/item/${item.Id}`;
+      go(`#/library/${item.Id}`);
+    else go(`#/item/${item.Id}`);
   },
 };
 
@@ -78,6 +78,28 @@ function makeClient() {
   });
   globalThis.JellyNative?.setServer?.(store.serverUrl || "");
 }
+
+// -- navigation ----------------------------------------------------------------------------
+// Pages change with history.pushState, never by setting location.hash: in the iPhone Home
+// Screen app (iOS 27), a hash change reloads the whole page about 300 ms later, which
+// stopped every film before it started. pushState does not.
+
+function go(hash, { replace = false } = {}) {
+  if (replace) history.replaceState(null, "", hash);
+  else if (hash !== location.hash) history.pushState(null, "", hash);
+  route();
+}
+
+document.addEventListener(
+  "click",
+  (ev) => {
+    const a = ev.target.closest && ev.target.closest('a[href^="#/"]');
+    if (!a || ev.defaultPrevented || ev.button > 0 || ev.metaKey || ev.ctrlKey) return;
+    ev.preventDefault();
+    go(a.getAttribute("href"));
+  },
+  true,
+);
 
 // -- shell -------------------------------------------------------------------------------
 
@@ -350,7 +372,7 @@ async function renderHome() {
           c
             .items({ recursive: true, includeItemTypes: ["Movie", "Series"], genres: [g], sortBy: ["Random"], limit: 20, filters: ["IsUnplayed"] })
             .then((r) => r.Items),
-          { more: () => (location.hash = `#/genre/${encodeURIComponent(g)}`) },
+          { more: () => go(`#/genre/${encodeURIComponent(g)}`) },
         ),
       );
     }
@@ -697,7 +719,7 @@ function renderSettings() {
 
 function startPlay(item, opts) {
   pendingPlay = opts;
-  location.hash = `#/play/${item.Id}`;
+  go(`#/play/${item.Id}`);
 }
 let pendingPlay = null;
 
@@ -705,7 +727,7 @@ async function renderPlay(id) {
   // Reached by « back », « forward » or a reload, not by a « Lecture » button: show the
   // item's page instead of starting again (that made « Retour » loop on the player).
   if (!pendingPlay) {
-    location.replace(`#/item/${id}`);
+    go(`#/item/${id}`, { replace: true });
     return;
   }
   const opts = pendingPlay;
@@ -768,8 +790,9 @@ async function route() {
 function start() {
   makeClient();
   shell();
-  window.onhashchange = route;
-  if (!location.hash || location.hash === "#/") location.replace("#/home");
+  // Back / forward (and an address typed by hand) come as popstate.
+  window.onpopstate = route;
+  if (!location.hash || location.hash === "#/") history.replaceState(null, "", "#/home");
   route();
 }
 
