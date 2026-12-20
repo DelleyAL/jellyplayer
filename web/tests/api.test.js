@@ -72,6 +72,8 @@ test("profile: HEVC copied in HLS, text subtitles as external files", () => {
   assert.equal(hls.VideoCodec, "hevc,h264");
   assert.equal(hls.AudioCodec, "aac,ac3,eac3");
   assert.ok(p.SubtitleProfiles.every((s) => s.Method === "External"));
+  // WebVTT only: with SRT listed, the server sends SRT, which <track> cannot read
+  assert.deepEqual(p.SubtitleProfiles.map((s) => s.Format), ["vtt"]);
   // without HEVC support the server must not be told to copy it
   assert.equal(buildProfile({ h264: true, aac: true }).TranscodingProfiles[0].VideoCodec, "h264");
 });

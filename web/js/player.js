@@ -155,6 +155,7 @@ export async function playItem(app, item, opts = {}) {
     }
 
     video.replaceChildren();
+    const names = new Map(subtitleOptions(source).map((o) => [o.index, o.label]));
     for (const s of source.MediaStreams || []) {
       if (s.Type !== "Subtitle" || s.DeliveryMethod !== "External" || !s.DeliveryUrl) continue;
       video.append(
@@ -162,7 +163,7 @@ export async function playItem(app, item, opts = {}) {
           kind: "subtitles",
           src: client.absolute(s.DeliveryUrl),
           srclang: s.Language || "und",
-          label: String(s.Index),
+          label: names.get(s.Index) || s.Language || `Piste ${s.Index}`, // shown in the iPhone's menu
           "data-index": s.Index,
         }),
       );

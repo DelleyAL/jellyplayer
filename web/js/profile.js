@@ -5,7 +5,7 @@
 // - Otherwise (MKV, DTS, TrueHD…) the server re-packages it as HLS: the video stream is
 //   copied untouched, only the container changes and, if needed, the audio is converted
 //   (cheap). HEVC is listed in the HLS codecs so it is copied, not converted to H.264.
-// - Text subtitles are sent as WebVTT files (cheap). Image subtitles (PGS) would have to be
+// - Text subtitles are converted by the server to WebVTT files (cheap). Image subtitles (PGS) would have to be
 //   burnt into the video (heavy): they are offered with a warning only.
 
 const MAX_BITRATE = 200_000_000;
@@ -66,13 +66,10 @@ export function buildProfile(codecs) {
     ],
     ContainerProfiles: [],
     CodecProfiles: [],
-    SubtitleProfiles: [
-      { Format: "vtt", Method: "External" },
-      { Format: "srt", Method: "External" },
-      { Format: "subrip", Method: "External" },
-      { Format: "ass", Method: "External" },
-      { Format: "ssa", Method: "External" },
-    ],
+    // WebVTT only: <track> (and the iPhone's own player) reads nothing else. Listing SRT or
+    // ASS made the server send them as they are, and the subtitles stayed empty; with VTT
+    // alone it converts every text subtitle to VTT (cheap, the video is untouched).
+    SubtitleProfiles: [{ Format: "vtt", Method: "External" }],
   };
 }
 
