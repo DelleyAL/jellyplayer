@@ -9,6 +9,7 @@ import {
   chooseStreams,
   episodeCode,
   fmtTime,
+  isImageSubtitle,
   isPlayed,
   metaLine,
   peopleLine,
@@ -510,6 +511,9 @@ async function renderItem(id) {
   const trackRow = h("div.track-picks");
   if (playable && source) {
     [picks.audioIndex, picks.subtitleIndex] = chooseStreams(source.MediaStreams || [], app.prefs.lang, app.prefs.subtitles);
+    // An image subtitle (PGS) would make the server re-encode the video: not by default.
+    const auto = (source.MediaStreams || []).find((st) => st.Index === picks.subtitleIndex);
+    if (auto && isImageSubtitle(auto)) picks.subtitleIndex = null;
     const audio = audioOptions(source);
     const subs = subtitleOptions(source);
     const label = (list, index) => (list.find((o) => o.index === index) || list[0] || {}).label || "—";
@@ -699,7 +703,9 @@ let pendingPlay = null;
 async function renderPlay(id) {
   const opts = pendingPlay || {};
   pendingPlay = null;
+  const here = location.hash;
   const item = await app.client.item(id);
+  if (location.hash !== here) return; // left while loading
   if (opts.startSeconds === undefined) {
     const at = resumeSeconds(item);
     if (at > 0) {
@@ -708,6 +714,7 @@ async function renderPlay(id) {
         { label: "Depuis le début", value: 0 },
       ]);
       if (v === undefined) return app.back();
+      if (location.hash !== here) return;
       opts.startSeconds = v;
     }
   }
@@ -716,7 +723,7 @@ async function renderPlay(id) {
     history.replaceState(null, "", `#/item/${id}`);
     route();
   }
-  app.stopPlayback = await playItem(app, item, opts);
+  await playItem(app, item, opts); // sets app.stopPlayback at once
 }
 
 // -- router --------------------------------------------------------------------------------

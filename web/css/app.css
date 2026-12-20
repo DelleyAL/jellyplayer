@@ -428,3 +428,17 @@ body.ios .settings h3 { color: var(--muted); font-size: 13px; text-transform: up
   body.ios .overview { font-size: 16px; max-width: 720px; }
   body.ios .episode .card-thumb { width: 300px; }
 }
+
+/* iPhone / iPad player: our bar is a strip on top, the video (with the system controls)
+   fills the rest, so nothing of ours sits over the system controls. */
+body.ios .player { display: flex; flex-direction: column; }
+body.ios .player .player-bar {
+  position: static; order: -1; opacity: 1; flex: none; background: #000;
+  padding: calc(6px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 6px max(10px, env(safe-area-inset-left));
+  gap: 8px;
+}
+body.ios .player .player-bar .pill { font-size: 15px; padding: 7px 12px; white-space: nowrap; }
+body.ios .player .player-title { font-size: 15px; min-width: 0; flex: 1; }
+body.ios .player .player-bar .grow { display: none; }
+body.ios .player video { flex: 1; min-height: 0; height: auto; }
+body.ios .player .skip { bottom: calc(70px + env(safe-area-inset-bottom)); }

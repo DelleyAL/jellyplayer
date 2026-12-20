@@ -37,15 +37,12 @@ export async function playItem(app, item, opts = {}) {
   if (native()) return playNative(app, item, opts);
 
   const page = document.querySelector("#page");
-  // iPhone: no playsinline, so the video opens in the phone's own full-screen player
-  // (AirPlay, picture in picture, subtitles from the <track> elements). iPad: inline with
-  // the native controls, full screen on request. Elsewhere: inline.
+  // iPhone / iPad: the video plays in the page with the system controls, under our bar
+  // (never under it), and the « Lecture » tap opens the system full-screen player.
   const ios = isIOS();
   const video = h("video", { controls: true, autoplay: true, preload: "auto" });
-  if (!isIPhone()) {
-    video.playsInline = true;
-    video.setAttribute("webkit-playsinline", "");
-  }
+  video.playsInline = true;
+  video.setAttribute("webkit-playsinline", "");
   const profile = buildProfile(probeCodecs(video));
   setTitle(playbackTitle(item));
 
@@ -68,8 +65,9 @@ export async function playItem(app, item, opts = {}) {
       on: {
         click: () => {
           tapToPlay.classList.add("hidden");
+          if (stopped) return;
           video.play().catch(() => {});
-          if (ios && video.webkitEnterFullscreen) {
+          if (isIPhone() && video.webkitEnterFullscreen) {
             try {
               video.webkitEnterFullscreen();
             } catch {
@@ -82,12 +80,11 @@ export async function playItem(app, item, opts = {}) {
     "▶ Lecture",
   );
   const root = h("div.player", { class: ios ? "ios-player" : undefined, "data-own-keys": true }, video, bar, skipBtn, tapToPlay, status);
-  // Leaving the phone's full-screen player (« Terminé ») leaves playback.
-  video.addEventListener("webkitendfullscreen", () => {
-    if (!stopped && !video.ended) app.back();
-  });
   page.replaceChildren(root);
   document.body.classList.add("playing");
+  // Known to the app before anything is awaited: « Retour » while the server is still
+  // answering stops this playback instead of letting it start later behind the page.
+  app.stopPlayback = stop;
 
   const position = () => video.currentTime || 0;
   const body = () => ({ ...session, positionTicks: secondsToTicks(position()), isPaused: video.paused });
@@ -102,6 +99,7 @@ export async function playItem(app, item, opts = {}) {
       subtitleIndex: subtitleIndex ?? -1,
       startTicks: secondsToTicks(startSeconds),
     });
+    if (stopped) return;
     source = (info.MediaSources || []).find((s) => !mediaSourceId || s.Id === mediaSourceId) || info.MediaSources?.[0];
     if (!source) throw new Error("Aucune source média pour cet élément");
     const method = playMethod(source);
@@ -115,7 +113,17 @@ export async function playItem(app, item, opts = {}) {
       audioIndex: audioIndex ?? source.DefaultAudioStreamIndex,
       subtitleIndex: subtitleIndex ?? null,
     };
-    if (method === "Transcode") toast("Le serveur doit convertir la vidéo : la lecture peut saccader.", 6000);
+    if (method === "Transcode") {
+      const v = (source.MediaStreams || []).find((st) => st.Type === "Video");
+      const codec = (v?.Codec || "").toLowerCase();
+      const unsupported = codec && !profile.DirectPlayProfiles[0].VideoCodec.split(",").includes(codec);
+      toast(
+        unsupported
+          ? `Vidéo en ${codec.toUpperCase()}, que cet appareil ne lit pas : le serveur la convertit, la lecture peut saccader.`
+          : "Le serveur doit convertir la vidéo : la lecture peut saccader.",
+        7000,
+      );
+    }
 
     video.replaceChildren();
     for (const s of source.MediaStreams || []) {
@@ -150,12 +158,14 @@ export async function playItem(app, item, opts = {}) {
       video.addEventListener("loadedmetadata", ok);
       video.addEventListener("error", ko);
     });
+    if (stopped) return;
     if (startSeconds) video.currentTime = startSeconds;
     showSubtitle(session.subtitleIndex);
     status.textContent = "";
     // Safari may refuse to start without a fresh tap (the « Lecture » tap was before the
     // server's answer): then a big button starts it, and opens the full-screen player.
-    video.play().catch(() => tapToPlay.classList.remove("hidden"));
+    if (ios) tapToPlay.classList.remove("hidden"); // a fresh tap: needed for full screen
+    else video.play().catch(() => tapToPlay.classList.remove("hidden"));
   }
 
   function showSubtitle(index) {
@@ -231,6 +241,7 @@ export async function playItem(app, item, opts = {}) {
     clearInterval(timer);
     window.removeEventListener("pagehide", stop);
     await report((b) => client.reportStopped(b));
+    video.pause();
     video.removeAttribute("src");
     video.load();
     document.body.classList.remove("playing");
@@ -272,6 +283,7 @@ export async function playItem(app, item, opts = {}) {
 
   try {
     const full = item.MediaSources ? item : await client.item(item.Id);
+    if (stopped) return stop;
     const streams = full.MediaSources?.[0]?.MediaStreams || [];
     let [audioIndex, subtitleIndex] = chooseStreams(streams, prefs.lang, prefs.subtitles);
     if (opts.audioIndex !== undefined) audioIndex = opts.audioIndex;
@@ -283,6 +295,7 @@ export async function playItem(app, item, opts = {}) {
       toast("Sous-titres image non affichés (ils demanderaient une conversion au serveur).", 6000);
     }
     await load({ startSeconds: opts.startSeconds || 0, audioIndex, subtitleIndex, mediaSourceId: opts.mediaSourceId });
+    if (stopped) return stop;
     report((b) => client.reportStart(b));
     timer = setInterval(() => report((b) => client.reportProgress(b)), PROGRESS_EVERY_MS);
     video.focus();
