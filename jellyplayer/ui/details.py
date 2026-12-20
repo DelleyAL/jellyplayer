@@ -34,6 +34,7 @@ from jellyplayer.ui.labels import (
     meta_line,
     remaining_label,
     resume_seconds,
+    secondary_subtitles,
     source_label,
     subtitle_options,
 )
@@ -352,7 +353,15 @@ class DetailsPage(InfoPage):
             return
         for label, index in audio_options(src):
             self.audio_combo.addItem(label, index)
+        secondary = secondary_subtitles(src)
+        header_added = False
         for label, sub_index in subtitle_options(src):
+            if sub_index in secondary and not header_added:  # sorted last
+                header_added = True
+                self.subtitle_combo.insertSeparator(self.subtitle_combo.count())
+                self.subtitle_combo.addItem("Autres langues")
+                header = self.subtitle_combo.model().item(self.subtitle_combo.count() - 1)
+                header.setEnabled(False)
             self.subtitle_combo.addItem(label, sub_index)
         prefs = self.session.cfg.prefs
         lang = "vf" if prefs.get("lang") == "vf" else "vo"

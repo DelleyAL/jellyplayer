@@ -225,7 +225,7 @@ def test_embedded_playback_uses_own_controls() -> None:
     assert ("duration", 3000.0) in props
     menu = menus[0]
     assert [label for label, _ in menu.subtitles][0] == "Aucun"
-    assert menu.audio == [("Français - E-AC3 5.1", 2), ("English - TrueHD 7.1", 3)]
+    assert menu.audio == [("Français", 2), ("Anglais — TrueHD", 3)]
     # what mpv reports as selected (the fake mpv's track list), as Jellyfin indexes
     assert (menu.audio_index, menu.subtitle_index) == (2, 4)
 

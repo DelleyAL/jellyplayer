@@ -23,7 +23,12 @@ from jellyplayer.api import SUBTITLE_FORMATS, JellyfinClient, JellyfinError, tic
 from jellyplayer.player import Event, ExternalSub, PlaybackState, PlayerHandle
 from jellyplayer.segments import Zone, ZoneKind, episode_zones
 from jellyplayer.tracks import choose_streams, mpv_track_id, selected_jellyfin_index
-from jellyplayer.ui.labels import audio_options, playback_title, subtitle_options
+from jellyplayer.ui.labels import (
+    audio_options,
+    playback_title,
+    secondary_subtitles,
+    subtitle_options,
+)
 
 log = logging.getLogger(__name__)
 
@@ -61,6 +66,8 @@ class TrackMenu:
     subtitles: list[tuple[str, int | None]]  # ("Aucun", None) first
     audio_index: int | None = None  # selected Jellyfin stream indexes
     subtitle_index: int | None = None
+    # Subtitles in other languages, grouped under « Autres langues… ».
+    secondary: frozenset[int] = frozenset()
 
 
 class TrackSwitch:
@@ -229,7 +236,9 @@ def run_playback(
         else None
     )
     state = PlaybackState(position=req.start)
-    menu = TrackMenu(audio_options(src), subtitle_options(src))
+    menu = TrackMenu(
+        audio_options(src), subtitle_options(src), secondary=frozenset(secondary_subtitles(src))
+    )
 
     def on_event(event: Event, st: PlaybackState) -> None:
         reporter(event, st)
@@ -239,7 +248,13 @@ def run_playback(
             menu.audio_index = selected_jellyfin_index(streams, st.tracks, "audio", external)
             menu.subtitle_index = selected_jellyfin_index(streams, st.tracks, "sub", external)
             on_tracks(
-                TrackMenu(menu.audio, menu.subtitles, menu.audio_index, menu.subtitle_index),
+                TrackMenu(
+                    menu.audio,
+                    menu.subtitles,
+                    menu.audio_index,
+                    menu.subtitle_index,
+                    menu.secondary,
+                ),
                 TrackSwitch(streams, external, st),
             )
 

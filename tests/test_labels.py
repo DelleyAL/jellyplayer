@@ -52,21 +52,86 @@ SOURCE = {
         {"Index": 0, "Type": "Subtitle", "Language": "fre", "Codec": "subrip",
          "IsExternal": True},
         {"Index": 1, "Type": "Video"},
-        {"Index": 2, "Type": "Audio", "DisplayTitle": "Français - AC3 5.1"},
-        {"Index": 3, "Type": "Audio", "DisplayTitle": "English - DTS", "IsDefault": True},
-        {"Index": 4, "Type": "Subtitle", "DisplayTitle": "Français - PGS", "IsForced": True},
+        {"Index": 2, "Type": "Audio", "Language": "fre", "Codec": "ac3", "Channels": 6,
+         "DisplayTitle": "VFF AC3 5.1 - French - Dolby Digital", "Title": "VFF AC3 5.1"},
+        {"Index": 3, "Type": "Audio", "Language": "eng", "Codec": "dts", "Profile": "DTS-HD MA",
+         "Channels": 8, "IsDefault": True},
+        {"Index": 4, "Type": "Audio", "Language": "eng", "Codec": "ac3", "Channels": 2,
+         "Title": "АС3 2.0 @ 192 kbps - Commentary with Director"},
+        {"Index": 5, "Type": "Subtitle", "Language": "fre", "Codec": "PGSSUB", "IsForced": True,
+         "DisplayTitle": "Français - Par défaut - PGSSUB"},
+        {"Index": 6, "Type": "Subtitle", "Language": "rus", "Codec": "subrip",
+         "Title": "Forced", "DisplayTitle": "Forced - Russian - Par défaut - SUBRIP"},
+        {"Index": 7, "Type": "Subtitle", "Language": "fre", "Codec": "subrip",
+         "Title": "Canadian", "DisplayTitle": "Canadian - French - SUBRIP"},
+        {"Index": 8, "Type": "Subtitle", "Language": "eng", "Codec": "subrip", "Title": "SDH"},
+        {"Index": 9, "Type": "Subtitle", "Language": "eng", "Codec": "PGSSUB", "Title": "SDH"},
+        {"Index": 10, "Type": "Subtitle", "Language": "zho", "Codec": "subrip"},
+        {"Index": 11, "Type": "Subtitle", "Language": "zho", "Codec": "subrip"},
     ],
 }
 
 
-def test_track_options() -> None:
-    assert lb.audio_options(SOURCE) == [("Français - AC3 5.1", 2), ("English - DTS", 3)]
-    assert lb.subtitle_options(SOURCE) == [
-        ("Aucun", None),
-        ("Français — SUBRIP (externe)", 0),
-        ("Français - PGS (forcé)", 4),
+def test_audio_names_are_french_without_codec_noise() -> None:
+    assert lb.audio_options(SOURCE) == [
+        ("Français — 5.1", 2),
+        ("Anglais — 7.1 DTS-HD", 3),
+        ("Anglais — commentaire — Stéréo", 4),
     ]
 
+
+def test_subtitle_names_regions_and_duplicates() -> None:
+    assert lb.subtitle_options(SOURCE) == [
+        ("Aucun", None),
+        ("Français — complet — externe", 0),  # « complet »: a forced French track exists
+        ("Français — forcé", 5),
+        ("Français (Canada) — complet", 7),  # region shown: two French variants
+        ("Anglais — SDH — texte", 8),  # same name otherwise: text / image
+        ("Anglais — SDH — image", 9),
+        ("Chinois (1)", 10),
+        ("Chinois (2)", 11),
+        ("Russe — forcé", 6),
+    ]
+    assert lb.secondary_subtitles(SOURCE) == set()  # only 3 other-language tracks
+
+
+def test_many_languages_go_under_other_languages() -> None:
+    langs = ["ara", "ces", "dan", "fin", "ell"]
+    source = {"MediaStreams": [
+        {"Index": 0, "Type": "Audio", "Language": "jpn"},
+        {"Index": 1, "Type": "Subtitle", "Language": "jpn"},
+        {"Index": 2, "Type": "Subtitle", "Language": "fre"},
+        *({"Index": 3 + n, "Type": "Subtitle", "Language": code} for n, code in enumerate(langs)),
+    ]}
+    names = [label for label, _ in lb.subtitle_options(source)]
+    assert names == ["Aucun", "Français", "Japonais",
+                     "Arabe", "Danois", "Finnois", "Grec", "Tchèque"]
+    assert lb.secondary_subtitles(source) == {3, 4, 5, 6, 7}
+
+
+def test_unknown_language() -> None:
+    track = {"Index": 1, "Type": "Audio", "Language": "und", "Codec": "aac", "Channels": 2,
+             "Title": "GPAC ISO Audio Handler"}
+    assert lb.audio_options({"MediaStreams": [track]}) == [("Langue inconnue — Stéréo", 1)]
+
+
+def test_ratings_tagline_people_trailers() -> None:
+    item = {
+        "CommunityRating": 6.84, "CriticRating": 72, "Taglines": ["", "Un héros naît"],
+        "People": [{"Name": "Marc Webb", "Type": "Director"},
+                   {"Name": "Andrew Garfield", "Type": "Actor", "Role": "Peter Parker"}],
+        "RemoteTrailers": [
+            {"Name": "Trailer 1", "Url": "https://y/1"},
+            {"Name": "Bande annonce 2 - VF", "Url": "https://y/2"},
+            {"Name": "doublon", "Url": "https://y/2"},
+        ],
+    }
+    assert lb.ratings(item) == ["★ 6.8", "🍅 72 %"]
+    assert lb.tagline(item) == "Un héros naît"
+    assert lb.people_line(item, ("Director",)) == "Marc Webb"
+    assert [p["Name"] for p in lb.cast(item)] == ["Andrew Garfield"]
+    assert lb.trailers(item) == [("Bande annonce 2 - VF", "https://y/2"),
+                                 ("Trailer 1", "https://y/1")]
 
 
 def test_next_episode_skips_specials() -> None:
