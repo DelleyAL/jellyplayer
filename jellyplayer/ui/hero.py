@@ -305,5 +305,6 @@ class HeroBanner(QWidget):
         if len(self.items) > 1:
             p.setPen(Qt.PenStyle.NoPen)
             for i, r in enumerate(self._dot_rects()):
-                p.setBrush(QColor(theme.TEXT) if i == self.index else QColor(255, 255, 255, 90))
+                on = i == self.index
+                p.setBrush(QColor(theme.DARK.text) if on else QColor(255, 255, 255, 90))
                 p.drawEllipse(r.center(), DOT / 2, DOT / 2)

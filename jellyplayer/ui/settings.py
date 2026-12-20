@@ -24,6 +24,12 @@ HWDEC_CHOICES: list[tuple[str, str]] = [
     ("Désactivé (processeur)", "no"),
 ]
 
+THEME_CHOICES: list[tuple[str, str]] = [
+    ("Système", "system"),
+    ("Sombre", "dark"),
+    ("Clair", "light"),
+]
+
 
 class SettingsDialog(QDialog):
     def __init__(self, cfg: config.Config, parent: QWidget | None = None) -> None:
@@ -70,6 +76,12 @@ class SettingsDialog(QDialog):
         subs.addWidget(hint)
         form.addRow("Sous-titres", subs)
 
+        self.theme = QComboBox()
+        for label, value in THEME_CHOICES:
+            self.theme.addItem(label, value)
+        self.theme.setCurrentIndex(max(self.theme.findData(prefs.get("theme")), 0))
+        form.addRow("Thème", self.theme)
+
         self.fullscreen = QCheckBox("Lancer la lecture en plein écran")
         self.fullscreen.setChecked(bool(prefs.get("fullscreen")))
         form.addRow("Affichage", self.fullscreen)
@@ -102,6 +114,7 @@ class SettingsDialog(QDialog):
             {
                 "lang": "vf" if self.vf.isChecked() else "vo",
                 "subtitles": self.subtitles.currentData(),
+                "theme": self.theme.currentData(),
                 "fullscreen": self.fullscreen.isChecked(),
                 "autoplay_next": self.autoplay.isChecked(),
                 "hwdec": self.hwdec.currentData(),

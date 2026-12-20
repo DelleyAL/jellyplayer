@@ -59,8 +59,9 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationDisplayName(config.APP_NAME)
     if paths.icon_path().exists():
         app.setWindowIcon(QIcon(str(paths.icon_path())))
-    theme.apply(app)
-    window = MainWindow(config.load())
+    cfg = config.load()
+    theme.apply(app, str(cfg.prefs.get("theme", "system")))
+    window = MainWindow(cfg)
     window.show()
     code = app.exec()
     workers.shutdown()
