@@ -344,15 +344,10 @@ function heroBanner(items) {
   el.addEventListener("mouseleave", () => restart(i));
   el.addEventListener("focusin", () => clearInterval(timer));
 
-  // Swipe (iPhone / iPad): left = next, right = previous; the picture follows the finger.
+  // Swipe (iPhone / iPad): left = next, right = previous. Nothing moves with the finger:
+  // the new picture fades in and the text and buttons are swapped.
   // A mostly vertical move is left to the page scroll.
   let touch = null;
-  const follow = (dx) => {
-    for (const part of [bg, info]) {
-      part.style.transition = dx ? "none" : "";
-      part.style.transform = dx ? `translateX(${dx}px)` : "";
-    }
-  };
   el.addEventListener("touchstart", (ev) => {
     const t = ev.touches[0];
     touch = { x: t.clientX, y: t.clientY, horizontal: null };
@@ -364,7 +359,6 @@ function heroBanner(items) {
     const dx = t.clientX - touch.x;
     const dy = t.clientY - touch.y;
     if (touch.horizontal === null && Math.hypot(dx, dy) > 8) touch.horizontal = Math.abs(dx) > Math.abs(dy);
-    if (touch.horizontal) follow(dx * 0.6);
   }, { passive: true });
   const endTouch = (ev) => {
     if (!touch) return;
@@ -372,7 +366,6 @@ function heroBanner(items) {
     const dx = t ? t.clientX - touch.x : 0;
     const swiped = touch.horizontal && Math.abs(dx) > 50;
     touch = null;
-    follow(0);
     if (swiped) restart(dx < 0 ? i + 1 : i - 1);
     else resume(); // a tap: leave the buttons in place so their click still happens
   };

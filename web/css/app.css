@@ -467,4 +467,3 @@ body.ios .player-info { display: none; }
 
 /* banner swipe: vertical moves still scroll the page */
 .hero { touch-action: pan-y; }
-.hero-bg, .hero-info { transition: transform .25s ease; }
