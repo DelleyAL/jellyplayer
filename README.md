@@ -84,6 +84,7 @@ du projet :
 py -3.12 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
 powershell -ExecutionPolicy Bypass -File scripts\fetch_libmpv.ps1   # télécharge vendor\libmpv-2.dll
+powershell -ExecutionPolicy Bypass -File scripts\fetch_ytdlp.ps1    # vendor\yt-dlp.exe (bandes-annonces)
 .venv\Scripts\python -m jellyplayer
 ```
 

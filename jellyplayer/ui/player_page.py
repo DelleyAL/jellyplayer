@@ -520,6 +520,7 @@ class PlayerPage(QWidget):
         self._attach(self.top_overlay)
         self.top_overlay.set_title(title)  # the bar above the video shows it otherwise
         self.controls.set_next(None)
+        self.controls.clear_tracks()  # the new file's tracks come with `set_tracks`
         self._next_episode = None
         self._controls_ready = False
         self._controls_shown = False

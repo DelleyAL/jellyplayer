@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QScrollArea,
     QTabBar,
@@ -47,8 +48,9 @@ from jellyplayer.ui.labels import (
     source_label,
     subtitle_options,
     tagline,
+    trailers,
 )
-from jellyplayer.ui.playback import PlayRequest
+from jellyplayer.ui.playback import PlayRequest, trailer_request
 from jellyplayer.ui.sections import Section
 
 Item = dict[str, Any]
@@ -201,6 +203,12 @@ class InfoPage(QScrollArea):
             root.addWidget(section)
         root.addStretch(1)
 
+        self.trailer_button = QPushButton("▶  Bande-annonce")
+        self.trailer_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.trailer_button.hide()
+        self.trailer_button.clicked.connect(self._play_trailer)
+        self.trailer_menu = QMenu(self.trailer_button)
+
         session.images.loaded.connect(self._on_image)
         self._render_header()
         if self.item.get("Type") != "Episode":
@@ -237,6 +245,15 @@ class InfoPage(QScrollArea):
         self.credits.setVisible(bool(self.credits.text()))
         if it.get("People") is not None:
             self.cast_section.set_items(cast(it))
+        self._trailers = trailers(it)
+        self.trailer_button.setVisible(bool(self._trailers))
+        self.trailer_menu.clear()
+        for name, url in self._trailers:
+            action = self.trailer_menu.addAction(name)
+            action.triggered.connect(lambda _c=False, n=name, u=url: self._start_trailer(n, u))
+        self.trailer_button.setToolTip(
+            "Plusieurs bandes-annonces : choisir" if len(self._trailers) > 1 else ""
+        )
         self.overview.setText(it.get("Overview") or "")
         self.overview.setVisible(bool(self.overview.text()))
         self._update_images()
@@ -257,6 +274,16 @@ class InfoPage(QScrollArea):
             chip.clicked.connect(lambda _c=False, g=name: self.genre_requested.emit(g))
             self.genres_layout.addWidget(chip)
         self.genres.setVisible(bool(genres))
+
+    def _play_trailer(self) -> None:
+        if len(self._trailers) > 1:
+            pos = self.trailer_button.mapToGlobal(self.trailer_button.rect().bottomLeft())
+            self.trailer_menu.popup(pos)
+        elif self._trailers:
+            self._start_trailer(*self._trailers[0])
+
+    def _start_trailer(self, name: str, url: str) -> None:
+        self._start(trailer_request(self.item, name, url))
 
     def _load_similar(self) -> None:
         client, item_id = self.session.client, self.item["Id"]
@@ -314,7 +341,8 @@ class DetailsPage(InfoPage):
         self.play_button = self._primary("▶  Lire")
         self.restart_button = QPushButton("Depuis le début")
         self.played_button = QPushButton()
-        for b in (self.play_button, self.restart_button, self.played_button):
+        for b in (self.play_button, self.restart_button, self.trailer_button,
+                  self.played_button):
             self.actions.addWidget(b)
         self.actions.addStretch(1)
         self.play_button.clicked.connect(self._play_resume)
@@ -533,6 +561,7 @@ class SeriesPage(InfoPage):
         self.next_button.hide()
         self.played_button = QPushButton()
         self.actions.addWidget(self.next_button)
+        self.actions.addWidget(self.trailer_button)
         self.actions.addWidget(self.played_button)
         self.actions.addStretch(1)
         self.next_button.clicked.connect(self._play_next)

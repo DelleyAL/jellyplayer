@@ -7,7 +7,10 @@ root = Path(SPECPATH)
 a = Analysis(
     [str(root / "jellyplayer" / "__main__.py")],
     pathex=[str(root)],
-    binaries=[(str(root / "vendor" / "libmpv-2.dll"), "vendor")],
+    binaries=[
+        (str(root / "vendor" / "libmpv-2.dll"), "vendor"),
+        (str(root / "vendor" / "yt-dlp.exe"), "vendor"),  # trailers (YouTube)
+    ],
     datas=[(str(root / "assets" / "jellyplayer.ico"), "assets")],
     hiddenimports=[],
     excludes=["tkinter", "pytest", "respx", "_pytest", "ruff"],

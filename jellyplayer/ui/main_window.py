@@ -8,11 +8,12 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
     QCursor,
+    QDesktopServices,
     QGuiApplication,
     QKeySequence,
     QMouseEvent,
@@ -496,6 +497,10 @@ class Shell(QWidget):
             self._leave_player()
 
     def _on_playback_finished(self, item: Item, state: PlaybackState) -> None:
+        if item.get("Type") == "Trailer":
+            self._pending_next = None
+            self._leave_player()
+            return
         pending, self._pending_next = self._pending_next, None
         if pending is not None and self.in_player:
             if self._pending_watched:
@@ -527,10 +532,23 @@ class Shell(QWidget):
         self._pending_next = None
         self._leave_player()
         self._show_footer("", hide_after_ms=1)
+        if item.get("Type") == "Trailer":
+            self._trailer_failed(item, message)
+            return
         QMessageBox.warning(
             self, "Lecture impossible", f"{playback_title(item)}\n\n{message}"
         )
         self._refresh_pages(None)
+
+
+    def _trailer_failed(self, item: Item, message: str) -> None:
+        box = QMessageBox(QMessageBox.Icon.Warning, "Bande-annonce indisponible",
+                          f"{item.get('Name', '')}\n\n{message}", parent=self)
+        youtube = box.addButton("Ouvrir sur YouTube", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("Fermer", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is youtube and item.get("TrailerUrl"):
+            QDesktopServices.openUrl(QUrl(item["TrailerUrl"]))
 
 
 class MainWindow(QMainWindow):

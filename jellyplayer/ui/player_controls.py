@@ -438,6 +438,10 @@ class ControlsOverlay(Overlay):
                 f"Épisode suivant : {code} · {name}" if code else f"Épisode suivant : {name}"
             )
 
+    def clear_tracks(self) -> None:
+        self._menu = None
+        self.tracks_button.setEnabled(False)
+
     def set_tracks(self, menu: Any) -> None:
         """TrackMenu from the playback controller."""
         self._menu = menu

@@ -109,12 +109,13 @@ jobs:
           python -m venv .venv
           .venv\Scripts\python -m pip install --upgrade pip
           .venv\Scripts\pip install -r requirements.txt
-      - name: Build dist\JellyPlayer (downloads libmpv-2.dll)
+      - name: Build dist\JellyPlayer (downloads libmpv-2.dll and yt-dlp.exe)
         run: powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -NoShortcut
       - name: Smoke test the build
         run: |
           if (-not (Test-Path dist\JellyPlayer\JellyPlayer.exe)) { throw "JellyPlayer.exe manquant" }
           if (-not (Get-ChildItem -Recurse dist\JellyPlayer -Filter libmpv-2.dll)) { throw "libmpv-2.dll manquante" }
+          if (-not (Get-ChildItem -Recurse dist\JellyPlayer -Filter yt-dlp.exe)) { throw "yt-dlp.exe manquant" }
       - uses: actions/upload-artifact@v7
         with:
           name: JellyPlayer-${{ github.sha }}
