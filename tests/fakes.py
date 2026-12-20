@@ -198,6 +198,10 @@ class FakeClient:
                     if {p["Id"] for p in i.get("People") or []} & set(kw["person_ids"])]
         if "IsUnplayed" in (kw.get("filters") or []):
             pool = [i for i in pool if not (i.get("UserData") or {}).get("Played")]
+        if "IsPlayed" in (kw.get("filters") or []):
+            pool = [i for i in pool if (i.get("UserData") or {}).get("Played")]
+        if kw.get("include_item_types"):
+            pool = [i for i in pool if i["Type"] in kw["include_item_types"]]
         key = (kw.get("sort_by") or ["SortName"])[0]
         field = {"SortName": "Name", "ProductionYear": "ProductionYear",
                  "CommunityRating": "CommunityRating"}.get(key, "Name")

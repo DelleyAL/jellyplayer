@@ -171,6 +171,7 @@ class Shell(QWidget):
         self.home = HomePage(session)
         self._wire(self.home)
         self.home.library_requested.connect(self.open_library)
+        self.home.play_requested.connect(self.play_title)
         self._show_root(self.home)
         self.home_button.setChecked(True)
         self.home.refresh()
@@ -261,6 +262,25 @@ class Shell(QWidget):
     def open_genre(self, name: str) -> None:
         self.push(GridPage(self.session, name, genres=[name], recursive=True,
                            include_item_types=["Movie", "Series"]))
+
+    def play_title(self, item: Item) -> None:
+        """« Lire » of the home banner: a movie or episode from where it was left, a
+        series from its next episode (its page when there is none)."""
+        if item.get("Type") == "Series":
+            client, series_id = self.session.client, item["Id"]
+
+            def done(next_up: list[Item]) -> None:
+                if next_up:
+                    self.play_title(next_up[0])
+                else:
+                    self.open_item(item)
+
+            self.session.run(lambda: client.next_up(limit=1, series_id=series_id), done,
+                             lambda _e: self.open_item(item), owner=self)
+            return
+        start = 0.0 if is_played(item) else resume_seconds(item)
+        if not self.session.play(PlayRequest(item=item, start=start, auto_tracks=True)):
+            self._show_footer("Une lecture est déjà en cours.", hide_after_ms=4000)
 
     def open_person(self, person: Item) -> None:
         name = person.get("Name", "")

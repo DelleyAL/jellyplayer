@@ -5,8 +5,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPainterPath, QPaintEvent, QPixmap
+from PySide6.QtCore import QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QColor,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPaintEvent,
+    QPixmap,
+    QResizeEvent,
+)
 from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
@@ -179,7 +187,13 @@ class InfoPage(QScrollArea):
         self.overview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         for w in (self.series_link, self.title, self.tagline, self.meta, self.genres,
                   self.credits, self.state):
-            info.addWidget(w, 0, Qt.AlignmentFlag.AlignLeft)
+            if isinstance(w, QLabel) and w.wordWrap():
+                # Full column width: an aligned word-wrapping label only gets its
+                # one-line size hint and is cut off.
+                w.setMaximumWidth(900)
+                info.addWidget(w)
+            else:
+                info.addWidget(w, 0, Qt.AlignmentFlag.AlignLeft)
         info.addSpacing(6)
         info.addLayout(self.actions)
         info.addWidget(self.message)
@@ -256,7 +270,19 @@ class InfoPage(QScrollArea):
         )
         self.overview.setText(it.get("Overview") or "")
         self.overview.setVisible(bool(self.overview.text()))
+        self._fit_labels()
         self._update_images()
+
+    def _fit_labels(self) -> None:
+        """Wrapped labels as tall as their text: the scroll area's layout does not ask
+        them for their height at the current width, and cuts long synopses off."""
+        for label in (self.title, self.tagline, self.credits, self.overview):
+            if label.isVisibleTo(self) and label.width() > 0:
+                label.setMinimumHeight(label.heightForWidth(label.width()))
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        QTimer.singleShot(0, self._fit_labels)  # once the labels have their new width
 
     def _render_genres(self, genres: list[str]) -> None:
         if genres == self._genres_shown:

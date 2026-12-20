@@ -62,6 +62,15 @@ QPushButton#Chip {{
 }}
 QPushButton#Chip:hover {{ border-color: {ACCENT}; background: rgba(0, 164, 220, 40); }}
 #Tagline {{ color: {MUTED}; font-style: italic; font-size: 11pt; }}
+#HeroTitle {{ font-size: 30pt; font-weight: 800; background: transparent; }}
+#HeroSubtitle {{ font-size: 13pt; font-weight: 600; background: transparent; }}
+#HeroMeta {{ color: {TEXT}; font-size: 10.5pt; background: transparent; }}
+#HeroOverview {{ color: #d0d3d8; font-size: 11pt; background: transparent; }}
+QPushButton#HeroSecondary {{
+    background: rgba(255, 255, 255, 40); border: 1px solid rgba(255, 255, 255, 60);
+    font-weight: 600;
+}}
+QPushButton#HeroSecondary:hover {{ background: rgba(255, 255, 255, 70); }}
 QToolButton {{
     background: transparent; border: none; border-radius: 6px; padding: 6px; font-size: 12pt;
 }}

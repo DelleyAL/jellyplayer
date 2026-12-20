@@ -83,6 +83,14 @@ def test_home_library_details_play_and_mark_played(
     wait_until(lambda: home.resume.model.rowCount() == 2 and len(home.libraries) == 2)
     wait_until(lambda: all(s.model.rowCount() > 0 for _, s in home.libraries))
     assert [b.text() for b in shell.nav_group.buttons()] == ["Accueil", "Films", "Séries"]
+    # Banner and discovery rows
+    wait_until(lambda: home.hero.isVisibleTo(home) and len(home.hero.items) > 1)
+    first = home.hero.current
+    home.hero.show_index(1)
+    assert home.hero.current is not first
+    wait_until(lambda: len(home.genre_sections) > 0)
+    wait_until(lambda: home.because.model.rowCount() > 0)
+    assert home.because.title.text() == "Parce que vous avez regardé Blade Runner 2049"
 
     # Library grid
     shell.open_library(client.views[0])
