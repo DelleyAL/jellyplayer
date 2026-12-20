@@ -302,22 +302,61 @@ function heroBanner(items) {
   const info = h("div.hero-info");
   const dots = h("div.hero-dots");
   const el = h("section.hero", bg, h("div.hero-shade"), info, dots);
+  // Phone held upright: the poster (made for a tall frame) instead of the wide backdrop,
+  // whose subject is often cut off; its title is printed on it, so no logo on top.
+  const tall = matchMedia("(max-width: 700px) and (orientation: portrait)").matches;
+  const posterOf = (it) =>
+    it.Type === "Episode"
+      ? it.SeriesId && it.SeriesPrimaryImageTag
+        ? [it.SeriesId, it.SeriesPrimaryImageTag]
+        : null
+      : it.ImageTags?.Primary
+        ? [it.Id, it.ImageTags.Primary]
+        : null;
+  const pictureUrl = (it) => {
+    const poster = tall ? posterOf(it) : null;
+    if (poster) return [app.client.imageUrl(poster[0], "Primary", { tag: poster[1], maxHeight: 1400 }), true];
+    const backdropId = it.BackdropImageTags?.length ? it.Id : it.ParentBackdropItemId;
+    const tag = it.BackdropImageTags?.[0] || it.ParentBackdropImageTags?.[0];
+    return [app.client.imageUrl(backdropId, "Backdrop", { tag, maxWidth: tall ? 1280 : 1920 }), false];
+  };
+  const logoUrl = (it) => {
+    const logoId = it.ImageTags?.Logo ? it.Id : it.ParentLogoItemId;
+    const logoTag = it.ImageTags?.Logo || it.ParentLogoImageTag;
+    return logoId && logoTag ? app.client.imageUrl(logoId, "Logo", { tag: logoTag, maxWidth: 600 }) : null;
+  };
+  // Load every picture once at the start, so swiping never waits for the network.
+  const preload = () => {
+    for (const it of items) {
+      for (const url of [pictureUrl(it)[0], logoUrl(it)]) {
+        if (!url) continue;
+        const im = new Image();
+        im.decoding = "async";
+        im.src = url;
+        preloaded.push(im);
+      }
+    }
+  };
+  const preloaded = [];
   const show = (n) => {
     i = (n + items.length) % items.length;
     const it = items[i];
-    const backdropId = it.BackdropImageTags?.length ? it.Id : it.ParentBackdropItemId;
-    const tag = it.BackdropImageTags?.[0] || it.ParentBackdropImageTags?.[0];
-    const img = lazyImg(app.client.imageUrl(backdropId, "Backdrop", { tag, maxWidth: 1920 }));
+    const [url, isPoster] = pictureUrl(it);
+    el.classList.toggle("hero-poster", isPoster);
+    const img = lazyImg(url);
     img.loading = "eager";
     bg.append(img);
     while (bg.children.length > 2) bg.firstChild.remove();
-    const logoId = it.ImageTags?.Logo ? it.Id : it.ParentLogoItemId;
-    const logoTag = it.ImageTags?.Logo || it.ParentLogoImageTag;
+    const logo = logoUrl(it);
     const resume = resumeSeconds(it) > 0;
+    // replaceChildren() would print a null child as the text "null": drop them
     info.replaceChildren(
-      logoId && logoTag
-        ? h("img.hero-logo", { src: app.client.imageUrl(logoId, "Logo", { tag: logoTag, maxWidth: 600 }), alt: it.SeriesName || it.Name })
-        : h("h1", it.Type === "Episode" ? it.SeriesName : it.Name),
+      ...[
+      isPoster
+        ? null
+        : logo
+          ? h("img.hero-logo", { src: logo, alt: it.SeriesName || it.Name })
+          : h("h1", it.Type === "Episode" ? it.SeriesName : it.Name),
       tagline(it) ? h("div.hero-tagline", tagline(it)) : null,
       h("div.meta", metaLine(it)),
       h("p.hero-overview", it.Overview || ""),
@@ -326,6 +365,7 @@ function heroBanner(items) {
         h("button.primary", { on: { click: () => playTitle(it) } }, resume ? "▶ Reprendre" : "▶ Lire"),
         h("button", { on: { click: () => app.open(it.Type === "Episode" ? { Id: it.SeriesId, Type: "Series" } : it) } }, "ⓘ Plus d'infos"),
       ),
+      ].filter(Boolean),
     );
     dots.replaceChildren(
       ...items.map((_, k) => h("button.dot", { class: k === i ? "on" : undefined, "aria-label": `Élément ${k + 1}`, on: { click: () => restart(k) } })),
@@ -372,6 +412,7 @@ function heroBanner(items) {
   el.addEventListener("touchend", endTouch);
   el.addEventListener("touchcancel", endTouch);
   restart(0);
+  setTimeout(preload, 300); // after the first picture, which matters most
   return el;
 }
 
