@@ -3,7 +3,7 @@
 [![CI](https://github.com/DelleyAL/media-player/actions/workflows/ci.yml/badge.svg)](https://github.com/DelleyAL/media-player/actions/workflows/ci.yml)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
-![Windows](https://img.shields.io/badge/plateforme-Windows-0078d4.svg)
+![Windows · Mac · Linux · Web · Android TV](https://img.shields.io/badge/plateformes-Windows%20·%20Mac%20·%20Linux%20·%20Web%20·%20Android%20TV-0078d4.svg)
 
 Lecteur [Jellyfin](https://jellyfin.org) pour Windows qui lit **tout en Direct Play** grâce à
 [libmpv](https://mpv.io) : le fichier original est envoyé tel quel, le serveur ne transcode
@@ -23,6 +23,9 @@ serveur : position, « vu » et reprise sont partagés avec les autres applicati
 - [Données enregistrées](#données-enregistrées)
 - [Dépannage](#dépannage)
 - [Outil en ligne de commande](#outil-en-ligne-de-commande)
+- [Mac et Raspberry Pi (CM4)](#mac-et-raspberry-pi-cm4)
+- [iPhone et iPad (version web)](#iphone-et-ipad-version-web)
+- [Swisscom TV box (Android TV)](#swisscom-tv-box-android-tv)
 - [Développement](#développement)
 
 ## Fonctionnalités
@@ -244,6 +247,85 @@ Pour tester sans l'interface (la vidéo s'ouvre dans une fenêtre mpv séparée)
 .venv\Scripts\python -m jellyplayer.cli play <Id ou "titre"> [--fs] [--resume | --from-start]
 .venv\Scripts\python -m jellyplayer.cli logout
 ```
+
+## Mac et Raspberry Pi (CM4)
+
+La même appli que sur Windows tourne sur macOS et sur Linux, Raspberry Pi 4 / Compute
+Module 4 compris, toujours en Direct Play avec libmpv.
+
+```sh
+git clone https://github.com/DelleyAL/media-player.git && cd media-player
+sh scripts/install_unix.sh
+```
+
+- **Mac** (Apple silicon ou Intel) : le script installe libmpv et yt-dlp avec
+  [Homebrew](https://brew.sh), Python 3.12 dans `.venv`, et crée
+  `~/Applications/JellyPlayer.app`. Sur Mac, mpv ne peut pas dessiner dans la fenêtre d'une
+  autre appli : la vidéo passe par l'API de rendu de mpv dans un widget OpenGL
+  (`jellyplayer/ui/mpv_gl.py`), décodée par VideoToolbox. Pour l'essayer sur un autre
+  système : `JELLYPLAYER_RENDER=gl`.
+- **Raspberry Pi / CM4** (Raspberry Pi OS 64 bits, version Trixie ou plus récente : Qt 6
+  demande une glibc récente) : le script installe `libmpv2` et `yt-dlp` avec apt et ajoute
+  JellyPlayer au menu (Son et vidéo). L'appli utilise `vo=gpu` et le décodeur matériel HEVC
+  du Pi (`hwdec=auto`) ; sous Wayland elle passe par XWayland pour que mpv dessine dans sa
+  fenêtre.
+
+La fenêtre garde la barre de titre du système (boutons du Mac, gestionnaire de fenêtres sous
+Linux) ; le reste est identique : accueil, fiches, pistes, reprise, épisode suivant…
+
+## iPhone et iPad (version web)
+
+Le dossier `web/` contient la même appli en page web, sans installation : accueil avec
+bannière, rangées par genre, fiches, séries, recherche, reprise, épisode suivant, « Passer
+le générique », mêmes noms de pistes et mêmes choix VF / VO que sur le PC. Elle se pilote
+aussi au clavier ou à la télécommande (flèches, OK, Retour).
+
+**Ce que fait le serveur.** Safari ne lit pas le MKV ni le DTS. Pour ces fichiers, le
+serveur **copie la vidéo telle quelle** (HEVC compris) dans un flux HLS et ne convertit que
+le son si besoin : c'est léger, rien à voir avec un transcodage vidéo. Le Tableau de bord
+Jellyfin affiche alors « Direct Stream ». Seuls les sous-titres image (PGS) demandent de
+réencoder la vidéo : l'appli ne les choisit jamais d'elle-même et prévient avant.
+
+**Héberger la page** (une fois, sur le serveur, à côté de Jellyfin) :
+
+```sh
+docker build -t jellyplayer-web web/
+docker run -d --name jellyplayer-web --restart unless-stopped -p 8097:80 jellyplayer-web
+```
+
+Puis, sur l'iPhone ou l'iPad : ouvrir `http://<serveur>:8097` dans Safari, se connecter,
+puis **Partager → Sur l'écran d'accueil**. L'appli s'ouvre alors en plein écran, comme une
+appli installée. Le serveur Jellyfin autorise déjà les appels depuis une autre adresse
+(CORS), rien à régler de ce côté.
+
+Tests de la partie web : `node --test web/tests/*.test.js`.
+
+## Swisscom TV box (Android TV)
+
+Le dossier `android-tv/` est une appli Android TV pour la Swisscom Box (Box 21, IP2000,
+TV-Box 5 : Android TV 12 avec Google Play), et toute box Android TV ou Google TV.
+
+- **Interface** : la version web ci-dessus, incluse dans l'appli et pilotée à la
+  télécommande (flèches, OK, Retour).
+- **Lecture** : native, avec libVLC, qui lit **le fichier original** comme sur le PC : HEVC,
+  DTS, TrueHD, sous-titres PGS… décodés par la box, sans rien demander au serveur. Position,
+  « vu » et reprise sont envoyés à Jellyfin (Direct Play), « Passer le générique » et
+  l'épisode suivant fonctionnent aussi.
+- **Télécommande pendant la lecture** : OK = pause, ← / → = −10 s / +30 s, ↑ / ↓ = commandes
+  (Audio, Sous-titres), Retour = arrêter.
+
+**Construire l'APK** (Java 17+ et le SDK Android) :
+
+```sh
+cd android-tv
+./gradlew assembleRelease     # app/build/outputs/apk/release/app-release.apk
+./gradlew test                # tests du mapping des pistes
+```
+
+**Installer sur la box** : l'appli n'est pas sur Google Play. Activer les options pour
+développeurs de la box (Paramètres → Système → À propos → cliquer 7 fois sur « Build »),
+autoriser le débogage, puis depuis le PC : `adb connect <ip-de-la-box>` et
+`adb install app-release.apk`. Elle apparaît ensuite dans les applis de la box.
 
 ## Développement
 

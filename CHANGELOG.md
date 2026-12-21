@@ -5,6 +5,13 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- Version web pour iPhone et iPad (`web/`), à ajouter à l'écran d'accueil : même accueil,
+  fiches, pistes et règles VF / VO ; la vidéo est copiée telle quelle par le serveur (HLS),
+  seul le son est converti si besoin.
+- Appli Android TV pour la Swisscom TV box (`android-tv/`) : interface web, lecture native
+  libVLC du fichier original (Direct Play), télécommande.
+- Mac et Linux / Raspberry Pi CM4 : `scripts/install_unix.sh` ; sur Mac, vidéo dessinée par
+  l'API de rendu de mpv (OpenGL).
 - Accueil « vivant » : bannière de titres non vus, « Parce que vous avez regardé… »,
   rangées de genres.
 - Fiches : accroche, note Rotten Tomatoes, genres cliquables, réalisation, distribution

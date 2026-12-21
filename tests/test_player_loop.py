@@ -199,3 +199,42 @@ def test_apply_tracks_embedded_subtitle_none_and_unknown() -> None:
     assert p.aid is None and p.sid == 1  # audio: mpv's choice kept
     player.apply_tracks(p, STREAMS, audio_index=99, subtitle_index=None)
     assert p.aid is None and p.sid == "no"  # unknown audio left alone; subtitles off
+
+
+class FakeRenderHost:
+    """Records the order of attach / detach against mpv's life (see ui/mpv_gl.py)."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, bool]] = []
+        self.player: Any = None
+
+    def attach(self, mpv_player: Any) -> None:
+        self.player = mpv_player
+        self.calls.append(("attach", mpv_player.url is None))  # before the file is loaded
+
+    def detach(self) -> None:
+        self.calls.append(("detach", not self.player.terminated))  # before the core goes
+
+
+def test_render_api_instead_of_wid(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = use_fake(monkeypatch, lambda m: m.end())
+    host = FakeRenderHost()
+    player.play("http://x/stream", [HEADER], render_host=host, osc=False)
+    opts = module.created[0].options
+    assert opts["vo"] == "libmpv" and "wid" not in opts and opts["force_window"] is False
+    assert host.calls == [("attach", True), ("detach", True)]
+
+
+def test_render_host_freed_when_playback_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    use_fake(monkeypatch, lambda m: m.end(MpvEventEndFile.ERROR, error=-2))
+    host = FakeRenderHost()
+    state = player.play("http://x/stream", [HEADER], render_host=host)
+    assert state.error and [c[0] for c in host.calls] == ["attach", "detach"]
+
+
+def test_light_video_output_on_arm_boards(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = use_fake(monkeypatch, lambda m: m.end())
+    monkeypatch.setattr(player, "is_arm_linux", lambda: True)
+    player.play("http://x/stream", [HEADER])
+    opts = module.created[0].options
+    assert opts["vo"] == "gpu" and opts["hwdec"] == "auto"  # Raspberry Pi / CM4

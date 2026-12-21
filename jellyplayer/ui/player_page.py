@@ -37,6 +37,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from jellyplayer.paths import use_render_api
 from jellyplayer.segments import Zone, ZoneKind
 from jellyplayer.ui import theme
 from jellyplayer.ui.labels import episode_code
@@ -266,8 +267,18 @@ class VideoSurface(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("VideoSurface")
-        self.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
-        self.setAttribute(Qt.WidgetAttribute.WA_DontCreateNativeAncestors)
+        # mpv draws either into this native window (`wid`), or through its render API into
+        # an OpenGL canvas behind the loading screen (macOS: see ui/mpv_gl.py).
+        self.canvas: Any = None
+        if use_render_api():
+            from jellyplayer.ui.mpv_gl import MpvGlCanvas
+
+            self.canvas = MpvGlCanvas(self)
+            self.canvas.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            self.canvas.lower()
+        else:
+            self.setAttribute(Qt.WidgetAttribute.WA_NativeWindow)
+            self.setAttribute(Qt.WidgetAttribute.WA_DontCreateNativeAncestors)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
@@ -304,6 +315,21 @@ class VideoSurface(QWidget):
 
     def wid(self) -> int:
         return int(self.winId())
+
+    def target(self) -> Any:
+        """What mpv draws into: the OpenGL canvas, or this native window's id."""
+        return self.canvas if self.canvas is not None else self.wid()
+
+    def video_shown(self) -> bool:
+        """True once mpv draws the video (it then covers the loading screen)."""
+        if self.canvas is not None:
+            return bool(self.canvas.active and self.canvas.frames > 1)
+        return has_child_window(self.wid())
+
+    def resizeEvent(self, event: Any) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if self.canvas is not None:
+            self.canvas.setGeometry(self.rect())
 
     def _send(self, *args: str) -> None:
         if self.send is not None:
@@ -505,8 +531,9 @@ class PlayerPage(QWidget):
         self.controls.next_requested.connect(self._on_next_clicked)
         self.surface.on_activity = self.wake
 
-    def video_wid(self) -> int:
-        return self.surface.wid()
+    def video_wid(self) -> Any:
+        """Native window id, or the render API canvas (macOS), for mpv."""
+        return self.surface.target()
 
     def start(self, title: str) -> None:
         self.title.setText(title)
@@ -797,7 +824,7 @@ class PlayerPage(QWidget):
 
     def _check_video_window(self) -> None:
         """mpv's window covers the loading screen: stop animating it once it exists."""
-        if has_child_window(self.video_wid()):
+        if self.surface.video_shown():
             self._window_timer.stop()
             self.surface.spinner.stop()
             self.surface.status.hide()

@@ -20,7 +20,14 @@ from types import ModuleType
 from typing import Any, Protocol
 
 from jellyplayer.api import JellyfinError, seconds_to_ticks
-from jellyplayer.paths import vendor_dir
+from jellyplayer.paths import (
+    IS_MAC,
+    IS_WINDOWS,
+    MAC_LIB_DIRS,
+    is_arm_linux,
+    libmpv_name,
+    vendor_dir,
+)
 from jellyplayer.segments import Zone, zone_at
 from jellyplayer.tracks import mpv_track_id, selected_jellyfin_index
 
@@ -44,21 +51,53 @@ LIVE_PROPERTIES = (
 
 
 def load_mpv() -> ModuleType:
-    """Import python-mpv after making vendor/libmpv-2.dll findable."""
+    """Import python-mpv after making libmpv findable.
+
+    Windows: vendor/libmpv-2.dll (scripts/fetch_libmpv.ps1). macOS: vendor/ (the .app) or
+    Homebrew (`brew install mpv`). Linux / Raspberry Pi: the system's libmpv
+    (`sudo apt install libmpv2`), or vendor/.
+    """
     global _mpv
     if _mpv is None:
         vendor = vendor_dir()
-        if not (vendor / "libmpv-2.dll").exists():
-            raise RuntimeError(
-                f"libmpv-2.dll introuvable dans {vendor} "
-                "(lancer scripts\\fetch_libmpv.ps1)"
-            )
-        os.add_dll_directory(str(vendor))
-        os.environ["PATH"] = str(vendor) + os.pathsep + os.environ.get("PATH", "")
-        import mpv
+        if IS_WINDOWS:
+            if not (vendor / "libmpv-2.dll").exists():
+                raise RuntimeError(
+                    f"libmpv-2.dll introuvable dans {vendor} "
+                    "(lancer scripts\\fetch_libmpv.ps1)"
+                )
+            os.add_dll_directory(str(vendor))
+            os.environ["PATH"] = str(vendor) + os.pathsep + os.environ.get("PATH", "")
+        elif IS_MAC:
+            # ctypes.util.find_library reads this variable at call time.
+            dirs = [str(vendor), *MAC_LIB_DIRS, os.environ.get("DYLD_FALLBACK_LIBRARY_PATH", "")]
+            os.environ["DYLD_FALLBACK_LIBRARY_PATH"] = os.pathsep.join(d for d in dirs if d)
+        else:
+            dirs = [str(vendor), os.environ.get("LD_LIBRARY_PATH", "")]
+            os.environ["LD_LIBRARY_PATH"] = os.pathsep.join(d for d in dirs if d)
+        try:
+            import mpv
+        except OSError as e:
+            hint = "brew install mpv" if IS_MAC else "sudo apt install libmpv2"
+            raise RuntimeError(f"{libmpv_name()} introuvable ({hint})") from e
 
         _mpv = mpv
     return _mpv
+
+
+def default_vo() -> str:
+    """gpu-next everywhere except small ARM boards (Raspberry Pi: lighter `gpu`)."""
+    return "gpu" if is_arm_linux() else "gpu-next"
+
+
+class RenderHost(Protocol):
+    """Where the video is drawn through mpv's render API (see ui/mpv_gl.py).
+
+    `attach(player)` and `detach()` are called from the playback thread: the host creates
+    and frees its render context in the UI thread and returns once it is done."""
+
+    def attach(self, player: Any) -> None: ...
+    def detach(self) -> None: ...
 
 
 class Event(StrEnum):
@@ -187,6 +226,7 @@ def play(
     osc: bool = True,
     volume: float | None = None,
     ytdl_path: str | None = None,
+    render_host: RenderHost | None = None,
 ) -> PlaybackState:
     """Play `url` and block until mpv is closed or the file ends.
 
@@ -209,6 +249,9 @@ def play(
 
     `ytdl_path`: yt-dlp.exe, to play a web page (a YouTube trailer) through mpv's ytdl
     hook; no ytdl otherwise.
+
+    `render_host` instead of `wid`: mpv renders through its render API into that host
+    (macOS, where `wid` does not work with libmpv).
     """
     mpv = load_mpv()
     for h in http_headers:
@@ -221,8 +264,9 @@ def play(
     restarted = False  # first playback-restart after load is the initial start, not a seek
 
     options: dict[str, Any] = {
-        "vo": "gpu-next",
-        "hwdec": hwdec,
+        "vo": default_vo(),
+        # Raspberry Pi: its HEVC decoder (drm / v4l2) is not in mpv's "safe" list.
+        "hwdec": "auto" if hwdec == "auto-safe" and is_arm_linux() else hwdec,
         "cache": "yes",
         "demuxer_max_bytes": "512MiB",
         "demuxer_readahead_secs": 60,
@@ -237,7 +281,11 @@ def play(
     if http_headers:
         options["http_header_fields"] = ",".join(http_headers)
     script_opts: list[str] = []
-    if wid is not None:
+    if render_host is not None:
+        options["vo"] = "libmpv"
+        options["force_window"] = False
+        script_opts.append("osc-idlescreen=no")
+    elif wid is not None:
         # Embedded: the host shows its own loading screen until the video starts (no
         # mpv logo), and forwards mouse/keyboard (an embedded mpv window gets no input).
         options["wid"] = str(wid)
@@ -349,6 +397,8 @@ def play(
     if handle is not None:
         handle._attach(player)
     try:
+        if render_host is not None:
+            render_host.attach(player)
         player.play(url)
         next_tick = time.monotonic() + tick_interval
         while True:
@@ -374,6 +424,8 @@ def play(
     finally:
         if handle is not None:
             handle._detach()
+        if render_host is not None:
+            render_host.detach()  # the render context must go before the core
         player.terminate()
 
     if state.reached_end and state.duration:

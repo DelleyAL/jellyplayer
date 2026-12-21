@@ -70,6 +70,7 @@ from jellyplayer.ui.player_page import PlayerPage
 from jellyplayer.ui.session import Session
 from jellyplayer.ui.settings import SettingsDialog
 from jellyplayer.ui.titlebar import (
+    IS_WINDOWS,
     WindowControls,
     apply_native_styles,
     handle_native_event,
@@ -620,8 +621,9 @@ class MainWindow(QMainWindow):
         self.session: Session | None = None
         self.shell: Shell | None = None
         self.setWindowTitle("JellyPlayer")
-        # The app's top bar is the title bar (see titlebar.py).
-        self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
+        # Windows: the app's top bar is the title bar (see titlebar.py). macOS and Linux
+        # keep their own title bar (traffic lights, window manager).
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint, IS_WINDOWS)
         self.setMinimumSize(900, 600)
         self.fit_to_screen()
 

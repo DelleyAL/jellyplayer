@@ -1,0 +1,274 @@
+// Jellyfin HTTP client for the browser (port of jellyplayer/api.py).
+// Auth: only the `Authorization: MediaBrowser ...` header. The token is never logged.
+// Exception: a <video> element cannot send headers, so media URLs carry `ApiKey=`
+// (the server's own TranscodingUrl does the same).
+
+export const TICKS_PER_SECOND = 10_000_000;
+export const CLIENT_NAME = "JellyPlayer";
+export const VERSION = "0.1.0";
+export const REQUEST_TIMEOUT_MS = 15_000;
+
+export const ticksToSeconds = (t) => (t || 0) / TICKS_PER_SECOND;
+export const secondsToTicks = (s) => Math.round((s || 0) * TICKS_PER_SECOND);
+
+export class JellyfinError extends Error {}
+export class AuthError extends JellyfinError {}
+export class NotFoundError extends JellyfinError {}
+
+export function normalizeUrl(url) {
+  let u = (url || "").trim().replace(/\/+$/, "");
+  if (u && !u.includes("://")) u = "http://" + u;
+  return u;
+}
+
+const quote = (v) => String(v).replace(/[\\",]/g, (c) => (c === "," ? " " : ""));
+
+export function deviceName() {
+  const ua = (globalThis.navigator && navigator.userAgent) || "";
+  if (/iPad/.test(ua) || (/Macintosh/.test(ua) && globalThis.navigator?.maxTouchPoints > 1)) return "iPad";
+  if (/iPhone/.test(ua)) return "iPhone";
+  if (/Android/.test(ua)) return "Android";
+  if (/Macintosh/.test(ua)) return "Mac";
+  return "Navigateur";
+}
+
+export class JellyfinClient {
+  constructor({ baseUrl, deviceId, token = null, userId = null, device = deviceName(), fetchImpl = null }) {
+    this.baseUrl = normalizeUrl(baseUrl);
+    this.deviceId = deviceId;
+    this.token = token || null;
+    this.userId = userId || null;
+    this.device = device;
+    this._fetch = fetchImpl || ((...a) => globalThis.fetch(...a));
+  }
+
+  authHeader() {
+    const parts = [
+      `Client="${CLIENT_NAME}"`,
+      `Device="${quote(this.device)}"`,
+      `DeviceId="${quote(this.deviceId)}"`,
+      `Version="${VERSION}"`,
+    ];
+    if (this.token) parts.push(`Token="${quote(this.token)}"`);
+    return "MediaBrowser " + parts.join(", ");
+  }
+
+  url(path, params = {}) {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(params)) {
+      if (v === undefined || v === null || v === "") continue;
+      q.set(k, Array.isArray(v) ? v.join(",") : String(v));
+    }
+    const qs = q.toString();
+    return `${this.baseUrl}${path}${qs ? "?" + qs : ""}`;
+  }
+
+  async request(method, path, { params, json, keepalive = false, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+    const headers = { Authorization: this.authHeader() };
+    if (json !== undefined) headers["Content-Type"] = "application/json";
+    // Without a limit, an unreachable address (VPN off, wrong name) waits for minutes.
+    const abort = typeof AbortController === "function" ? new AbortController() : null;
+    const timer = abort ? setTimeout(() => abort.abort(), timeoutMs) : null;
+    let resp;
+    try {
+      resp = await this._fetch(this.url(path, params), {
+        method,
+        headers,
+        body: json !== undefined ? JSON.stringify(json) : undefined,
+        keepalive,
+        signal: abort ? abort.signal : undefined,
+      });
+    } catch (e) {
+      const late = abort && abort.signal.aborted;
+      throw new JellyfinError(
+        late ? `Le serveur ne répond pas (${this.baseUrl})` : `Serveur injoignable (${this.baseUrl})`,
+      );
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (resp.status === 401 || resp.status === 403) throw new AuthError(`Accès refusé (${resp.status})`);
+    if (resp.status === 404) throw new NotFoundError(`Introuvable (404) : ${path}`);
+    if (!resp.ok) throw new JellyfinError(`Erreur serveur ${resp.status} sur ${path}`);
+    const text = await resp.text();
+    return text ? JSON.parse(text) : {};
+  }
+
+  requireUser() {
+    if (!this.userId) throw new AuthError("Non connecté");
+    return this.userId;
+  }
+
+  // -- system / auth ------------------------------------------------------------
+  publicInfo() {
+    return this.request("GET", "/System/Info/Public");
+  }
+
+  async authenticate(username, password) {
+    const data = await this.request("POST", "/Users/AuthenticateByName", {
+      json: { Username: username, Pw: password },
+    });
+    const token = data.AccessToken;
+    const userId = data.User && data.User.Id;
+    if (!token || !userId) throw new JellyfinError("Réponse d'authentification inattendue");
+    this.token = token;
+    this.userId = userId;
+    return { token, userId, userName: data.User.Name };
+  }
+
+  async logout() {
+    try {
+      await this.request("POST", "/Sessions/Logout");
+    } finally {
+      this.token = null;
+    }
+  }
+
+  // -- browsing ---------------------------------------------------------------------
+  async userViews() {
+    return (await this.request("GET", "/UserViews", { params: { userId: this.requireUser() } })).Items || [];
+  }
+
+  items(o = {}) {
+    return this.request("GET", "/Items", {
+      params: {
+        userId: this.requireUser(),
+        parentId: o.parentId,
+        recursive: o.recursive === undefined ? undefined : String(o.recursive),
+        includeItemTypes: o.includeItemTypes,
+        sortBy: o.sortBy,
+        sortOrder: o.sortOrder,
+        fields: o.fields,
+        searchTerm: o.searchTerm,
+        startIndex: o.startIndex,
+        limit: o.limit,
+        genres: o.genres ? o.genres.join("|") : undefined,
+        filters: o.filters,
+        imageTypes: o.imageTypes,
+        personIds: o.personIds,
+      },
+    });
+  }
+
+  async similar(itemId, limit = 16) {
+    const d = await this.request("GET", `/Items/${itemId}/Similar`, {
+      params: { userId: this.requireUser(), limit },
+    });
+    return d.Items || [];
+  }
+
+  item(itemId) {
+    return this.request("GET", `/Items/${itemId}`, { params: { userId: this.requireUser() } });
+  }
+
+  async resumeItems(limit = 24, fields) {
+    const d = await this.request("GET", "/UserItems/Resume", {
+      params: { userId: this.requireUser(), limit, mediaTypes: "Video", fields },
+    });
+    return d.Items || [];
+  }
+
+  async nextUp(limit = 24, seriesId) {
+    const d = await this.request("GET", "/Shows/NextUp", {
+      params: { userId: this.requireUser(), limit, seriesId },
+    });
+    return d.Items || [];
+  }
+
+  latest(parentId, limit = 24) {
+    return this.request("GET", "/Items/Latest", { params: { userId: this.requireUser(), parentId, limit } });
+  }
+
+  async seasons(seriesId) {
+    return (await this.request("GET", `/Shows/${seriesId}/Seasons`, { params: { userId: this.requireUser() } }))
+      .Items || [];
+  }
+
+  async episodes(seriesId, seasonId) {
+    const d = await this.request("GET", `/Shows/${seriesId}/Episodes`, {
+      params: { userId: this.requireUser(), seasonId, fields: "Overview" },
+    });
+    return d.Items || [];
+  }
+
+  async mediaSegments(itemId) {
+    return (await this.request("GET", `/MediaSegments/${itemId}`)).Items || [];
+  }
+
+  setPlayed(itemId, played) {
+    return this.request(played ? "POST" : "DELETE", `/UserPlayedItems/${itemId}`, {
+      params: { userId: this.requireUser() },
+    });
+  }
+
+  imageUrl(itemId, type = "Primary", { tag, maxHeight, maxWidth } = {}) {
+    return this.url(`/Items/${itemId}/Images/${type}`, { quality: 90, tag, maxHeight, maxWidth });
+  }
+
+  // -- playback -----------------------------------------------------------------------
+  /** POST /Items/{id}/PlaybackInfo with this device's profile: the server says whether
+   *  the original file plays as is, or gives an HLS url (container change, video copied). */
+  playbackInfo(itemId, { profile, mediaSourceId, audioIndex, subtitleIndex, startTicks } = {}) {
+    return this.request("POST", `/Items/${itemId}/PlaybackInfo`, {
+      params: { userId: this.requireUser() },
+      json: {
+        UserId: this.userId,
+        DeviceProfile: profile,
+        MaxStreamingBitrate: profile ? profile.MaxStreamingBitrate : undefined,
+        MediaSourceId: mediaSourceId,
+        AudioStreamIndex: audioIndex ?? undefined,
+        SubtitleStreamIndex: subtitleIndex ?? undefined,
+        StartTimeTicks: startTicks || undefined,
+        AutoOpenLiveStream: true,
+        EnableDirectPlay: true,
+        EnableDirectStream: true,
+        EnableTranscoding: true,
+        AllowVideoStreamCopy: true,
+        AllowAudioStreamCopy: true,
+      },
+    });
+  }
+
+  /** Static stream of the original file. `ApiKey` because <video> sends no header. */
+  streamUrl(itemId, mediaSourceId) {
+    return this.url(`/Videos/${itemId}/stream`, { static: "true", mediaSourceId, ApiKey: this.token });
+  }
+
+  /** Absolute url from a server-relative one (TranscodingUrl, DeliveryUrl). */
+  absolute(relative) {
+    return relative.startsWith("http") ? relative : this.baseUrl + relative;
+  }
+
+  static playingBody(s) {
+    return {
+      ItemId: s.itemId,
+      MediaSourceId: s.mediaSourceId,
+      PlaySessionId: s.playSessionId,
+      PlayMethod: s.playMethod || "DirectPlay",
+      CanSeek: true,
+      IsPaused: !!s.isPaused,
+      PositionTicks: s.positionTicks || 0,
+      AudioStreamIndex: s.audioIndex ?? undefined,
+      SubtitleStreamIndex: s.subtitleIndex ?? -1,
+    };
+  }
+
+  reportStart(s) {
+    return this.request("POST", "/Sessions/Playing", { json: JellyfinClient.playingBody(s) });
+  }
+
+  reportProgress(s) {
+    return this.request("POST", "/Sessions/Playing/Progress", { json: JellyfinClient.playingBody(s) });
+  }
+
+  reportStopped(s) {
+    return this.request("POST", "/Sessions/Playing/Stopped", {
+      keepalive: true, // still sent when the page is closing
+      json: {
+        ItemId: s.itemId,
+        MediaSourceId: s.mediaSourceId,
+        PlaySessionId: s.playSessionId,
+        PositionTicks: s.positionTicks || 0,
+      },
+    });
+  }
+}

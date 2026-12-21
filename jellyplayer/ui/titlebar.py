@@ -73,6 +73,8 @@ class WindowControls(QWidget):
         self.close_button.clicked.connect(lambda: self.window().close())
         for b in (self.min_button, self.max_button, self.close_button):
             lay.addWidget(b)
+        if not IS_WINDOWS:
+            self.setVisible(False)  # the system's own title bar has these buttons
 
     def _glyph(self, key: str) -> str:
         return (GLYPHS if self._font is not None else FALLBACK)[key]
