@@ -201,7 +201,11 @@ export async function playItem(app, item, opts = {}) {
     // Safari may refuse to start without a fresh tap (the « Lecture » tap was before the
     // server's answer): then a big button starts it, and opens the full-screen player.
     // Safari may refuse to start without a fresh tap: then a big button starts it.
-    video.play().catch(() => tapToPlay.classList.remove("hidden"));
+    // iPhone / iPad: the system controls already have a play button (and « Plein écran »
+    // is under the video), so ours would only cover it.
+    video.play().catch(() => {
+      if (!ios) tapToPlay.classList.remove("hidden");
+    });
   }
 
   function showSubtitle(index) {
