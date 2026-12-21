@@ -77,6 +77,11 @@ export async function playItem(app, item, opts = {}) {
     },
     "▶ Lecture",
   );
+  // Once the film plays (or the system player opens), the big button has no use left:
+  // it stayed over the video after closing the iPhone's player.
+  for (const ev of ["playing", "webkitbeginfullscreen"]) {
+    video.addEventListener(ev, () => tapToPlay.classList.add("hidden"));
+  }
   function enterFull() {
     try {
       if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
