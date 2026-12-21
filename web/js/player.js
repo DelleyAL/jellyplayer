@@ -8,6 +8,7 @@ import {
   audioOptions,
   chooseStreams,
   episodeCode,
+  fmtTime,
   isImageSubtitle,
   metaLine,
   nextEpisode,
@@ -61,7 +62,7 @@ export async function playItem(app, item, opts = {}) {
   const backBtn = h("button.pill", { on: { click: () => app.back() } }, "‹ Retour");
   const status = h("div.player-status");
   // iPhone / iPad: the system full-screen player (AirPlay, picture in picture).
-  const fullBtn = h("button.pill", { title: "Plein écran", "aria-label": "Plein écran", on: { click: () => enterFull() } }, "⛶");
+  const fullBtn = h("button.pill", { title: "Plein écran", "aria-label": "Plein écran", on: { click: () => enterImmersive() } }, "⛶");
   const bar = h("div.player-bar", backBtn, title, h("span.grow"), audioBtn, subBtn, isIOS() ? fullBtn : null);
   const tapToPlay = h(
     "button.tap-play.hidden",
@@ -71,7 +72,7 @@ export async function playItem(app, item, opts = {}) {
           tapToPlay.classList.add("hidden");
           if (stopped) return;
           video.play().catch(() => {});
-          if (isIPhone()) enterFull();
+          if (ios) enterImmersive();
         },
       },
     },
@@ -93,7 +94,7 @@ export async function playItem(app, item, opts = {}) {
     item.Type === "Episode" && item.SeriesName ? h("div.player-series", item.SeriesName) : null,
     h("h1.player-name", item.Type === "Episode" ? `${episodeCode(item)} · ${item.Name}` : item.Name),
     h("div.meta", metaLine(item)),
-    h("button.primary.play", { on: { click: () => enterFull() } }, "⛶ Plein écran"),
+    h("button.primary.play", { on: { click: () => enterImmersive() } }, "⛶ Plein écran"),
     h(
       "div.track-picks",
       h("button.pick", { on: { click: () => pickAudio() } }, h("small", "Audio"), audioValue),
@@ -108,7 +109,111 @@ export async function playItem(app, item, opts = {}) {
     audioValue.textContent = a ? a.label : "—";
     subValue.textContent = t ? t.label : "Aucun";
   }
-  const root = h("div.player", { class: ios ? "ios-player" : undefined, "data-own-keys": true }, video, bar, skipBtn, tapToPlay, status, ios ? info : null);
+  // -- our own full screen (iPhone / iPad) ---------------------------------------------
+  // The system full-screen player cannot be given our menus, and for these streams its
+  // subtitle menu lists only the track already shown. Ours fills the screen (the Home
+  // Screen app has no Safari bar) with its own controls, audio and subtitle choice.
+  const icon = (paused) => (paused ? "▶" : "❚❚");
+  const playBtn = h("button.imm-play", { "aria-label": "Lecture / pause", on: { click: () => (video.paused ? video.play() : video.pause()) } }, "▶");
+  const seek = h("input.imm-seek", { type: "range", min: 0, max: 1, step: 1, value: 0, "aria-label": "Position" });
+  const cur = h("span.imm-time", "0:00");
+  const left = h("span.imm-time", "");
+  const immAudio = h("button.pill", { on: { click: () => pickAudio() } }, "Audio");
+  const immSubs = h("button.pill", { on: { click: () => pickSubtitle() } }, "Sous-titres");
+  const canPip = typeof video.webkitSupportsPresentationMode === "function" && video.webkitSupportsPresentationMode("picture-in-picture");
+  const overlay = h(
+    "div.imm",
+    h(
+      "div.imm-top",
+      h("button.pill", { "aria-label": "Quitter le plein écran", on: { click: () => exitImmersive() } }, "✕"),
+      h("div.imm-title", playbackTitle(item)),
+      h("span.grow"),
+      immAudio,
+      immSubs,
+    ),
+    h(
+      "div.imm-center",
+      h("button.imm-jump", { "aria-label": "Reculer de 10 secondes", on: { click: () => jump(-10) } }, "↺ 10"),
+      playBtn,
+      h("button.imm-jump", { "aria-label": "Avancer de 10 secondes", on: { click: () => jump(10) } }, "10 ↻"),
+    ),
+    h(
+      "div.imm-bottom",
+      cur,
+      seek,
+      left,
+      canPip
+        ? h("button.pill", { "aria-label": "Image dans l'image", on: { click: () => video.webkitSetPresentationMode("picture-in-picture") } }, "⧉")
+        : null,
+      h("button.pill", { title: "Lecteur de l'iPhone (AirPlay)", on: { click: () => enterFull() } }, "AirPlay"),
+    ),
+  );
+  let hideTimer = null;
+  let dragging = false;
+  const shown = () => overlay.classList.contains("show");
+  function showControls() {
+    overlay.classList.add("show");
+    clearTimeout(hideTimer);
+    if (!video.paused) hideTimer = setTimeout(() => overlay.classList.remove("show"), 3500);
+  }
+  function jump(dt) {
+    video.currentTime = Math.max(0, Math.min((video.duration || Infinity) - 1, position() + dt));
+    showControls();
+  }
+  function enterImmersive() {
+    root.classList.add("immersive");
+    video.controls = false;
+    if (!isIPhone()) root.requestFullscreen?.().catch?.(() => {}); // iPad: real full screen
+    if (video.paused) video.play().catch(() => {});
+    showControls();
+  }
+  function exitImmersive() {
+    root.classList.remove("immersive");
+    overlay.classList.remove("show");
+    video.controls = true;
+    if (document.fullscreenElement) document.exitFullscreen?.().catch?.(() => {});
+  }
+  // A tap while the controls are hidden only shows them; a tap on the empty area hides them.
+  overlay.addEventListener("click", (ev) => {
+    if (!shown()) {
+      ev.stopPropagation();
+      ev.preventDefault();
+      showControls();
+    } else if (ev.target === overlay || ev.target.classList.contains("imm-center")) {
+      overlay.classList.remove("show");
+    } else showControls();
+  }, true);
+  seek.addEventListener("input", () => {
+    dragging = true;
+    cur.textContent = fmtTime(Number(seek.value));
+    clearTimeout(hideTimer);
+  });
+  seek.addEventListener("change", () => {
+    dragging = false;
+    video.currentTime = Number(seek.value);
+    showControls();
+  });
+  const updateTime = () => {
+    const d = Number.isFinite(video.duration) ? video.duration : 0;
+    if (!dragging) {
+      seek.max = String(Math.max(1, Math.floor(d)));
+      seek.value = String(Math.floor(position()));
+      cur.textContent = fmtTime(position());
+    }
+    left.textContent = d ? `-${fmtTime(Math.max(0, d - position()))}` : "";
+  };
+  video.addEventListener("timeupdate", updateTime);
+  video.addEventListener("durationchange", updateTime);
+  video.addEventListener("play", () => {
+    playBtn.textContent = icon(false);
+    if (shown()) showControls();
+  });
+  video.addEventListener("pause", () => {
+    playBtn.textContent = icon(true);
+    if (root.classList.contains("immersive")) showControls();
+  });
+
+  const root = h("div.player", { class: ios ? "ios-player" : undefined, "data-own-keys": true }, video, bar, skipBtn, tapToPlay, status, ios ? info : null, ios ? overlay : null);
   page.replaceChildren(root);
   document.body.classList.add("playing");
   // Known to the app before anything is awaited: « Retour » while the server is still
