@@ -483,27 +483,3 @@ body.ios .player-info { display: none; }
   body.ios .hero.hero-poster .hero-info .buttons { margin-top: 10px; }
   body.ios .hero.hero-poster .hero-dots { position: static; margin: 12px 0 0; }
 }
-
-/* -- our full screen (iPhone / iPad): the video fills the screen, our controls on a tap -- */
-.imm { display: none; }
-body.ios .player.immersive { display: block; background: #000; overflow: hidden; }
-body.ios .player.immersive > :is(.player-bar, .player-info, .tap-play) { display: none; }
-body.ios .player.immersive video { position: absolute; inset: 0; width: 100%; height: 100%; aspect-ratio: auto; object-fit: contain; }
-body.ios .player.immersive .imm {
-  display: flex; flex-direction: column; justify-content: space-between;
-  position: absolute; inset: 0; z-index: 4; opacity: 0; transition: opacity .25s;
-  padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-  background: linear-gradient(rgba(0,0,0,.65), rgba(0,0,0,0) 22%, rgba(0,0,0,0) 72%, rgba(0,0,0,.7));
-  -webkit-tap-highlight-color: transparent;
-}
-body.ios .player.immersive .imm.show { opacity: 1; }
-body.ios .player.immersive .imm:not(.show) * { pointer-events: none; }
-.imm-top, .imm-bottom { display: flex; align-items: center; gap: 8px; }
-.imm .pill { background: rgba(34,38,46,.8); border: none; font-size: 15px; padding: 8px 13px; white-space: nowrap; }
-.imm-title { font-weight: 700; font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.imm-center { flex: 1; display: flex; align-items: center; justify-content: center; gap: 44px; }
-.imm-play { width: 74px; height: 74px; border-radius: 50%; border: none; background: rgba(255,255,255,.18); font-size: 30px; color: #fff; }
-.imm-jump { background: none; border: none; color: #fff; font-size: 17px; font-weight: 700; padding: 12px; }
-.imm-time { font-size: 13px; font-variant-numeric: tabular-nums; min-width: 46px; text-align: center; color: #e8eaed; }
-.imm-seek { flex: 1; min-width: 0; accent-color: var(--accent); height: 28px; }
-body.ios .player.immersive .skip { z-index: 5; bottom: calc(64px + env(safe-area-inset-bottom)); top: auto; right: max(16px, env(safe-area-inset-right)); }
