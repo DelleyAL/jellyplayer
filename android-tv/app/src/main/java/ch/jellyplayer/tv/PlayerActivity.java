@@ -3,22 +3,19 @@ package ch.jellyplayer.tv;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
-import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import org.videolan.libvlc.LibVLC;
-import org.videolan.libvlc.Media;
-import org.videolan.libvlc.MediaPlayer;
-import org.videolan.libvlc.util.VLCVideoLayout;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,8 +24,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Native player (libVLC): reads the original file like the PC app (Direct Play: HEVC, DTS,
- * TrueHD, PGS subtitles…, decoded by the box), reports the position to Jellyfin every 10 s
+ * Native player: reads the original file like the PC app (Direct Play), with Android's player
+ * ({@link ExoEngine}) or libVLC as a fallback. Reports the position to Jellyfin every 10 s
  * and on pause / seek / track change, and offers « Passer le générique ».
  *
  * Remote: OK = pause, ←/→ = −10 s / +30 s, ↑/↓ = controls, Back = stop.
@@ -40,12 +37,35 @@ public class PlayerActivity extends Activity {
 
     private static final long PROGRESS_EVERY_MS = 10_000;
     private static final long OVERLAY_MS = 5_000;
+    /** This long without a new picture although the film is downloaded: try the next mode. */
+    private static final long NO_PICTURE_MS = 6_000;
+    /** Pictures moving for this long: the mode works, keep it for this film or series. */
+    private static final long WORKS_MS = 15_000;
+    private static final long LOG_EVERY_MS = 5_000;
+
+    // How the video is played.
+    private static final int VIDEO_EXO = 0;
+    private static final int VIDEO_EXO_STRONG = 1;
+    private static final int VIDEO_EXO_ASYNC = 2;
+    private static final int VIDEO_EXO_TUNNEL = 3;
+    private static final int VIDEO_VLC = 4;
+    private static final int VIDEO_SOFTWARE = 5;
+    /**
+     * The mode tried after each one. Tunnel and VLC with the box decoder are only chosen by hand:
+     * their picture counters cannot be trusted (VLC counts pictures while the screen is frozen).
+     */
+    private static final int[] NEXT_MODE = {VIDEO_EXO_STRONG, VIDEO_EXO_ASYNC, VIDEO_SOFTWARE, VIDEO_SOFTWARE,
+            VIDEO_SOFTWARE, -1};
+    private static final String[] VIDEO_LABELS = {
+            "Android (normal)", "Android, en-têtes simplifiés", "Android, mode asynchrone", "Android, mode tunnel", "VLC",
+            "VLC sans le décodeur de la box (lent)"};
+    private static final String PREF_VIDEO_MODE = "mode3:"; // + film or series
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService net = Executors.newSingleThreadExecutor();
 
-    private LibVLC vlc;
-    private MediaPlayer player;
+    private ViewGroup video;
+    private Engine player;
     private Jellyfin jf;
     private JSONObject req;
     private String itemId;
@@ -58,6 +78,14 @@ public class PlayerActivity extends Activity {
     private boolean started;
     private boolean ended;
     private boolean stopped;
+    private int videoMode;
+    private boolean firstOverlay = true;
+    private long noPictureMs; // time spent playing since the last new picture
+    private int lastPictures;
+    private long worksMs;
+    private long sinceLogMs;
+    private String modeKey = "";
+    private final PlayLog log = new PlayLog();
 
     private View overlay;
     private TextView title;
@@ -73,6 +101,7 @@ public class PlayerActivity extends Activity {
         public void run() {
             updateTime();
             updateSkip();
+            checkPicture();
             ui.postDelayed(this, 500);
         }
     };
@@ -121,16 +150,22 @@ public class PlayerActivity extends Activity {
         playPause.setOnClickListener(v -> togglePause());
         findViewById(R.id.audio).setOnClickListener(v -> pickTrack(true));
         findViewById(R.id.subs).setOnClickListener(v -> pickTrack(false));
+        findViewById(R.id.picture).setOnClickListener(v -> pickVideoMode());
+        JSONArray all = req.optJSONArray("streams");
+        for (int i = 0; all != null && i < all.length(); i++) {
+            JSONObject o = all.optJSONObject(i);
+            if (o == null) continue;
+            log.add("stream " + o.optInt("Index") + " " + o.optString("Type") + " " + o.optString("Codec")
+                    + (o.optBoolean("IsExternal") ? " external" : ""));
+        }
+        log.add("chosen: audio " + audioIndex + ", subtitle " + subtitleIndex + ", start " + req.optDouble("startSeconds", 0));
+        // Per film or series: a file the decoder dislikes must not change how the others play.
+        modeKey = PREF_VIDEO_MODE + req.optString("groupId", itemId);
+        videoMode = Math.max(0, Math.min(VIDEO_SOFTWARE, getPreferences(MODE_PRIVATE).getInt(modeKey, VIDEO_EXO)));
+        net.execute(log::addDevice);
         skip.setOnClickListener(v -> skipSegment());
 
-        ArrayList<String> options = new ArrayList<>();
-        options.add("--network-caching=3000"); // old server, Wi-Fi: a little more buffer
-        options.add("--audio-time-stretch");
-        vlc = new LibVLC(this, options);
-        player = new MediaPlayer(vlc);
-        VLCVideoLayout layout = findViewById(R.id.video);
-        player.attachViews(layout, null, true, false);
-        player.setEventListener(this::onEvent);
+        video = findViewById(R.id.video);
 
         net.execute(() -> {
             try {
@@ -138,39 +173,104 @@ public class PlayerActivity extends Activity {
             } catch (Exception e) {
                 playSessionId = "";
             }
-            ui.post(this::startMedia);
+            ui.post(() -> {
+                if (isFinishing()) return;
+                startMedia(req.optDouble("startSeconds", 0));
+                ui.post(tick);
+            });
         });
     }
 
-    private void startMedia() {
-        if (isFinishing()) return;
-        Media media = new Media(vlc, Uri.parse(jf.streamUrl(itemId, mediaSourceId)));
-        media.setHWDecoderEnabled(true, false);
-        double start = req.optDouble("startSeconds", 0);
-        if (start > 0) media.addOption(":start-time=" + start);
-        // External subtitles (Jellyfin lists them first): VLC appends them after the
-        // embedded ones, in this order (see Tracks).
+    private void startMedia(double start) {
+        tracksApplied = false;
+        noPictureMs = 0;
+        lastPictures = 0;
+        worksMs = 0;
+        log.add("== mode " + videoMode + " (" + VIDEO_LABELS[videoMode] + ") from " + start + " s");
+        List<String[]> external = new ArrayList<>(); // {path, codec}, Jellyfin's order
         JSONArray s = req.optJSONArray("streams");
         for (int i = 0; s != null && i < s.length(); i++) {
             JSONObject o = s.optJSONObject(i);
-            if (o != null && "Subtitle".equals(o.optString("Type")) && o.optBoolean("IsExternal")) {
-                media.addSlave(new Media.Slave(Media.Slave.Type.Subtitle, 4,
-                        jf.subtitleUrl(itemId, mediaSourceId, o.optInt("Index"), o.optString("Codec"))));
-            }
+            if (o != null && "Subtitle".equals(o.optString("Type")) && o.optBoolean("IsExternal"))
+                external.add(new String[]{jf.subtitleUrl(itemId, mediaSourceId, o.optInt("Index"), o.optString("Codec")),
+                        o.optString("Codec")});
         }
-        player.setMedia(media);
-        media.release();
-        player.play();
+        String url = jf.streamUrl(itemId, mediaSourceId);
+        if (videoMode <= VIDEO_EXO_TUNNEL) {
+            ExoEngine.Codec codec = videoMode == VIDEO_EXO_TUNNEL ? ExoEngine.Codec.TUNNEL
+                    : videoMode == VIDEO_EXO_ASYNC ? ExoEngine.Codec.ASYNC : ExoEngine.Codec.SYNC;
+            HevcHeaders.Mode headers = videoMode == VIDEO_EXO ? HevcHeaders.Mode.LATENCY : HevcHeaders.Mode.STRONG;
+            player = new ExoEngine(this, video, url, jf.authHeader(), streams, external, codec, headers, log, events());
+        } else {
+            List<String> urls = new ArrayList<>();
+            for (String[] e : external) urls.add(jf.withKey(e[0]));
+            player = new VlcEngine(this, video, jf.withKey(url), streams, urls, videoMode == VIDEO_SOFTWARE, events());
+        }
+        status.setText("Chargement…");
+        player.open(start);
         showOverlay();
-        ui.post(tick);
     }
 
-    private void onEvent(MediaPlayer.Event ev) {
-        switch (ev.type) {
-            case MediaPlayer.Event.Playing:
-                status.setText("");
+    /** Downloaded but no new picture (black, frozen or endless loading): next video mode. */
+    private void checkPicture() {
+        if (player == null || stopped) return;
+        sinceLogMs += 500;
+        if (sinceLogMs >= LOG_EVERY_MS) {
+            sinceLogMs = 0;
+            log.add(player.describe());
+        }
+        if (player.isPaused()) return;
+        int pictures = Math.max(0, player.picturesShown());
+        if (pictures != lastPictures) {
+            noPictureMs = 0;
+            worksMs += 500;
+            if (worksMs == WORKS_MS) {
+                log.add("mode " + videoMode + " works");
+                getPreferences(MODE_PRIVATE).edit().putInt(modeKey, videoMode).apply();
+                sendLog();
+            }
+        } else if (player.hasData()) {
+            noPictureMs += 500;
+        }
+        lastPictures = pictures;
+        if (noPictureMs >= NO_PICTURE_MS && NEXT_MODE[videoMode] >= 0) {
+            log.add("stuck: " + player.describe());
+            setVideoMode(NEXT_MODE[videoMode]);
+        }
+    }
+
+    private void sendLog() {
+        String text = log.toString();
+        net.execute(() -> jf.sendLog(text));
+    }
+
+    private void setVideoMode(int mode) {
+        double position = Math.max(positionMs() / 1000.0, started ? 0 : req.optDouble("startSeconds", 0));
+        videoMode = mode;
+        Toast.makeText(this, "Lecteur : " + VIDEO_LABELS[mode], Toast.LENGTH_LONG).show();
+        player.release();
+        startMedia(position);
+    }
+
+    private void pickVideoMode() {
+        if (player == null) return;
+        ui.removeCallbacks(hideOverlay);
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Lecteur vidéo (images affichées : " + Math.max(0, player.picturesShown()) + ")")
+                .setSingleChoiceItems(VIDEO_LABELS, videoMode, (d, which) -> {
+                    d.dismiss();
+                    getPreferences(MODE_PRIVATE).edit().putInt(modeKey, which).apply();
+                    if (which != videoMode) setVideoMode(which);
+                })
+                .setOnDismissListener(d -> showOverlay())
+                .show();
+    }
+
+    private Engine.Listener events() {
+        return new Engine.Listener() {
+            @Override
+            public void onPlaying() {
                 playPause.setText("Pause");
-                applyTracks();
                 if (!started) {
                     started = true;
                     report("/Sessions/Playing");
@@ -178,82 +278,85 @@ public class PlayerActivity extends Activity {
                 } else {
                     report("/Sessions/Playing/Progress");
                 }
-                break;
-            case MediaPlayer.Event.ESAdded:
-                applyTracks();
-                break;
-            case MediaPlayer.Event.Paused:
+            }
+
+            @Override
+            public void onPaused() {
                 playPause.setText("Lecture");
                 report("/Sessions/Playing/Progress");
-                break;
-            case MediaPlayer.Event.Buffering:
-                status.setText(ev.getBuffering() < 100f ? String.format(Locale.FRANCE, "%.0f %%", ev.getBuffering()) : "");
-                break;
-            case MediaPlayer.Event.EndReached:
+            }
+
+            @Override
+            public void onTracks() {
+                applyTracks();
+            }
+
+            @Override
+            public void onStatus(String text) {
+                status.setText(text);
+            }
+
+            @Override
+            public void onEnded() {
                 ended = true;
                 finishWith(true);
-                break;
-            case MediaPlayer.Event.EncounteredError:
-                status.setText("Lecture impossible");
-                break;
-            default:
-                break;
-        }
+            }
+
+            @Override
+            public void onFailed(String reason) {
+                log.add("failed in mode " + videoMode + ": " + reason);
+                // Not from inside the player's own callback.
+                ui.post(() -> {
+                    if (stopped) return;
+                    if (NEXT_MODE[videoMode] >= 0) setVideoMode(NEXT_MODE[videoMode]);
+                    else status.setText("Lecture impossible (" + reason + ")");
+                });
+            }
+        };
     }
 
     /** Selects the audio / subtitle tracks chosen by the page (VF / VO rules). */
     private void applyTracks() {
-        if (tracksApplied) return;
-        int[] audioIds = ids(player.getAudioTracks());
-        if (audioIds.length == 0) return;
+        if (tracksApplied || player == null) return;
+        if (player instanceof VlcEngine && !((VlcEngine) player).hasAudioTracks()) return;
         tracksApplied = true;
-        if (audioIndex != null) {
-            Integer id = Tracks.toVlc(streams, "Audio", audioIds, audioIndex);
-            if (id != null) player.setAudioTrack(id);
-        }
-        int[] subIds = ids(player.getSpuTracks());
-        Integer subId = subtitleIndex == null ? null : Tracks.toVlc(streams, "Subtitle", subIds, subtitleIndex);
-        player.setSpuTrack(subId != null ? subId : -1);
-    }
-
-    private static int[] ids(MediaPlayer.TrackDescription[] tracks) {
-        if (tracks == null) return new int[0];
-        int[] out = new int[tracks.length];
-        for (int i = 0; i < tracks.length; i++) out[i] = tracks[i].id;
-        return out;
+        if (audioIndex != null) player.selectAudio(audioIndex);
+        player.selectSubtitle(subtitleIndex);
     }
 
     private long positionMs() {
-        return player == null ? 0 : Math.max(0, player.getTime());
+        return player == null ? 0 : player.positionMs();
     }
 
     private void report(String path) {
         if (playSessionId == null || stopped && !path.endsWith("Stopped")) return;
         JSONObject body = Jellyfin.body(itemId, mediaSourceId, playSessionId,
-                positionMs() * (Jellyfin.TICKS_PER_SECOND / 1000), player != null && !player.isPlaying(),
+                positionMs() * (Jellyfin.TICKS_PER_SECOND / 1000), player != null && player.isPaused(),
                 audioIndex, subtitleIndex);
         net.execute(() -> jf.report(path, body));
     }
 
     private void seekBy(int seconds) {
+        if (player == null) return;
         long target = Math.max(0, positionMs() + seconds * 1000L);
-        long length = player.getLength();
+        long length = player.durationMs();
         if (length > 0) target = Math.min(target, length - 1000);
-        player.setTime(target);
+        player.seekTo(target);
         report("/Sessions/Playing/Progress");
         showOverlay();
     }
 
     private void togglePause() {
-        if (player.isPlaying()) player.pause();
-        else player.play();
+        if (player == null) return;
+        if (player.isPaused()) player.play();
+        else player.pause();
         showOverlay();
     }
 
     /** Audio / subtitle menu with the French names computed by the page. */
     private void pickTrack(boolean audio) {
         JSONArray opts = req.optJSONArray(audio ? "audio" : "subtitles");
-        if (opts == null || opts.length() == 0) return;
+        if (player == null || opts == null || opts.length() == 0) return;
         String[] labels = new String[opts.length()];
         Integer[] values = new Integer[opts.length()];
         int checked = -1;
@@ -271,15 +374,10 @@ public class PlayerActivity extends Activity {
                     d.dismiss();
                     Integer v = values[which];
                     if (audio) {
-                        Integer id = v == null ? null : Tracks.toVlc(streams, "Audio", ids(player.getAudioTracks()), v);
-                        if (id != null) {
-                            player.setAudioTrack(id);
-                            audioIndex = v;
-                        }
+                        if (v != null && player.selectAudio(v)) audioIndex = v;
+                        else Toast.makeText(this, "Piste non lisible avec ce lecteur", Toast.LENGTH_LONG).show();
                     } else {
-                        Integer id = v == null ? null : Tracks.toVlc(streams, "Subtitle", ids(player.getSpuTracks()), v);
-                        player.setSpuTrack(id != null ? id : -1);
-                        subtitleIndex = id != null ? v : null;
+                        subtitleIndex = player.selectSubtitle(v) ? v : null;
                     }
                     report("/Sessions/Playing/Progress");
                     showOverlay();
@@ -320,15 +418,18 @@ public class PlayerActivity extends Activity {
     private void skipSegment() {
         JSONObject seg = currentSegment();
         if (seg == null) return;
-        player.setTime((long) (seg.optDouble("end") * 1000));
+        player.seekTo((long) (seg.optDouble("end") * 1000));
         report("/Sessions/Playing/Progress");
     }
 
     // -- overlay and remote --------------------------------------------------------------------
 
     private void showOverlay() {
+        boolean wasHidden = overlay.getVisibility() != View.VISIBLE;
         overlay.setVisibility(View.VISIBLE);
-        if (!overlay.hasFocus() && !skip.hasFocus()) playPause.requestFocus();
+        // Android gives the focus to the first button (−10 s) by itself: start on Pause.
+        if ((wasHidden || firstOverlay || !overlay.hasFocus()) && !skip.hasFocus()) playPause.requestFocus();
+        firstOverlay = false;
         ui.removeCallbacks(hideOverlay);
         ui.postDelayed(hideOverlay, OVERLAY_MS);
     }
@@ -336,7 +437,7 @@ public class PlayerActivity extends Activity {
     private void updateTime() {
         if (player == null) return;
         long pos = positionMs();
-        long len = Math.max(0, player.getLength());
+        long len = player.durationMs();
         time.setText(fmt(pos) + " / " + fmt(len));
         if (len > 0) seek.setProgress((int) (pos * 1000 / len));
         seek.setMax(1000);
@@ -409,7 +510,11 @@ public class PlayerActivity extends Activity {
 
     private void finishWith(boolean reachedEnd) {
         if (stopped) return;
-        if (player != null) report("/Sessions/Playing/Stopped");
+        if (player != null) {
+            report("/Sessions/Playing/Stopped");
+            log.add("closed: " + player.describe());
+            sendLog();
+        }
         stopped = true;
         Intent data = new Intent();
         data.putExtra(EXTRA_ENDED, reachedEnd);
@@ -421,7 +526,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        if (player != null && player.isPlaying()) player.pause();
+        if (player != null && !player.isPaused()) player.pause();
     }
 
     @Override
@@ -431,12 +536,7 @@ public class PlayerActivity extends Activity {
             report("/Sessions/Playing/Stopped");
             stopped = true;
         }
-        if (player != null) {
-            player.stop();
-            player.detachViews();
-            player.release();
-        }
-        if (vlc != null) vlc.release();
+        if (player != null) player.release();
         net.shutdown(); // queued reports still go out
         super.onDestroy();
     }

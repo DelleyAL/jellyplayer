@@ -396,6 +396,7 @@ async function playNative(app, item, opts) {
       userId: client.userId,
       deviceId: client.deviceId,
       itemId: item.Id,
+      groupId: item.SeriesId || item.Id, // the box remembers the video mode that works
       mediaSourceId: opts.mediaSourceId || full.MediaSources?.[0]?.Id,
       title: playbackTitle(full),
       startSeconds: opts.startSeconds || 0,

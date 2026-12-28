@@ -75,6 +75,8 @@ function makeClient() {
     deviceId: store.deviceId,
     token: store.token,
     userId: store.userId,
+    // Android TV: pictures come through the app (http pictures are blocked in an https page).
+    imageBase: globalThis.JellyNative?.imageBase?.(),
   });
   globalThis.JellyNative?.setServer?.(store.serverUrl || "");
 }
@@ -869,11 +871,20 @@ function start() {
   route();
 }
 
-if (native()) document.body.classList.add("tv");
+if (native()) {
+  document.body.classList.add("tv");
+  // A 1080p TV counts as 960 px wide: everything looked zoomed in. Lay out on 1280 px.
+  document.querySelector('meta[name="viewport"]').content = "width=1280";
+}
 // iPhone / iPad (iPadOS says "Macintosh" but has touch): bottom tab bar, the phone's
 // own video player. ?ios=1 shows that layout in another browser.
 if (isIOS() || new URLSearchParams(location.search).has("ios")) document.body.classList.add("ios");
-installNav({ onBack: () => (store.token && location.hash !== "#/home" ? app.back() : false) });
+installNav({
+  // The top bar is outside #page: the remote must reach it too.
+  root: () => document.body,
+  start: () => document.querySelector("#page"),
+  onBack: () => (store.token && location.hash !== "#/home" ? app.back() : false),
+});
 // Android TV app: the remote's Back key comes from the native side.
 globalThis.jellyBack = () => {
   if (document.querySelector(".modal")) {

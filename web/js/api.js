@@ -33,12 +33,13 @@ export function deviceName() {
 }
 
 export class JellyfinClient {
-  constructor({ baseUrl, deviceId, token = null, userId = null, device = deviceName(), fetchImpl = null }) {
+  constructor({ baseUrl, deviceId, token = null, userId = null, device = deviceName(), fetchImpl = null, imageBase = null }) {
     this.baseUrl = normalizeUrl(baseUrl);
     this.deviceId = deviceId;
     this.token = token || null;
     this.userId = userId || null;
     this.device = device;
+    this.imageBase = imageBase || null; // where pictures are read, when not the server itself
     this._fetch = fetchImpl || ((...a) => globalThis.fetch(...a));
   }
 
@@ -201,7 +202,8 @@ export class JellyfinClient {
   }
 
   imageUrl(itemId, type = "Primary", { tag, maxHeight, maxWidth } = {}) {
-    return this.url(`/Items/${itemId}/Images/${type}`, { quality: 90, tag, maxHeight, maxWidth });
+    const url = this.url(`/Items/${itemId}/Images/${type}`, { quality: 90, tag, maxHeight, maxWidth });
+    return this.imageBase ? this.imageBase + url.slice(this.baseUrl.length) : url;
   }
 
   // -- playback -----------------------------------------------------------------------

@@ -3,7 +3,9 @@ package ch.jellyplayer.tv;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.net.Uri;
+import android.net.http.HttpResponseCache;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.webkit.JavascriptInterface;
@@ -18,6 +20,14 @@ import androidx.webkit.WebViewAssetLoader;
 
 import org.json.JSONObject;
 
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.HashMap;
+import java.util.regex.Pattern;
+
 /**
  * Hosts the web app (assets/web, same code as the iPhone / iPad version) in a WebView.
  * The page hands playback to {@link PlayerActivity} through the {@code JellyNative} bridge,
@@ -27,12 +37,24 @@ public class MainActivity extends Activity {
     static final String ORIGIN = "https://appassets.androidplatform.net";
     private static final int PLAY_REQUEST = 1;
 
+    private static final String IMAGES = "/jf";
+    private static final Pattern IMAGE_PATH = Pattern.compile("/Items/[^/]+/Images/[A-Za-z]+");
+    private static final long IMAGE_CACHE_BYTES = 200L * 1024 * 1024;
+
     private WebView web;
+    private volatile String server = "";
 
     @SuppressLint({"SetJavaScriptEnabled", "JavascriptInterface"})
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        try {
+            HttpResponseCache.install(new File(getCacheDir(), "images"), IMAGE_CACHE_BYTES);
+        } catch (IOException ignored) {
+            // no disk cache: pictures are downloaded again
+        }
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+            WebView.setWebContentsDebuggingEnabled(true); // debug builds only
         web = new WebView(this);
         setContentView(web);
 
@@ -40,6 +62,8 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true); // login kept in localStorage (token, never the password)
         s.setMediaPlaybackRequiresUserGesture(false);
+        s.setUseWideViewPort(true); // follow the page's viewport (1280 px wide on TV)
+        s.setLoadWithOverviewMode(true);
         // The page comes from https://appassets…, the Jellyfin server is plain http on the LAN.
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
 
@@ -49,7 +73,11 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                return loader.shouldInterceptRequest(request.getUrl());
+                Uri url = request.getUrl();
+                String path = url.getPath();
+                if (path != null && path.startsWith(IMAGES + "/") && ORIGIN.equals(url.getScheme() + "://" + url.getHost()))
+                    return image(path.substring(IMAGES.length()), url.getEncodedQuery());
+                return loader.shouldInterceptRequest(url);
             }
 
             @Override
@@ -71,6 +99,34 @@ public class MainActivity extends Activity {
         web.requestFocus();
         if (savedInstanceState == null) web.loadUrl(ORIGIN + "/assets/web/index.html");
         else web.restoreState(savedInstanceState);
+    }
+
+    /**
+     * Pictures of the Jellyfin server, read natively: the WebView does not show http pictures
+     * in an https page. Only picture paths go through, without any token.
+     */
+    private WebResourceResponse image(String path, String query) {
+        if (server.isEmpty() || !IMAGE_PATH.matcher(path).matches()) return notFound();
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(server + path + (query == null ? "" : "?" + query))
+                    .openConnection();
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(15000);
+            if (c.getResponseCode() != 200) {
+                c.disconnect();
+                return notFound();
+            }
+            String type = c.getContentType();
+            return new WebResourceResponse(type == null ? "image/jpeg" : type.split(";")[0].trim(), null,
+                    c.getInputStream());
+        } catch (IOException e) {
+            return notFound();
+        }
+    }
+
+    private static WebResourceResponse notFound() {
+        return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", new HashMap<>(),
+                new ByteArrayInputStream(new byte[0]));
     }
 
     @Override
@@ -126,7 +182,13 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void setServer(String url) {
-            // nothing to keep natively for now: the page owns the session
+            server = url == null ? "" : url.replaceAll("/+$", "");
+        }
+
+        /** Where the page reads the server's pictures, see {@link #image}. */
+        @JavascriptInterface
+        public String imageBase() {
+            return ORIGIN + IMAGES;
         }
     }
 }

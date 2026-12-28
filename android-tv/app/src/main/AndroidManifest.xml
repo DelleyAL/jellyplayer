@@ -12,6 +12,7 @@
         android:banner="@drawable/banner"
         android:icon="@mipmap/ic_launcher"
         android:label="JellyPlayer"
+        android:largeHeap="true"
         android:theme="@style/Theme.JellyPlayer"
         android:usesCleartextTraffic="true">
 

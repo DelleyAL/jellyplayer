@@ -57,6 +57,45 @@ final class Tracks {
         return pos < ids.size() ? ids.get(pos) : null;
     }
 
+    /**
+     * Position in {@code ids} (ExoPlayer format ids, any order) of the Jellyfin stream, or -1.
+     * An id is the track number in the file ("3"), or "source:number" when external subtitles
+     * are merged in: source 0 is the file, 1, 2… the external subtitles in the order given.
+     */
+    static int exoPosition(List<Stream> streams, String type, List<String> ids, int index) {
+        List<Integer> embedded = indexes(streams, type, false);
+        List<Integer> external = indexes(streams, type, true);
+        int wantedExternal = external.indexOf(index);
+        List<int[]> inFile = new ArrayList<>(); // {track number, position in ids}
+        for (int i = 0; i < ids.size(); i++) {
+            String id = ids.get(i) == null ? "" : ids.get(i);
+            int colon = id.indexOf(':');
+            int source = colon < 0 ? 0 : number(id.substring(0, colon));
+            if (source > 0) {
+                if (source - 1 == wantedExternal) return i;
+            } else {
+                inFile.add(new int[]{number(id.substring(colon + 1)), i});
+            }
+        }
+        int pos = embedded.indexOf(index);
+        if (pos < 0) return -1;
+        Collections.sort(inFile, (a, b) -> Integer.compare(a[0], b[0]));
+        if (inFile.size() == embedded.size()) return inFile.get(pos)[1];
+        // Some tracks are unknown to ExoPlayer: use the number in the file (from 1). Jellyfin
+        // counts the external subtitles first.
+        int externals = indexes(streams, "Subtitle", true).size() + indexes(streams, "Audio", true).size();
+        for (int[] t : inFile) if (t[0] == index - externals + 1) return t[1];
+        return -1;
+    }
+
+    private static int number(String s) {
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
     /** Jellyfin index of the VLC track {@code vlcId}, or null (none / unknown). */
     static Integer toJellyfin(List<Stream> streams, String type, int[] vlcIds, int vlcId) {
         List<Integer> ids = realIds(vlcIds);

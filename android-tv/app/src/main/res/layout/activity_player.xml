@@ -5,7 +5,7 @@
     android:background="#000000"
     android:keepScreenOn="true">
 
-    <org.videolan.libvlc.util.VLCVideoLayout
+    <FrameLayout
         android:id="@+id/video"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
@@ -79,6 +79,7 @@
             <Button android:id="@+id/fwd30" style="@style/PlayerButton" android:text="+30 s" />
             <Button android:id="@+id/audio" style="@style/PlayerButton" android:text="Audio" />
             <Button android:id="@+id/subs" style="@style/PlayerButton" android:text="Sous-titres" />
+            <Button android:id="@+id/picture" style="@style/PlayerButton" android:text="Image" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

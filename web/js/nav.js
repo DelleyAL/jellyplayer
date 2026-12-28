@@ -44,9 +44,34 @@ export function directionalDistance(a, b, dir) {
   return Math.max(main, 0) + cross * 2;
 }
 
+/** Do the rects overlap vertically? ←/→ stay on their line (no jump from a row to the bar). */
+export function sameLine(a, b) {
+  return a.top < b.top + b.height && b.top < a.top + a.height;
+}
+
+/** Shows the focused element. On TV its line is centred on the screen; the page and the row
+ *  are scrolled apart, since old WebViews drop one of two nested smooth scrolls. */
+function reveal(el) {
+  if (!document.body.classList.contains("tv") || el.closest(".modal")) {
+    el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+    return;
+  }
+  const r = el.getBoundingClientRect();
+  window.scrollTo({ top: Math.max(0, scrollY + r.top + r.height / 2 - innerHeight / 2), behavior: "smooth" });
+  const track = el.closest(".row-track, .tabs, .topbar");
+  if (!track) return;
+  const t = track.getBoundingClientRect();
+  const margin = 64; // same as --pad on TV
+  let dx = 0;
+  if (r.left < t.left + margin) dx = r.left - t.left - margin;
+  else if (r.right > t.right - margin) dx = r.right - t.right + margin;
+  if (dx) track.scrollTo({ left: track.scrollLeft + dx, behavior: "smooth" });
+}
+
 const KEYS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
-export function installNav({ onBack, root = () => document.querySelector("#page") || document.body }) {
+/** `root` holds everything reachable, `start` where the focus begins when nothing has it. */
+export function installNav({ onBack, root = () => document.querySelector("#page") || document.body, start = root }) {
   document.addEventListener("keydown", (ev) => {
     const dir = KEYS[ev.key];
     const active = document.activeElement;
@@ -63,7 +88,8 @@ export function installNav({ onBack, root = () => document.querySelector("#page"
     if (!list.length) return;
     ev.preventDefault();
     if (!active || active === document.body || !scope.contains(active)) {
-      list[0].focus();
+      const first = scope === root() ? candidates(start() || scope)[0] : null;
+      (first || list[0]).focus();
       return;
     }
     const from = active.getBoundingClientRect();
@@ -71,6 +97,7 @@ export function installNav({ onBack, root = () => document.querySelector("#page"
     let bestD = Infinity;
     for (const el of list) {
       if (el === active) continue;
+      if ((dir === "left" || dir === "right") && !sameLine(from, el.getBoundingClientRect())) continue;
       const d = directionalDistance(from, el.getBoundingClientRect(), dir);
       if (d < bestD) {
         bestD = d;
@@ -79,7 +106,7 @@ export function installNav({ onBack, root = () => document.querySelector("#page"
     }
     if (best) {
       best.focus({ preventScroll: true });
-      best.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+      reveal(best);
     }
   });
 }

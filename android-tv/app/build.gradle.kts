@@ -1,5 +1,5 @@
 // JellyPlayer for Android TV (Swisscom TV box, Google TV, Shield…).
-// The UI is the web app (../web, copied into the APK); playback is native (libVLC),
+// The UI is the web app (../web, copied into the APK); playback is native (ExoPlayer, libVLC as a fallback),
 // reading the original file like the PC app: Direct Play, no transcoding.
 plugins {
     id("com.android.application")
@@ -13,12 +13,17 @@ android {
         applicationId = "ch.jellyplayer.tv"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 5
+        versionName = "0.1.4"
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64") }
     }
 
+    buildFeatures { buildConfig = true }
+
     buildTypes {
+        debug {
+            ndk { abiFilters += "x86" } // Android TV emulator images are 32-bit x86
+        }
         release {
             isMinifyEnabled = false
             // Signed with the debug key so the APK installs as is (personal sideload).
@@ -44,6 +49,10 @@ tasks.named("preBuild") { dependsOn(copyWeb) }
 
 dependencies {
     implementation("org.videolan.android:libvlc-all:3.7.8")
+    // Same version for the three: the FFmpeg module (DTS, TrueHD…) is built for it. GPL-3.
+    implementation("androidx.media3:media3-exoplayer:1.9.0")
+    implementation("androidx.media3:media3-ui:1.9.0")
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1")
     implementation("androidx.webkit:webkit:1.18.0")
 }
 
