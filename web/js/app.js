@@ -174,7 +174,7 @@ document.addEventListener(
     if (!a || ev.defaultPrevented || ev.button > 0 || ev.metaKey || ev.ctrlKey) return;
     ev.preventDefault();
     const mini = a.closest(".tabbar.mini");
-    if (mini && a.dataset.route !== "search") return mini.classList.remove("mini"); // unfold first
+    if (mini) return openTabs(mini); // the choice comes with the next press
     go(a.getAttribute("href"));
   },
   true,
@@ -213,7 +213,7 @@ function shell() {
     several(store) ? h("button.nav.who", { title: "Changer de profil", on: { click: changeProfile } }, avatar(store), h("span", store.userName)) : null,
   );
   const tabs = h(
-    "nav.tabbar",
+    "nav.tabbar.mini",
     tab("home", "Accueil"),
     tab("favorites", "Ma liste"),
     tab("libraries", "Médias"),
@@ -221,7 +221,6 @@ function shell() {
     tab("search", "Recherche"),
   );
   document.body.replaceChildren(nav, h("main#page"), h("div.status-blur"), tabs);
-  foldTabs(tabs);
   findUpdate(store.serverUrl).then((u) => {
     if (u) nav.querySelector(".surprise").before(h("button.nav.update-pill", { on: { click: () => offerUpdate(u) } }, "⬇ Mettre à jour"));
   });
@@ -239,24 +238,31 @@ function shell() {
 /** Music, books and photos cannot be played here. */
 const videoViews = (views) => views.filter((v) => !["music", "books", "photos", "livetv"].includes(v.CollectionType));
 
-/** Scrolling down folds the tab bar into two round buttons, scrolling up brings it back. */
-let unfold = null;
-function foldTabs(tabs) {
-  if (unfold) removeEventListener("scroll", unfold);
-  let last = scrollY;
-  unfold = () => {
-    const y = Math.max(0, scrollY);
-    if (y < 80) tabs.classList.remove("mini");
-    else if (y > last + 12) tabs.classList.add("mini");
-    else if (y < last - 12) tabs.classList.remove("mini");
-    else return;
-    last = y;
+const TABS_OPEN_MS = 5000;
+let foldTabs = () => {};
+
+/** Phone: the tab bar rests as two round buttons, the current tab and the search. A press on
+ *  either opens it; a choice, a press elsewhere, a scroll or a few seconds fold it again. */
+function openTabs(tabs) {
+  foldTabs();
+  const from = scrollY;
+  const onScroll = () => Math.abs(scrollY - from) > 12 && foldTabs();
+  const onPress = (ev) => !tabs.contains(ev.target) && foldTabs();
+  const timer = setTimeout(() => foldTabs(), TABS_OPEN_MS);
+  foldTabs = () => {
+    clearTimeout(timer);
+    removeEventListener("scroll", onScroll);
+    removeEventListener("pointerdown", onPress, true);
+    tabs.classList.add("mini");
+    foldTabs = () => {};
   };
-  addEventListener("scroll", unfold, { passive: true });
+  addEventListener("scroll", onScroll, { passive: true });
+  addEventListener("pointerdown", onPress, true);
+  tabs.classList.remove("mini");
 }
 
 function markNav() {
-  document.querySelector(".tabbar")?.classList.remove("mini");
+  foldTabs();
   const route = location.hash.replace(/^#\//, "");
   for (const a of document.querySelectorAll(".topbar .nav, .tabbar .tab-item")) {
     const r = a.dataset.route;
@@ -390,7 +396,7 @@ async function renderCode(c, back) {
     h(
       "div.login.code",
       h("h1", "Connexion avec un code"),
-      h("p", "Sur un téléphone déjà connecté, ouvre JellyPlayer, puis Réglages › Connecter une TV, et tape ce code :"),
+      h("p", "Sur un téléphone déjà connecté, ouvre JellyPlayer, touche ••• en haut à droite, puis Connecter une TV, et tape ce code :"),
       big,
       note,
       cancel,
@@ -722,7 +728,7 @@ function heroBanner(items) {
         ].filter(Boolean),
       );
       // TV: the remote starts on « Reprendre », unless it is already somewhere.
-      if (native() && el.isConnected && document.activeElement === document.body) focusFirst(info);
+      if (native() && el.isConnected && document.activeElement === document.body && scrollY < 100) focusFirst(info);
     };
     text(p);
     draw(p);
@@ -805,10 +811,12 @@ function homeHeader() {
     const v = await choose(store.serverName || "JellyPlayer", [
       { label: "Surprends-moi", value: "surprise", note: "un film ou une série pas encore vu, au hasard" },
       { label: "Personnaliser l'accueil", value: "rows" },
+      { label: "Connecter une TV", value: "tv", note: "avec le code affiché sur la TV" },
       { label: "Actualiser", value: "refresh" },
     ]);
     if (v === "surprise") surpriseMe();
     else if (v === "rows") go("#/settings");
+    else if (v === "tv") connectTV();
     else if (v === "refresh") {
       homeCache = null;
       route();
