@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+from datetime import datetime, timedelta
 from typing import Any
 
 from jellyplayer.api import ticks_to_seconds
@@ -152,6 +154,12 @@ def progress(item: Item) -> float:
     return 0.0
 
 
+def position_fraction(item: Item) -> float:
+    """Like `progress`, also for a title already seen once and started again."""
+    pos, total = resume_seconds(item), ticks_to_seconds(item.get("RunTimeTicks"))
+    return min(pos / total, 0.999) if pos > 0 and total > 0 else 0.0
+
+
 def is_played(item: Item) -> bool:
     return bool((item.get("UserData") or {}).get("Played"))
 
@@ -172,6 +180,128 @@ def remaining_label(item: Item) -> str:
         return ""
     left = fmt_runtime(total - pos)
     return f"Reste {left}" if left else ""
+
+
+def is_favorite(item: Item) -> bool:
+    return bool((item.get("UserData") or {}).get("IsFavorite"))
+
+
+def fmt_clock(seconds: float) -> str:
+    """05:27, or 1:02:05 from one hour."""
+    s = int(max(0.0, seconds))
+    if s >= 3600:
+        return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}"
+    return f"{s // 60:02d}:{s % 60:02d}"
+
+
+def clock_label(item: Item) -> str:
+    """'05:27 / 23:49' for a partially watched item."""
+    pos, total = resume_seconds(item), ticks_to_seconds(item.get("RunTimeTicks"))
+    return f"{fmt_clock(pos)} / {fmt_clock(total)}" if pos > 0 and total > 0 else ""
+
+
+def rating_badge(item: Item) -> str:
+    rating = item.get("CommunityRating")
+    return f"{float(rating):.1f}" if rating else ""
+
+
+def ends_at(item: Item, from_seconds: float = 0.0, now: datetime | None = None) -> str:
+    """'Fin à 23:41' when played now from `from_seconds`."""
+    left = ticks_to_seconds(item.get("RunTimeTicks")) - from_seconds
+    if not item.get("RunTimeTicks") or left <= 0:
+        return ""
+    return f"Fin à {(now or datetime.now()) + timedelta(seconds=left):%H:%M}"
+
+
+def tech_chips(source: dict[str, Any] | None) -> list[str]:
+    """What the file holds, in a few words: 4K, HDR, HEVC, Atmos, 5.1…"""
+    streams = (source or {}).get("MediaStreams") or []
+    out: list[str] = []
+    video = next((s for s in streams if s.get("Type") == "Video"), None)
+    if video:
+        w, h = video.get("Width") or 0, video.get("Height") or 0
+        if w >= 3200 or h >= 2000:
+            out.append("4K")
+        elif w >= 1800 or h >= 1000:
+            out.append("1080p")
+        elif w >= 1200 or h >= 700:
+            out.append("720p")
+        dynamic = str(video.get("VideoRangeType") or video.get("VideoRange") or "").upper()
+        if dynamic.startswith("DOVI"):
+            out.append("Dolby Vision")
+        elif "HDR10PLUS" in dynamic:
+            out.append("HDR10+")
+        elif "HDR" in dynamic or "HLG" in dynamic:
+            out.append("HDR")
+        codecs = {"hevc": "HEVC", "h264": "H.264", "av1": "AV1", "vp9": "VP9"}
+        codec = codecs.get((video.get("Codec") or "").lower())
+        if codec:
+            out.append(codec + (" 10 bits" if video.get("BitDepth") == 10 else ""))
+    audio = [s for s in streams if s.get("Type") == "Audio"]
+    if any(re.search("atmos", f"{s.get('Profile')} {s.get('DisplayTitle')}", re.I) for s in audio):
+        out.append("Atmos")
+    channels = max((s.get("Channels") or 0 for s in audio), default=0)
+    if channels >= 6:
+        out.append("7.1" if channels >= 8 else "5.1")
+    return out
+
+
+_B83 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~"
+Rgb = tuple[int, int, int]
+
+
+def blurhash_color(blurhash: str | None) -> Rgb | None:
+    """Average colour of a picture, stored in characters 2 to 6 of its BlurHash."""
+    if not blurhash or len(blurhash) < 6 or any(c not in _B83 for c in blurhash[2:6]):
+        return None
+    v = 0
+    for c in blurhash[2:6]:
+        v = v * 83 + _B83.index(c)
+    return (v >> 16) & 255, (v >> 8) & 255, v & 255
+
+
+def tint_color(rgb: Rgb) -> Rgb:
+    """Page background from a picture's colour: same hue, softened, always dark enough
+    for white text."""
+    grey = sum(rgb) / 3
+    soft = [grey + (c - grey) * 0.55 for c in rgb]
+    peak = max(*soft, 1.0)
+    target = min(64.0, max(44.0, peak * 0.5))
+    r, g, b = (round(c * target / peak) for c in soft)
+    return r, g, b
+
+
+def item_tint(item: Item) -> Rgb | None:
+    hashes = item.get("ImageBlurHashes") or {}
+    for kind in ("Backdrop", "Primary", "Thumb"):
+        rgb = blurhash_color(next(iter((hashes.get(kind) or {}).values()), None))
+        if rgb is not None:
+            return tint_color(rgb)
+    return None
+
+
+# Rows of the home page, in their default order (same ids as the web app).
+HOME_ROWS: list[tuple[str, str]] = [
+    ("resume", "Reprendre la lecture"),
+    ("nextup", "À suivre"),
+    ("media", "Mes médias"),
+    ("favorites", "Ma liste"),
+    ("latest", "Ajouts récents (films, séries)"),
+    ("because", "Parce que vous avez regardé…"),
+    ("genres", "Genres au hasard"),
+]
+
+
+def home_rows(saved: Any) -> list[tuple[str, bool]]:
+    """Saved order and choices, completed with the rows added since."""
+    known = {row_id for row_id, _ in HOME_ROWS}
+    rows: dict[str, bool] = {}
+    for row in saved if isinstance(saved, list) else []:
+        if isinstance(row, dict) and row.get("id") in known:
+            rows.setdefault(row["id"], row.get("on") is not False)
+    for row_id, _ in HOME_ROWS:
+        rows.setdefault(row_id, True)
+    return list(rows.items())
 
 
 def ratings(item: Item) -> list[str]:
@@ -216,6 +346,16 @@ def trailers(item: Item) -> list[tuple[str, str]]:
         return 0 if any(w in name for w in ("vf", "français", "french")) else 1
 
     return sorted(out, key=french)
+
+
+def hero_meta(item: Item) -> str:
+    """'★ 7.9  |  🍅 87 %  |  2021  |  Aventure  |  13+' for the home banner."""
+    year = str(item.get("ProductionYear") or "")
+    if item.get("Type") == "Series":
+        year = series_years(item)
+    runtime = "" if item.get("Type") == "Series" else fmt_runtime(item.get("RunTimeTicks"))
+    parts = [*ratings(item), year, runtime, genres_line(item, 2), item.get("OfficialRating") or ""]
+    return "   |   ".join(p for p in parts if p)
 
 
 def meta_line(item: Item) -> str:

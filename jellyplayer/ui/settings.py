@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QButtonGroup,
     QCheckBox,
     QComboBox,
@@ -10,12 +12,15 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFormLayout,
     QLabel,
+    QListWidget,
+    QListWidgetItem,
     QRadioButton,
     QVBoxLayout,
     QWidget,
 )
 
 from jellyplayer import config
+from jellyplayer.ui.labels import HOME_ROWS, home_rows
 
 HWDEC_CHOICES: list[tuple[str, str]] = [
     ("Automatique (recommandé)", "auto-safe"),
@@ -82,6 +87,27 @@ class SettingsDialog(QDialog):
         self.theme.setCurrentIndex(max(self.theme.findData(prefs.get("theme")), 0))
         form.addRow("Thème", self.theme)
 
+        self.rows = QListWidget()
+        self.rows.setObjectName("HomeRows")
+        self.rows.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        names = dict(HOME_ROWS)
+        for row_id, on in home_rows(prefs.get("home")):
+            entry = QListWidgetItem(names[row_id])
+            entry.setData(Qt.ItemDataRole.UserRole, row_id)
+            # No drop on a row, only between two rows: a drop on a row would replace it.
+            entry.setFlags((entry.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                           & ~Qt.ItemFlag.ItemIsDropEnabled)
+            entry.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
+            self.rows.addItem(entry)
+        self.rows.setFixedHeight(self.rows.sizeHintForRow(0) * len(names) + 10)
+        rows = QVBoxLayout()
+        rows.setSpacing(4)
+        rows.addWidget(self.rows)
+        rows_hint = QLabel("Cocher les rangées à afficher, les glisser pour changer l'ordre.")
+        rows_hint.setObjectName("Muted")
+        rows.addWidget(rows_hint)
+        form.addRow("Accueil", rows)
+
         self.fullscreen = QCheckBox("Lancer la lecture en plein écran")
         self.fullscreen.setChecked(bool(prefs.get("fullscreen")))
         form.addRow("Affichage", self.fullscreen)
@@ -117,6 +143,13 @@ class SettingsDialog(QDialog):
                 "theme": self.theme.currentData(),
                 "fullscreen": self.fullscreen.isChecked(),
                 "autoplay_next": self.autoplay.isChecked(),
+                "home": [
+                    {
+                        "id": entry.data(Qt.ItemDataRole.UserRole),
+                        "on": entry.checkState() == Qt.CheckState.Checked,
+                    }
+                    for entry in (self.rows.item(i) for i in range(self.rows.count()))
+                ],
                 "hwdec": self.hwdec.currentData(),
             }
         )

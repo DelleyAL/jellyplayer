@@ -57,8 +57,14 @@ ICONS = {
     "next": "\ue893",
     "tracks": "\ue8bd",
     "back": "\ue72b",
+    "options": "\ue712",
     "circle": "\ue72c",  # clockwise arrow, for « 10 s »
 }
+SPEEDS = [("0,75×", 0.75), ("Normale", 1.0), ("1,25×", 1.25), ("1,5×", 1.5), ("1,75×", 1.75),
+          ("2×", 2.0)]
+SLEEP_AT_END = -1  # stop after the current film or episode
+SLEEPS = [("Désactivé", 0), ("À la fin du film ou de l'épisode", SLEEP_AT_END), ("15 min", 15),
+          ("30 min", 30), ("45 min", 45), ("1 h", 60), ("1 h 30", 90)]
 DRAG_SEEK_MS = 120  # live seeking while dragging the bar, at most this often
 
 
@@ -203,11 +209,11 @@ class SeekBar(QWidget):
             p.setBrush(QColor(255, 255, 255, 110))
             p.drawRoundedRect(QRectF(track.left(), track.top(), x_buf - track.left(),
                                      track.height()), radius, radius)
-        p.setBrush(QColor(theme.ACCENT))
+        p.setBrush(QColor(theme.DARK.text))
         p.drawRoundedRect(QRectF(track.left(), track.top(), x_pos - track.left(),
                                  track.height()), radius, radius)
         if self._hover or self._dragging:
-            p.setBrush(QColor(theme.ACCENT))
+            p.setBrush(QColor("white"))
             p.drawEllipse(QPointF(x_pos, track.center().y()), 7, 7)
         p.end()
 
@@ -311,6 +317,8 @@ class ControlsOverlay(Overlay):
     next_requested = Signal()
     audio_selected = Signal(int)
     subtitle_selected = Signal(object)  # int | None
+    speed_selected = Signal(float)
+    sleep_selected = Signal(int)  # minutes, 0 = off, SLEEP_AT_END
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent, fade_down=True)
@@ -347,6 +355,7 @@ class ControlsOverlay(Overlay):
         self.next_button = IconButton("next", "Épisode suivant")
         self.next_button.hide()
         self.tracks_button = IconButton("tracks", "Audio et sous-titres")
+        self.options_button = IconButton("options", "Vitesse et minuteur")
         self.full_button = IconButton("full", "Plein écran (f)")
         for w in (self.play_button, self.back10, self.fwd10, self.mute_button, self.volume):
             row.addWidget(w)
@@ -355,7 +364,7 @@ class ControlsOverlay(Overlay):
         row.addSpacing(16)
         row.addWidget(self.switching)
         row.addStretch(1)
-        for w in (self.next_button, self.tracks_button, self.full_button):
+        for w in (self.next_button, self.tracks_button, self.options_button, self.full_button):
             row.addWidget(w)
         lay.addLayout(row)
 
@@ -366,6 +375,11 @@ class ControlsOverlay(Overlay):
 
         self.tracks_menu = QMenu(self)
         self.tracks_menu.setObjectName("PlayerMenu")
+        self.options_menu = QMenu(self)
+        self.options_menu.setObjectName("PlayerMenu")
+        self.speed = 1.0
+        self.sleep = 0  # chosen timer, kept from one episode to the next
+        self.sleep_selected.connect(self.set_sleep)
 
         self.play_button.clicked.connect(self.toggle_pause)
         self.back10.clicked.connect(lambda: self.seek_relative.emit(-10.0))
@@ -375,6 +389,7 @@ class ControlsOverlay(Overlay):
         self.full_button.clicked.connect(self.toggle_fullscreen)
         self.next_button.clicked.connect(self.next_requested)
         self.tracks_button.clicked.connect(self._open_tracks)
+        self.options_button.clicked.connect(self._open_options)
         self.seek_bar.seek_requested.connect(lambda s, final: self.seek_to.emit(s, final))
         self.seek_bar.hovered.connect(self._show_bubble)
         self.seek_bar.hover_left.connect(self.bubble.hide)
@@ -419,6 +434,8 @@ class ControlsOverlay(Overlay):
         elif name == "mute":
             self._muted = bool(value)
             self._render_volume()
+        elif name == "speed" and value:
+            self.speed = float(value)
         elif name == "demuxer-cache-time":
             if value is not None:
                 bar.set_buffered(float(value) - bar.position)
@@ -535,13 +552,43 @@ class ControlsOverlay(Overlay):
         menu = self.build_tracks_menu()
         if menu.isEmpty():
             return
+        self._popup(menu, self.tracks_button)
+
+    @staticmethod
+    def _popup(menu: QMenu, button: QWidget) -> None:
         size = menu.sizeHint()
-        corner = self.tracks_button.mapToGlobal(self.tracks_button.rect().topRight())
+        corner = button.mapToGlobal(button.rect().topRight())
         menu.popup(corner - QPointF(size.width(), size.height() + 8).toPoint())
+
+    # -- speed & sleep timer --------------------------------------------------------------
+
+    def set_sleep(self, minutes: int) -> None:
+        self.sleep = minutes
+
+    def build_options_menu(self) -> QMenu:
+        menu = self.options_menu
+        menu.clear()
+        sections: list[tuple[str, list[Any], float, Any]] = [
+            ("Vitesse de lecture", SPEEDS, self.speed, self.speed_selected),
+            ("Arrêter la lecture", SLEEPS, self.sleep, self.sleep_selected),
+        ]
+        for title, options, current, signal in sections:
+            name = next((label for label, value in options if value == current), "")
+            sub = menu.addMenu(f"{title} : {name}" if name else title)
+            sub.setObjectName("PlayerMenu")
+            for label, value in options:
+                action = sub.addAction(label)
+                action.setCheckable(True)
+                action.setChecked(value == current)
+                action.triggered.connect(lambda _c=False, v=value, s=signal: s.emit(v))
+        return menu
+
+    def _open_options(self) -> None:
+        self._popup(self.build_options_menu(), self.options_button)
 
     @property
     def menu_open(self) -> bool:
-        return self.tracks_menu.isVisible()
+        return self.tracks_menu.isVisible() or self.options_menu.isVisible()
 
 
 class TopOverlay(Overlay):

@@ -24,6 +24,7 @@ DEFAULT_PREFS: dict[str, Any] = {
     "fullscreen": False,  # start playback fullscreen
     "hwdec": "auto-safe",  # mpv hardware decoding
     "theme": "system",  # "system": follow Windows; "dark"; "light"
+    "home": [],  # home page rows, in order: [{"id": "resume", "on": true}, …]
     "autoplay_next": True,  # offer the next episode with a countdown
 }
 

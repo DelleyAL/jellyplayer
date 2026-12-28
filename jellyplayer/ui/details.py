@@ -45,9 +45,12 @@ from jellyplayer.ui.labels import (
     PLAYABLE_TYPES,
     audio_options,
     cast,
+    ends_at,
     episode_code,
     fmt_time,
+    is_favorite,
     is_played,
+    item_tint,
     meta_line,
     people_line,
     remaining_label,
@@ -56,6 +59,7 @@ from jellyplayer.ui.labels import (
     source_label,
     subtitle_options,
     tagline,
+    tech_chips,
     trailers,
 )
 from jellyplayer.ui.playback import PlayRequest, trailer_request
@@ -91,6 +95,7 @@ class Backdrop(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._pix: QPixmap | None = None
+        self.tint: tuple[int, int, int] | None = None
 
     def set_pixmap(self, pix: QPixmap | None) -> None:
         self._pix = pix
@@ -98,7 +103,7 @@ class Backdrop(QWidget):
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
         p = QPainter(self)
-        bg = QColor(theme.BG)
+        bg = theme.page_color(self.tint)
         p.fillRect(self.rect(), bg)
         if self._pix is None or self._pix.isNull():
             return
@@ -125,6 +130,7 @@ class InfoPage(QScrollArea):
     """Common layout: backdrop, poster, title, meta, actions, overview."""
 
     item_activated = Signal(object)
+    tint_changed = Signal(object)  # QColor
     genre_requested = Signal(str)
 
     def __init__(self, session: Any, item: Item, parent: QWidget | None = None) -> None:
@@ -168,6 +174,11 @@ class InfoPage(QScrollArea):
         self.genres_layout = QHBoxLayout(self.genres)
         self.genres_layout.setContentsMargins(0, 2, 0, 2)
         self.genres_layout.setSpacing(6)
+        self.tech = QWidget()
+        self.tech_layout = QHBoxLayout(self.tech)
+        self.tech_layout.setContentsMargins(0, 2, 0, 2)
+        self.tech_layout.setSpacing(6)
+        self.tech.hide()
         self.credits = QLabel()
         self.credits.setObjectName("Meta")
         self.credits.setWordWrap(True)
@@ -185,7 +196,7 @@ class InfoPage(QScrollArea):
         self.overview.setWordWrap(True)
         self.overview.setMaximumWidth(900)
         self.overview.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        for w in (self.series_link, self.title, self.tagline, self.meta, self.genres,
+        for w in (self.series_link, self.title, self.tagline, self.meta, self.tech, self.genres,
                   self.credits, self.state):
             if isinstance(w, QLabel) and w.wordWrap():
                 # Full column width: an aligned word-wrapping label only gets its
@@ -222,6 +233,9 @@ class InfoPage(QScrollArea):
         self.trailer_button.hide()
         self.trailer_button.clicked.connect(self._play_trailer)
         self.trailer_menu = QMenu(self.trailer_button)
+        self.favorite_button = QPushButton()
+        self.favorite_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.favorite_button.clicked.connect(self._toggle_favorite)
 
         session.images.loaded.connect(self._on_image)
         self._render_header()
@@ -239,8 +253,48 @@ class InfoPage(QScrollArea):
     def _backdrop_ref(self) -> ImageRef | None:
         return backdrop_ref(self.item, 1920)
 
+    @property
+    def tint(self) -> QColor:
+        return theme.page_color(item_tint(self.item))
+
+    def _render_favorite(self) -> None:
+        on = is_favorite(self.item)
+        self.favorite_button.setText("♥  Dans ma liste" if on else "♡  Ma liste")
+        self.favorite_button.setToolTip("Retirer de ma liste" if on else "Ajouter à ma liste")
+
+    def _toggle_favorite(self) -> None:
+        client, item_id = self.session.client, self.item["Id"]
+        favorite = not is_favorite(self.item)
+        self.favorite_button.setEnabled(False)
+
+        def done(_user_data: Item) -> None:
+            self.item["UserData"] = {**(self.item.get("UserData") or {}), "IsFavorite": favorite}
+            self.favorite_button.setEnabled(True)
+            self._render_favorite()
+            self.session.item_changed.emit(item_id)
+
+        def failed(exc: Exception) -> None:
+            self.favorite_button.setEnabled(True)
+            self._error(exc)
+
+        self.session.run(lambda: client.set_favorite(item_id, favorite), done, failed, owner=self)
+
+    def _render_tech(self, chips: list[str]) -> None:
+        while self.tech_layout.count():
+            w = self.tech_layout.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        for text in chips:
+            chip = QLabel(text)
+            chip.setObjectName("TechChip")
+            self.tech_layout.addWidget(chip)
+        self.tech.setVisible(bool(chips))
+
     def _render_header(self) -> None:
         it = self.item
+        self.body.tint = item_tint(it)
+        self.tint_changed.emit(self.tint)
+        self._render_favorite()
         if it.get("Type") == "Episode" and it.get("SeriesName"):
             code = episode_code(it)
             self.series_link.setText(f"{it['SeriesName']}" + (f" · {code}" if code else ""))
@@ -368,7 +422,7 @@ class DetailsPage(InfoPage):
         self.restart_button = QPushButton("Depuis le début")
         self.played_button = QPushButton()
         for b in (self.play_button, self.restart_button, self.trailer_button,
-                  self.played_button):
+                  self.favorite_button, self.played_button):
             self.actions.addWidget(b)
         self.actions.addStretch(1)
         self.play_button.clicked.connect(self._play_resume)
@@ -470,6 +524,7 @@ class DetailsPage(InfoPage):
 
     def _fill_tracks(self, *_: Any) -> None:
         src = self._source()
+        self._render_tech(tech_chips(src))
         self.audio_combo.clear()
         self.subtitle_combo.clear()
         if src is None:
@@ -505,12 +560,12 @@ class DetailsPage(InfoPage):
         if pos > 0 and not played:
             self.play_button.setText(f"▶  Reprendre à {fmt_time(pos)}")
             self.restart_button.show()
-            left = remaining_label(self.item)
-            self.state.setText(left)
+            parts = (remaining_label(self.item), ends_at(self.item, pos))
+            self.state.setText(" · ".join(p for p in parts if p))
         else:
             self.play_button.setText("▶  Lire")
             self.restart_button.hide()
-            self.state.setText("✓ Vu" if played else "")
+            self.state.setText("✓ Vu" if played else ends_at(self.item))
         self.state.setVisible(bool(self.state.text()))
         self.played_button.setText("Marquer comme non vu" if played else "✓  Marquer comme vu")
 
@@ -562,6 +617,7 @@ class DetailsPage(InfoPage):
         def done(full: Item) -> None:
             self.item["UserData"] = full.get("UserData") or {}
             self._render_state()
+            self._render_favorite()
 
         self.session.run(lambda: client.item(my_id), done, owner=self)
 
@@ -588,6 +644,7 @@ class SeriesPage(InfoPage):
         self.played_button = QPushButton()
         self.actions.addWidget(self.next_button)
         self.actions.addWidget(self.trailer_button)
+        self.actions.addWidget(self.favorite_button)
         self.actions.addWidget(self.played_button)
         self.actions.addStretch(1)
         self.next_button.clicked.connect(self._play_next)

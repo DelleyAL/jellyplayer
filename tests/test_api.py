@@ -260,6 +260,22 @@ def test_set_played(client: api.JellyfinClient) -> None:
 
 
 @respx.mock
+def test_favorite_and_forgotten_position(client: api.JellyfinClient) -> None:
+    url = f"{BASE}/UserFavoriteItems/it"
+    post = respx.post(url).mock(return_value=httpx.Response(200, json={"IsFavorite": True}))
+    delete = respx.delete(url).mock(return_value=httpx.Response(200, json={"IsFavorite": False}))
+    data = respx.post(f"{BASE}/UserItems/it/UserData").mock(
+        return_value=httpx.Response(200, json={})
+    )
+    assert client.set_favorite("it", True) == {"IsFavorite": True}
+    assert client.set_favorite("it", False) == {"IsFavorite": False}
+    client.clear_resume("it")
+    assert post.called and delete.called
+    # Nothing else than the position: « seen » and « my list » must not change.
+    assert data.calls.last.request.read().replace(b" ", b"") == b'{"PlaybackPositionTicks":0}'
+
+
+@respx.mock
 def test_get_bytes_keeps_query_string(client: api.JellyfinClient) -> None:
     route = respx.get(f"{BASE}/Items/it/Images/Primary").mock(
         return_value=httpx.Response(200, content=b"img")

@@ -45,6 +45,7 @@ LIVE_PROPERTIES = (
     "mute",
     "demuxer-cache-time",
     "paused-for-cache",
+    "speed",
 )
 
 

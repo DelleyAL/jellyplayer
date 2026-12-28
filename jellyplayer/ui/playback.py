@@ -454,6 +454,15 @@ class PlaybackController(QObject):
     def toggle_mute(self) -> None:
         self.send_command("cycle", "mute")
 
+    def set_speed(self, speed: float) -> None:
+        self.send_command("set", "speed", f"{speed:g}")
+
+    def pause(self) -> None:
+        self.send_command("set", "pause", "yes")
+
+    def show_text(self, text: str, seconds: float = 6.0) -> None:
+        self.send_command("show-text", text, str(int(seconds * 1000)))
+
     def toggle_fullscreen(self) -> None:
         self.send_command("cycle", "fullscreen")  # mpv's `fullscreen` property, Qt follows
 

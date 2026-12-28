@@ -155,7 +155,7 @@ class Spinner(QWidget):
         rect = QRectF(self.rect()).adjusted(width, width, -width, -width)
         p.setPen(QPen(QColor(255, 255, 255, 30), width))
         p.drawEllipse(rect)
-        pen = QPen(QColor(theme.ACCENT), width)
+        pen = QPen(QColor(theme.DARK.text), width)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         p.setPen(pen)
         p.drawArc(rect, int(-self._angle * 16), 100 * 16)
@@ -547,6 +547,7 @@ class PlayerPage(QWidget):
         self._attach(self.top_overlay)
         self.top_overlay.set_title(title)  # the bar above the video shows it otherwise
         self.controls.set_next(None)
+        self.controls.speed = 1.0  # a new mpv starts at normal speed
         self.controls.clear_tracks()  # the new file's tracks come with `set_tracks`
         self._next_episode = None
         self._controls_ready = False
@@ -647,6 +648,7 @@ class PlayerPage(QWidget):
         self._hovering = 0
         self.surface.on_click = None
         self.controls.tracks_menu.hide()
+        self.controls.options_menu.hide()
         self._place_overlays()
 
     # -- floating windows over the video -------------------------------------------------

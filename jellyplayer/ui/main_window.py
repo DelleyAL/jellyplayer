@@ -12,6 +12,7 @@ from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
     QObject,
+    QPoint,
     QPropertyAnimation,
     Qt,
     QTimer,
@@ -21,11 +22,14 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QAction,
     QCloseEvent,
+    QColor,
     QCursor,
     QDesktopServices,
     QGuiApplication,
     QKeySequence,
     QMouseEvent,
+    QPainter,
+    QPaintEvent,
     QShortcut,
     QShowEvent,
 )
@@ -54,7 +58,8 @@ from jellyplayer.segments import Zone
 from jellyplayer.ui import theme
 from jellyplayer.ui.details import DetailsPage, SeriesPage
 from jellyplayer.ui.grid import GridPage, library_query
-from jellyplayer.ui.home import HomePage, video_libraries
+from jellyplayer.ui.home import HomePage, surprise, video_libraries
+from jellyplayer.ui.item_menu import build_item_menu
 from jellyplayer.ui.labels import (
     CONTAINER_TYPES,
     PERSON_TYPES,
@@ -66,6 +71,7 @@ from jellyplayer.ui.labels import (
 )
 from jellyplayer.ui.login import ClientFactory, LoginPage
 from jellyplayer.ui.playback import PlaybackController, PlayRequest
+from jellyplayer.ui.player_controls import SLEEP_AT_END
 from jellyplayer.ui.player_page import PlayerPage
 from jellyplayer.ui.session import Session
 from jellyplayer.ui.settings import SettingsDialog
@@ -82,6 +88,21 @@ log = logging.getLogger(__name__)
 Item = dict[str, Any]
 SEARCH_TYPES = ["Movie", "Series", "Episode"]
 PAGE_FADE_MS = 160
+FAVORITES = "favorites"  # nav button of « Ma liste »
+
+
+class TintBar(QFrame):
+    """Top bar in the colour of the page under it."""
+
+    color: QColor | None = None
+
+    def set_color(self, color: QColor) -> None:
+        if color != self.color:
+            self.color = color
+            self.update()
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        QPainter(self).fillRect(event.rect(), self.color or QColor(theme.BG))
 
 
 class Shell(QWidget):
@@ -99,7 +120,7 @@ class Shell(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
 
-        bar = QFrame()
+        bar = TintBar()
         bar.setObjectName("TopBar")
         top = QHBoxLayout(bar)
         # Flush right and top: the window buttons sit in the corner, like Windows' own.
@@ -118,6 +139,12 @@ class Shell(QWidget):
         self.nav_layout.setSpacing(2)
         top.addLayout(self.nav_layout)
         top.addStretch(1)
+        self.surprise_button = QPushButton("Surprends-moi")
+        self.surprise_button.setObjectName("NavButton")
+        self.surprise_button.setToolTip("Un film ou une série pas encore vu, au hasard")
+        self.surprise_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.surprise_button.clicked.connect(self.surprise_me)
+        top.addWidget(self.surprise_button)
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("Rechercher un film, une série…")
         self.search_edit.setClearButtonEnabled(True)
@@ -163,6 +190,10 @@ class Shell(QWidget):
         # Episode chosen during the credits: started once the current one has stopped.
         self._pending_next: Item | None = None
         self._pending_watched = False  # mark the stopped episode as watched first
+        self._surprise_page: QWidget | None = None
+        self._sleep_timer = QTimer(self)
+        self._sleep_timer.setSingleShot(True)
+        self._sleep_timer.timeout.connect(self._on_sleep)
 
         footer = QFrame()
         footer.setObjectName("TopBar")
@@ -185,6 +216,10 @@ class Shell(QWidget):
         self._wire(self.home)
         self.home.library_requested.connect(self.open_library)
         self.home.play_requested.connect(self.play_title)
+        self.home.resume_requested.connect(lambda item: self.play_title(item, resume=True))
+        self.home.favorites_requested.connect(self.open_favorites)
+        session.prefs_changed.connect(self.home.on_prefs_changed)
+        session.prefs_changed.connect(self._update_tint)
         self._show_root(self.home)
         self.home_button.setChecked(True)
         self.home.refresh()
@@ -216,6 +251,8 @@ class Shell(QWidget):
         controls.toggle_fullscreen.connect(playback.toggle_fullscreen)
         controls.audio_selected.connect(playback.select_audio)
         controls.subtitle_selected.connect(playback.select_subtitle)
+        controls.speed_selected.connect(playback.set_speed)
+        controls.sleep_selected.connect(self._set_sleep)
         self.player_page.next_requested.connect(lambda ep: self._skip_to_next(ep, False))
         self._load_views()
 
@@ -240,6 +277,9 @@ class Shell(QWidget):
             b = self._nav_button(view.get("Name", ""))
             b.clicked.connect(lambda _c=False, v=view: self.open_library(v))
             b.setProperty("view_id", view.get("Id"))
+        mine = self._nav_button("Ma liste")
+        mine.clicked.connect(self.open_favorites)
+        mine.setProperty("view_id", FAVORITES)
         self.home.set_libraries(views)
 
     def _check_nav(self, view_id: str | None) -> None:
@@ -272,13 +312,55 @@ class Shell(QWidget):
         if genre is not None:
             genre.connect(self.open_genre)
 
+        tint = getattr(page, "tint_changed", None)
+        if tint is not None:
+            tint.connect(self._update_tint)
+
+    def _update_tint(self, *_: object) -> None:
+        """The top bar takes the colour of the current page."""
+        page = self.current
+        tint = self.home.hero.tint if page is self.home else getattr(page, "tint", None)
+        self.top_bar.set_color(tint or theme.page_color(None))
+
+    def open_favorites(self) -> None:
+        page = GridPage(self.session, "Ma liste", recursive=True, filters=["IsFavorite"],
+                        include_item_types=SEARCH_TYPES)
+        self._wire(page)
+        self._show_root(page)
+        self._check_nav(FAVORITES)
+
+    def surprise_me(self) -> None:
+        client = self.session.client
+
+        def done(item: Item | None) -> None:
+            if item is None:
+                self._show_footer("Tout est déjà vu !", hide_after_ms=4000)
+                return
+            if self.current is self._surprise_page and len(self.history) > 1:
+                self._drop(self.history.pop())  # another try replaces the first one
+            self.open_item(item)
+            self._surprise_page = self.current
+
+        self.session.run(lambda: surprise(client), done, self._action_failed, owner=self)
+
+    def _action_failed(self, exc: Exception) -> None:
+        self._show_footer(f"Impossible : {exc}", hide_after_ms=6000)
+
+    def show_item_menu(self, item: Item, pos: QPoint) -> None:
+        menu = build_item_menu(self, self.session, item, play=self.play_title,
+                               open_item=self.open_item, on_error=self._action_failed)
+        if menu is not None:
+            menu.aboutToHide.connect(menu.deleteLater)
+            menu.popup(pos)
+
     def open_genre(self, name: str) -> None:
         self.push(GridPage(self.session, name, genres=[name], recursive=True,
                            include_item_types=["Movie", "Series"]))
 
-    def play_title(self, item: Item) -> None:
+    def play_title(self, item: Item, *, resume: bool = False) -> None:
         """« Lire » of the home banner: a movie or episode from where it was left, a
-        series from its next episode (its page when there is none)."""
+        series from its next episode (its page when there is none). `resume`: also resume a
+        title already seen once (« Reprendre la lecture » row)."""
         if item.get("Type") == "Series":
             client, series_id = self.session.client, item["Id"]
 
@@ -291,7 +373,7 @@ class Shell(QWidget):
             self.session.run(lambda: client.next_up(limit=1, series_id=series_id), done,
                              lambda _e: self.open_item(item), owner=self)
             return
-        start = 0.0 if is_played(item) else resume_seconds(item)
+        start = 0.0 if is_played(item) and not resume else resume_seconds(item)
         if not self.session.play(PlayRequest(item=item, start=start, auto_tracks=True)):
             self._show_footer("Une lecture est déjà en cours.", hide_after_ms=4000)
 
@@ -306,6 +388,7 @@ class Shell(QWidget):
         self.stack.setCurrentWidget(page)
         if page is self.player_page:
             return
+        self._update_tint()
         effect = QGraphicsOpacityEffect(page)
         page.setGraphicsEffect(effect)
         anim = QPropertyAnimation(effect, b"opacity", page)
@@ -473,9 +556,24 @@ class Shell(QWidget):
         else:
             self._leave_player()  # up-next screen
 
+    def _set_sleep(self, minutes: int) -> None:
+        self._sleep_timer.stop()
+        if minutes > 0:
+            self._sleep_timer.start(minutes * 60_000)
+
+    def _on_sleep(self) -> None:
+        self.player_page.controls.set_sleep(0)
+        playback = self.session.playback
+        if playback.is_playing:
+            playback.pause()
+            playback.show_text("Minuteur : lecture en pause. Bonne nuit !")
+        else:
+            self._leave_player()  # do not start the next episode offered on screen
+
     def _offers_next(self, item: Item) -> bool:
         return (
             self.in_player
+            and self.player_page.controls.sleep != SLEEP_AT_END
             and item.get("Type") == "Episode"
             and bool(item.get("SeriesId"))
             and bool(self.session.cfg.prefs.get("autoplay_next", True))
@@ -554,7 +652,10 @@ class Shell(QWidget):
             self._pending_next = None
             self._leave_player()
             return
+        wants_next = self._wants_next(item, state)
         pending, self._pending_next = self._pending_next, None
+        if pending is None and self.player_page.controls.sleep == SLEEP_AT_END:
+            self.player_page.controls.set_sleep(0)
         if pending is not None and self.in_player:
             if self._pending_watched:
                 # Stopped during the credits: the server may not count it as watched yet.
@@ -566,7 +667,7 @@ class Shell(QWidget):
                 )
             self._play_next(pending)
             return
-        if self._wants_next(item, state):
+        if wants_next:
             self._refresh_pages(None)
             self._find_next(item)
             return

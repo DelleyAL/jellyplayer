@@ -244,6 +244,7 @@ def test_settings_dialog_saves_prefs(qapp, cfg_path: Path) -> None:  # noqa: F81
     dialog.theme.setCurrentIndex(dialog.theme.findData("light"))
     dialog.accept()
     saved = json.loads(cfg_path.read_text())["prefs"]
+    assert [r["id"] for r in saved.pop("home")][:2] == ["resume", "nextup"]
     assert saved == {
         "lang": "vf",
         "subtitles": "auto",

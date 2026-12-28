@@ -21,7 +21,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 from jellyplayer.ui import theme
 from jellyplayer.ui.grid import draw_cover
 from jellyplayer.ui.images import ImageRef, backdrop_ref
-from jellyplayer.ui.labels import episode_code, meta_line, resume_seconds, tagline
+from jellyplayer.ui.labels import episode_code, hero_meta, item_tint, resume_seconds, tagline
 
 Item = dict[str, Any]
 
@@ -65,6 +65,7 @@ def play_label(item: Item) -> str:
 class HeroBanner(QWidget):
     play_requested = Signal(object)  # item
     info_requested = Signal(object)  # item
+    tint_changed = Signal(object)  # QColor: page background, fading with the pictures
 
     def __init__(self, images: Any, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -108,7 +109,7 @@ class HeroBanner(QWidget):
         buttons = QHBoxLayout()
         buttons.setSpacing(10)
         self.play_button = QPushButton("▶  Lire")
-        self.play_button.setObjectName("Primary")
+        self.play_button.setObjectName("HeroPrimary")
         self.info_button = QPushButton("ⓘ  Plus d'infos")
         self.info_button.setObjectName("HeroSecondary")
         for b in (self.play_button, self.info_button):
@@ -141,6 +142,7 @@ class HeroBanner(QWidget):
             self.images.get(backdrop_ref(item, 1920))
             self.images.get(logo_ref(item))
         self._render_text()
+        self.tint_changed.emit(self.tint)
         if len(self.items) > 1 and not self.underMouse():
             self._timer.start()
         else:
@@ -159,6 +161,18 @@ class HeroBanner(QWidget):
         self._anim.start()
         if self._timer.isActive():
             self._timer.start()  # a full interval for the title chosen by hand
+
+    @property
+    def tint(self) -> QColor:
+        """Colour of the page now: between the two titles during the cross-fade."""
+        if not self.items:
+            return theme.page_color(None)
+        new = theme.page_color(item_tint(self.items[self.index]))
+        if self._previous is None:
+            return new
+        old, t = theme.page_color(item_tint(self.items[self._previous])), self._fade
+        return QColor(*(round(a + (b - a) * t) for a, b in (
+            (old.red(), new.red()), (old.green(), new.green()), (old.blue(), new.blue()))))
 
     def _emit(self, signal: Any) -> None:
         if self.current is not None:
@@ -180,7 +194,7 @@ class HeroBanner(QWidget):
         sub = hero_subtitle(item)
         self.subtitle.setText(sub)
         self.subtitle.setVisible(bool(sub))
-        self.meta.setText(meta_line(item))
+        self.meta.setText(hero_meta(item))
         overview = item.get("Overview") or ""
         fm = QFontMetrics(self.overview.font())
         # Two lines at most: elide the text to about twice the label's width.
@@ -218,11 +232,13 @@ class HeroBanner(QWidget):
 
     def _on_fade(self, value: object) -> None:
         self._fade = float(value)  # type: ignore[arg-type]
+        self.tint_changed.emit(self.tint)
         self.update()
 
     def _fade_done(self) -> None:
         self._previous = None
         self._fade = 1.0
+        self.tint_changed.emit(self.tint)
         self.update()
 
     def enterEvent(self, event: QEnterEvent) -> None:  # noqa: N802
@@ -275,7 +291,7 @@ class HeroBanner(QWidget):
         p.setRenderHints(
             QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.Antialiasing
         )
-        bg = QColor(theme.BG)
+        bg = self.tint
         rect = QRectF(self.rect())
         p.fillRect(rect, bg)
         if not self.items:
@@ -293,11 +309,13 @@ class HeroBanner(QWidget):
         clear = QColor(bg)
         clear.setAlpha(0)
         left = QLinearGradient(0, 0, rect.width() * 0.62, 0)
-        left.setColorAt(0.0, QColor(15, 17, 21, 235))
-        left.setColorAt(0.55, QColor(15, 17, 21, 140))
+        left.setColorAt(0.0, QColor(15, 17, 21, 205))
+        left.setColorAt(0.55, QColor(15, 17, 21, 115))
         left.setColorAt(1.0, clear)
         p.fillRect(rect, left)
-        bottom = QLinearGradient(0, rect.height() * 0.55, 0, rect.height())
+        # The text is white: in the light theme the picture fades below it only.
+        top = 0.55 if bg.lightness() < 128 else 0.88
+        bottom = QLinearGradient(0, rect.height() * top, 0, rect.height())
         bottom.setColorAt(0.0, clear)
         bottom.setColorAt(1.0, bg)
         p.fillRect(rect, bottom)
