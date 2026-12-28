@@ -124,8 +124,25 @@ relancer le script après chaque modification du code.
 
 Au premier lancement, indiquer l'adresse du serveur (par exemple
 `http://jellyfin.local` ou `http://192.0.2.11:8096`), le nom d'utilisateur et le mot de
-passe. Seul un jeton de connexion est enregistré, jamais le mot de passe. Pour changer de
-compte : menu **☰ → Se déconnecter**.
+passe. Seul un jeton de connexion est enregistré, jamais le mot de passe.
+
+### Profils
+
+Un profil par personne : c'est un compte Jellyfin, avec ses reprises, ses vus, sa liste, sa
+langue et sa page d'accueil. Pareil sur PC, téléphone et TV.
+
+1. Créer le compte dans Jellyfin (Tableau de bord → Utilisateurs → **+**), sans droits
+   d'administrateur. Pour un enfant : limite d'âge dans l'onglet Contrôle parental.
+2. L'ajouter une fois sur chaque appareil : menu **☰ → Ajouter un profil…** sur PC,
+   **Réglages → Profils** sur téléphone et TV.
+
+Dès qu'il y a deux profils, « Qui regarde ? » s'affiche à l'ouverture ; ensuite, un clic sur le
+nom en haut change de profil, sans mot de passe.
+
+**Sur la TV, sans taper de mot de passe** : choisir **Se connecter avec un code**, puis taper ce
+code sur un téléphone déjà connecté, dans **Réglages → Connecter une TV**. Un administrateur peut
+accepter la TV pour n'importe quel compte, les autres seulement pour eux-mêmes. (C'est le
+« Quick Connect » de Jellyfin, à laisser activé dans Tableau de bord → Général.)
 
 ### Parcourir
 
@@ -218,7 +235,7 @@ Menu **☰ → Réglages…** :
 
 | Quoi | Où |
 | --- | --- |
-| Serveur, jeton de connexion, réglages | `%APPDATA%\JellyPlayer\config.json` |
+| Serveur, profils (jetons de connexion), réglages | `%APPDATA%\JellyPlayer\config.json` |
 | Cache des images (purgé au-delà de 500 Mo) | `%LOCALAPPDATA%\JellyPlayer\cache` |
 | Journal | `%LOCALAPPDATA%\JellyPlayer\logs\jellyplayer.log` |
 
