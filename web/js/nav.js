@@ -3,14 +3,16 @@
 
 const FOCUSABLE = "a[href], button:not([disabled]), input, select, [tabindex='0']";
 
-function visible(el) {
-  const r = el.getBoundingClientRect();
-  return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden";
+const shown = (el) => getComputedStyle(el).visibility !== "hidden"; // slow: asked last
+
+/** Everything the remote can reach in `root`, with its place: [element, rect]. Measured once
+ *  per press: a home page has more than a hundred cards. */
+function candidates(root) {
+  const all = [...root.querySelectorAll(FOCUSABLE)].map((el) => [el, el.getBoundingClientRect()]);
+  return all.filter(([, r]) => r.width > 0 && r.height > 0);
 }
 
-function candidates(root) {
-  return [...root.querySelectorAll(FOCUSABLE)].filter(visible);
-}
+const firstOf = (list) => (list.find(([el]) => shown(el)) || [])[0];
 
 /** Distance from rect `a` to rect `b` going `dir`, Infinity if `b` is not that way.
  *  Up and down leave the line: a neighbour whose middle is within `a`'s height does not count
@@ -51,29 +53,100 @@ export function sameLine(a, b) {
   return a.top < b.top + b.height && b.top < a.top + a.height;
 }
 
-/** Shows the focused element. On TV its line is centred on the screen; the page and the row
- *  are scrolled apart, since old WebViews drop one of two nested smooth scrolls. */
+// TV: one continuous movement follows the remote, a press only changes where it goes. The
+// browser's own smooth scroll starts again at each press, and on a slow box from a position
+// already out of date: the picture jumped backwards.
+const PULL = 16; // per second; higher = faster
+
+/** Next [position, speed] towards `goal` after `dt` seconds: keeps its speed from one goal to
+ *  the next, never passes the goal, never goes the wrong way. */
+export function glide(at, speed, goal, dt) {
+  const gap = at - goal;
+  if (speed * gap > 0) speed = 0; // the other way: turn at once
+  const fade = Math.exp(-PULL * dt);
+  const push = (speed + PULL * gap) * dt;
+  const left = (gap + push) * fade;
+  if (Math.abs(left) < 0.5 || left * gap < 0) return [goal, 0];
+  return [goal + left, (speed - PULL * push) * fade];
+}
+
+const between = (v, max) => Math.round(Math.min(Math.max(v, 0), Math.max(max, 0)));
+
+/** The line of the focused element in the middle of the screen. */
+const pageMove = {
+  read: () => scrollY,
+  write: (v) => window.scrollTo(0, v),
+  goal: (el) => {
+    const r = el.getBoundingClientRect();
+    return between(scrollY + r.top + r.height / 2 - innerHeight / 2, document.documentElement.scrollHeight - innerHeight);
+  },
+};
+
+/** The focused card inside its row. */
+const trackMove = (track) => ({
+  read: () => track.scrollLeft,
+  write: (v) => (track.scrollLeft = v),
+  goal: (el) => {
+    const r = el.getBoundingClientRect();
+    const t = track.getBoundingClientRect();
+    const margin = 64; // same as --pad on TV
+    let dx = 0;
+    if (r.left < t.left + margin) dx = r.left - t.left - margin;
+    else if (r.right > t.right - margin) dx = r.right - t.right + margin;
+    return between(track.scrollLeft + dx, track.scrollWidth - track.clientWidth);
+  },
+});
+
+const moves = new Map(); // what scrolls (the page, a row) → its movement
+let lastFrame = 0;
+
+function follow(box, how, el) {
+  const m = moves.get(box);
+  if (m) return void (m.el = el);
+  if (!moves.size) {
+    lastFrame = performance.now();
+    requestAnimationFrame(frame);
+  }
+  moves.set(box, { ...how, el, at: how.read(), speed: 0 });
+}
+
+function frame(now) {
+  const dt = Math.min(Math.max(now - lastFrame, 1), 64) / 1000;
+  lastFrame = now;
+  const steps = [];
+  for (const [box, m] of moves) {
+    if (!m.el.isConnected) {
+      moves.delete(box); // another page meanwhile
+      continue;
+    }
+    const real = m.read();
+    if (Math.abs(real - m.at) > 2) m.at = real; // a row above has just grown
+    const goal = m.goal(m.el);
+    [m.at, m.speed] = glide(m.at, m.speed, goal, dt);
+    steps.push(m);
+    if (m.at === goal) moves.delete(box);
+  }
+  for (const m of steps) m.write(m.at); // after every measure: one layout per frame
+  if (moves.size) requestAnimationFrame(frame);
+}
+
+/** Shows the focused element. On TV its line is centred on the screen. */
 function reveal(el) {
   if (!document.body.classList.contains("tv") || el.closest(".modal")) {
     el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
     return;
   }
-  const r = el.getBoundingClientRect();
-  window.scrollTo({ top: Math.max(0, scrollY + r.top + r.height / 2 - innerHeight / 2), behavior: "smooth" });
+  follow(window, pageMove, el);
   const track = el.closest(".row-track, .tabs, .topbar");
-  if (!track) return;
-  const t = track.getBoundingClientRect();
-  const margin = 64; // same as --pad on TV
-  let dx = 0;
-  if (r.left < t.left + margin) dx = r.left - t.left - margin;
-  else if (r.right > t.right - margin) dx = r.right - t.right + margin;
-  if (dx) track.scrollTo({ left: track.scrollLeft + dx, behavior: "smooth" });
+  if (track) follow(track, trackMove(track), el);
 }
 
 const KEYS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
 /** `root` holds everything reachable, `start` where the focus begins when nothing has it. */
 export function installNav({ onBack, root = () => document.querySelector("#page") || document.body, start = root }) {
+  // Where the focus was, in the page: its row may disappear (empty once loaded).
+  let place = null;
   document.addEventListener("keydown", (ev) => {
     const dir = KEYS[ev.key];
     const active = document.activeElement;
@@ -89,26 +162,29 @@ export function installNav({ onBack, root = () => document.querySelector("#page"
     const list = candidates(scope);
     if (!list.length) return;
     ev.preventDefault();
-    if (!active || active === document.body || !scope.contains(active)) {
-      const first = scope === root() ? candidates(start() || scope)[0] : null;
-      (first || list[0]).focus();
+    const lost = !active || active === document.body || !scope.contains(active);
+    const here = lost && scope === root() && place && place.page === location.hash && scrollY > 0;
+    if (lost && !here) {
+      const first = scope === root() ? firstOf(candidates(start() || scope)) : null;
+      (first || firstOf(list))?.focus();
       return;
     }
-    const from = active.getBoundingClientRect();
+    const from = here ? { ...place, top: place.top - scrollY } : active.getBoundingClientRect();
     let best = null;
     let bestD = Infinity;
-    for (const el of list) {
+    for (const [el, r] of list) {
       if (el === active) continue;
-      if ((dir === "left" || dir === "right") && !sameLine(from, el.getBoundingClientRect())) continue;
-      const d = directionalDistance(from, el.getBoundingClientRect(), dir);
-      if (d < bestD) {
+      if ((dir === "left" || dir === "right") && !sameLine(from, r)) continue;
+      const d = directionalDistance(from, r, dir);
+      if (d < bestD && shown(el)) {
         bestD = d;
-        best = el;
+        best = [el, r];
       }
     }
-    if (best) {
-      best.focus({ preventScroll: true });
-      reveal(best);
-    }
+    if (!best) return;
+    const [el, r] = best;
+    place = { page: location.hash, left: r.left, top: r.top + scrollY, width: r.width, height: r.height };
+    el.focus({ preventScroll: true });
+    reveal(el);
   });
 }

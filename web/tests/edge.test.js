@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { AuthError, JellyfinClient, JellyfinError, NotFoundError, normalizeUrl } from "../js/api.js";
 import * as L from "../js/labels.js";
-import { directionalDistance, sameLine } from "../js/nav.js";
+import { directionalDistance, glide, sameLine } from "../js/nav.js";
 import { buildProfile, playMethod, probeCodecs } from "../js/profile.js";
 
 const MIN = 60 * 10_000_000;
@@ -224,4 +224,27 @@ test("remote: up from the enlarged banner button reaches the bar, not its neighb
   assert.equal(directionalDistance(resume, infos, "down"), Infinity);
   assert.ok(directionalDistance(resume, bar, "up") < Infinity);
   assert.ok(directionalDistance(resume, infos, "right") < Infinity);
+});
+
+test("TV scroll: one movement, never backwards, whatever the presses and the frame rate", () => {
+  for (const ms of [16, 40, 64]) {
+    let [at, speed, goal] = [0, 0, 0];
+    const steps = [];
+    for (let t = 0; t < 2000; t += ms) {
+      goal = t < 200 ? 380 : t < 400 ? 680 : 1200; // three quick presses down
+      const before = at;
+      [at, speed] = glide(at, speed, goal, ms / 1000);
+      assert.ok(at >= before && at <= goal, `${ms} ms: ${before} → ${at}`);
+      steps.push(at - before);
+    }
+    assert.equal(at, 1200);
+    const press = Math.ceil(200 / ms); // the second press does not slow the page down
+    assert.ok(steps[press + 1] >= steps[press - 1] * 0.8, `${ms} ms: ${steps.slice(0, press + 3)}`);
+  }
+});
+
+test("TV scroll: turns at once when the remote goes the other way", () => {
+  const [at, speed] = glide(500, 2000, 0, 0.016); // was going down fast, now up
+  assert.ok(at < 500 && speed < 0);
+  assert.deepEqual(glide(300, 0, 300, 0.016), [300, 0]);
 });

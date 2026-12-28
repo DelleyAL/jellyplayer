@@ -140,7 +140,7 @@ Dès qu'il y a deux profils, « Qui regarde ? » s'affiche à l'ouverture ; ensu
 nom en haut change de profil, sans mot de passe.
 
 **Sur la TV, sans taper de mot de passe** : choisir **Se connecter avec un code**, puis taper ce
-code sur un téléphone déjà connecté, dans **Réglages → Connecter une TV**. Un administrateur peut
+code sur un téléphone déjà connecté, dans **••• → Connecter une TV** (ou Réglages). Un administrateur peut
 accepter la TV pour n'importe quel compte, les autres seulement pour eux-mêmes. (C'est le
 « Quick Connect » de Jellyfin, à laisser activé dans Tableau de bord → Général.)
 
