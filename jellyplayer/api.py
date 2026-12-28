@@ -175,6 +175,10 @@ class JellyfinClient:
         self.token, self.user_id = token, user_id
         return token, user_id
 
+    def me(self) -> dict[str, Any]:
+        """The account signed in: name, picture, rights."""
+        return self._request("GET", "/Users/Me").json()
+
     def logout(self) -> None:
         self._request("POST", "/Sessions/Logout")
         self.token = None
@@ -335,6 +339,9 @@ class JellyfinClient:
         if max_width:
             params["maxWidth"] = max_width
         return f"{self.base_url}/Items/{item_id}/Images/{image_type}?{urlencode(params)}"
+
+    def user_image_url(self, user_id: str, tag: str) -> str:
+        return f"{self.base_url}/UserImage?{urlencode({'userId': user_id, 'tag': tag})}"
 
     def get_bytes(self, url: str) -> bytes:
         """Download an absolute URL on this server (images)."""

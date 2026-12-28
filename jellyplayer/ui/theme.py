@@ -152,6 +152,12 @@ QToolButton {{
 }}
 QToolButton:hover {{ background: rgba(128, 134, 142, 60); }}
 QToolButton:disabled {{ color: {c.border}; }}
+QToolButton#Person {{
+    color: {c.muted}; border-radius: 14px; padding: 12px 6px; font-size: 12.5pt;
+}}
+QToolButton#Person:hover, QToolButton#Person:focus {{
+    color: {c.text}; background: rgba(128, 134, 142, 60);
+}}
 
 QLineEdit, QComboBox {{
     background: {c.surface_2}; border: 1px solid {c.border}; border-radius: 6px;

@@ -61,8 +61,11 @@ def cmd_login(args: argparse.Namespace, cfg: config.Config) -> None:
         print(f"Serveur : {info.get('ServerName')} (Jellyfin {info.get('Version')})")
         user = args.user or input("Utilisateur : ").strip()
         password = getpass.getpass("Mot de passe : ")
+        client.device_id = cfg.device_id_for(user)
         token, user_id = client.authenticate(user, password)
-    cfg.server_url, cfg.token, cfg.user_id = server, token, user_id
+    cfg.signed_in(
+        server_url=server, device_id=client.device_id, token=token, user_id=user_id, user_name=user
+    )
     cfg.save()
     print(f"Connecté en tant que {user}. Configuration : {config.config_path()}")
 

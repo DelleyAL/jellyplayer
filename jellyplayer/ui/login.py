@@ -47,6 +47,7 @@ def login_error_message(exc: Exception, server: str) -> str:
 
 class LoginPage(QWidget):
     logged_in = Signal(object)  # JellyfinClient, authenticated
+    back_requested = Signal()  # to the people of this PC
 
     def __init__(
         self,
@@ -69,7 +70,7 @@ class LoginPage(QWidget):
         lay = QVBoxLayout(card)
         lay.setContentsMargins(32, 28, 32, 28)
         lay.setSpacing(14)
-        title = QLabel("JellyPlayer")
+        self.title = title = QLabel("JellyPlayer")
         title.setObjectName("PageTitle")
         subtitle = QLabel("Connexion à votre serveur Jellyfin")
         subtitle.setObjectName("Muted")
@@ -101,6 +102,11 @@ class LoginPage(QWidget):
         self.button.setObjectName("Primary")
         self.button.setDefault(True)
         lay.addWidget(self.button)
+        self.back_button = QPushButton("Retour")
+        self.back_button.setObjectName("Link")
+        self.back_button.clicked.connect(self.back_requested)
+        self.back_button.hide()
+        lay.addWidget(self.back_button, 0, Qt.AlignmentFlag.AlignHCenter)
 
         self.button.clicked.connect(self.submit)
         for edit in (self.server_edit, self.user_edit, self.password_edit):
@@ -123,9 +129,18 @@ class LoginPage(QWidget):
         self.message.style().polish(self.message)
         self.message.show()
 
+    def prepare(self, *, user_name: str = "", add: bool = False, can_go_back: bool = False) -> None:
+        """For the first sign-in, another person (`add`) or a session that has expired."""
+        self.title.setText("Ajouter un profil" if add else "JellyPlayer")
+        self.server_edit.setText(self.cfg.server_url or DEFAULT_SERVER)
+        self.user_edit.setText(user_name)
+        self.password_edit.clear()
+        self.back_button.setVisible(can_go_back)
+        self.set_message("")
+
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
-        for w in (self.server_edit, self.user_edit, self.password_edit):
+        for w in (self.server_edit, self.user_edit, self.password_edit, self.back_button):
             w.setEnabled(not busy)
         self.button.setText("Connexion…" if busy else "Se connecter")
         self._update_button()
@@ -146,7 +161,7 @@ class LoginPage(QWidget):
         self.server_edit.setText(server)
         self._set_busy(True)
         self.set_message("Connexion au serveur…")
-        factory, device_id = self.client_factory, self.cfg.device_id
+        factory, device_id = self.client_factory, self.cfg.device_id_for(user)
 
         def work() -> tuple[JellyfinClient, dict[str, Any]]:
             client = factory(server, device_id)
@@ -160,18 +175,31 @@ class LoginPage(QWidget):
 
         workers.run(
             work,
-            lambda result: self._on_success(server, *result),
+            lambda result: self._on_success(server, user, device_id, *result),
             lambda exc: self._on_failure(server, exc),
             owner=self,
         )
 
-    def _on_success(self, server: str, client: JellyfinClient, _info: dict[str, Any]) -> None:
+    def _on_success(
+        self,
+        server: str,
+        user: str,
+        device_id: str,
+        client: JellyfinClient,
+        _info: dict[str, Any],
+    ) -> None:
         self._set_busy(False)
         self.password_edit.clear()
         self.set_message("")
-        self.cfg.server_url = server
-        self.cfg.token = client.token or ""
-        self.cfg.user_id = client.user_id or ""
+        # Never a session to close here: the same name keeps its device id, and the server
+        # then replaces that person's session by itself.
+        self.cfg.signed_in(
+            server_url=server,
+            device_id=device_id,
+            token=client.token or "",
+            user_id=client.user_id or "",
+            user_name=user,
+        )
         self.cfg.save()
         self.logged_in.emit(client)
 

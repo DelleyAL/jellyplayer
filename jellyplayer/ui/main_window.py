@@ -14,6 +14,7 @@ from PySide6.QtCore import (
     QObject,
     QPoint,
     QPropertyAnimation,
+    QSize,
     Qt,
     QTimer,
     QUrl,
@@ -26,6 +27,8 @@ from PySide6.QtGui import (
     QCursor,
     QDesktopServices,
     QGuiApplication,
+    QIcon,
+    QImage,
     QKeySequence,
     QMouseEvent,
     QPainter,
@@ -73,6 +76,7 @@ from jellyplayer.ui.login import ClientFactory, LoginPage
 from jellyplayer.ui.playback import PlaybackController, PlayRequest
 from jellyplayer.ui.player_controls import SLEEP_AT_END
 from jellyplayer.ui.player_page import PlayerPage
+from jellyplayer.ui.profiles import ProfilesPage, avatar, initial
 from jellyplayer.ui.session import Session
 from jellyplayer.ui.settings import SettingsDialog
 from jellyplayer.ui.titlebar import (
@@ -89,6 +93,7 @@ Item = dict[str, Any]
 SEARCH_TYPES = ["Movie", "Series", "Episode"]
 PAGE_FADE_MS = 160
 FAVORITES = "favorites"  # nav button of « Ma liste »
+PERSON_ICON = 28
 
 
 class TintBar(QFrame):
@@ -109,6 +114,8 @@ class Shell(QWidget):
     """Logged-in UI: top bar + stack of pages with a back history."""
 
     logout_requested = Signal()
+    profiles_requested = Signal()  # « Qui regarde ? »
+    add_profile_requested = Signal()
 
     def __init__(self, session: Session, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -151,6 +158,13 @@ class Shell(QWidget):
         self.search_edit.setFixedWidth(280)
         self.search_edit.returnPressed.connect(self._on_search)
         top.addWidget(self.search_edit)
+        self.person_button = QPushButton()
+        self.person_button.setObjectName("NavButton")
+        self.person_button.setToolTip("Changer de profil")
+        self.person_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.person_button.setIconSize(QSize(PERSON_ICON, PERSON_ICON))
+        self.person_button.clicked.connect(self.profiles_requested)
+        top.addWidget(self.person_button)
         self.user_button = QToolButton()
         self.user_button.setText("☰")
         self.user_button.setToolTip("Compte")
@@ -164,9 +178,17 @@ class Shell(QWidget):
         settings.triggered.connect(self.open_settings)
         menu.addAction(settings)
         menu.addSeparator()
-        logout = QAction("Se déconnecter", menu)
-        logout.triggered.connect(self.logout_requested)
-        menu.addAction(logout)
+        self.switch_action = QAction("Changer de profil", menu)
+        self.switch_action.triggered.connect(self.profiles_requested)
+        menu.addAction(self.switch_action)
+        add = QAction("Ajouter un profil…", menu)
+        add.triggered.connect(self.add_profile_requested)
+        menu.addAction(add)
+        menu.addSeparator()
+        self.logout_action = QAction("Se déconnecter", menu)
+        self.logout_action.triggered.connect(self.logout_requested)
+        menu.addAction(self.logout_action)
+        self.show_person()
         self.user_button.setMenu(menu)
         top.addWidget(self.user_button)
         top.addSpacing(8)
@@ -257,6 +279,38 @@ class Shell(QWidget):
         self._load_views()
 
     # -- top bar ------------------------------------------------------------------------
+
+    def show_person(self) -> None:
+        """Name and picture of the person watching, when the PC has several."""
+        cfg = self.session.cfg
+        self.person_button.setVisible(cfg.several)
+        self.switch_action.setVisible(cfg.several)
+        self.logout_action.setText(
+            f"Retirer {cfg.user_name} de ce PC" if cfg.several else "Se déconnecter"
+        )
+        if not cfg.several:
+            return
+        name = self.person_button.fontMetrics().elidedText(
+            cfg.user_name, Qt.TextElideMode.ElideRight, 130
+        )
+        self.person_button.setText(" " + name.replace("&", "&&"))
+        color, ratio = cfg.color_of(cfg.user_id), self.devicePixelRatioF()
+
+        def show(img: QImage | None) -> None:
+            pix = avatar(initial(cfg.user_name), color, PERSON_ICON, ratio, img)
+            self.person_button.setIcon(QIcon(pix))
+
+        show(None)
+        profile = cfg.profile(cfg.user_id)
+        if profile and profile.get("image"):
+            client = self.session.client
+            url = client.user_image_url(cfg.user_id, profile["image"])
+            self.session.run(
+                lambda: QImage.fromData(client.get_bytes(url)),
+                lambda img: None if img.isNull() else show(img),
+                lambda _exc: None,
+                owner=self,
+            )
 
     def _nav_button(self, text: str) -> QPushButton:
         b = QPushButton(text)
@@ -750,18 +804,29 @@ class MainWindow(QMainWindow):
         central_lay.addWidget(self.stack, 1)
         self.setCentralWidget(central)
         self.login = LoginPage(cfg, client_factory)
-        self.login.logged_in.connect(self.start_session)
+        self.login.logged_in.connect(self._on_logged_in)
         self.stack.addWidget(self.login)
+        self.profiles = ProfilesPage(cfg, client_factory)
+        self.profiles.chosen.connect(self.open_profile)
+        self.profiles.add_requested.connect(self.add_profile)
+        self.profiles.back_requested.connect(self._back_to_shell)
+        self.login.back_requested.connect(self._leave_login)
+        self.stack.addWidget(self.profiles)
 
         app = QApplication.instance()
         if app is not None:
             app.installEventFilter(self)
 
-        if cfg.is_logged_in:
-            client = client_factory(cfg.server_url, cfg.device_id, cfg.token, cfg.user_id)
-            self.start_session(client)
+        if cfg.several or (cfg.profiles and not cfg.user_id):
+            self.show_profiles()
+        elif cfg.is_logged_in:
+            self.start_session(self._client())
         else:
-            self.show_login()
+            self.show_login(user_name=cfg.user_name)
+
+    def _client(self) -> JellyfinClient:
+        cfg = self.cfg
+        return self.client_factory(cfg.server_url, cfg.device_id, cfg.token, cfg.user_id)
 
     def fit_to_screen(self) -> None:
         """Open centered on the screen under the mouse, never larger than its free area.
@@ -783,9 +848,64 @@ class MainWindow(QMainWindow):
         y = free.y() + max(0, (free.height() - h - title_bar) // 2)
         self.move(x, y)  # top-left of the frame: the title bar stays on screen
 
-    def show_login(self, message: str = "") -> None:
+    # -- profiles ---------------------------------------------------------------------------
+
+    def show_profiles(self) -> None:
+        """« Qui regarde ? »; the current person's pages stay open behind it."""
+        self.login_bar.show()
+        self.profiles.refresh(can_go_back=self.shell is not None)
+        self.stack.setCurrentWidget(self.profiles)
+
+    def open_profile(self, user_id: str) -> None:
+        if self.shell is not None and user_id == self.cfg.user_id:
+            self._back_to_shell()
+            return
+        profile = self.cfg.profile(user_id)
+        if profile is None:
+            return
+        if not profile.get("token"):
+            self.show_login("Reconnectez ce profil.", user_name=profile.get("user_name") or "")
+            return
+        self._close_session()
+        self.cfg.pick(user_id)
+        self.cfg.save()
+        self.start_session(self._client())
+
+    def add_profile(self) -> None:
+        self.show_login(add=True)
+
+    def _back_to_shell(self) -> None:
+        if self.shell is None:
+            return
+        self.stack.setCurrentWidget(self.shell)
+        self.login_bar.hide()
+
+    def _leave_login(self) -> None:
+        # Added from the menu with only one person: straight back to their pages.
+        if self.shell is not None and not self.cfg.several:
+            self._back_to_shell()
+        else:
+            self.show_profiles()
+
+    def _on_logged_in(self, client: JellyfinClient) -> None:
+        self._close_session()  # the person who was watching before
+        self.start_session(client)
+
+    def _close_session(self) -> None:
+        client = self._end_session()
+        if client is not None:
+            client.close()
+
+    def show_login(self, message: str = "", *, user_name: str = "", add: bool = False) -> None:
         self.login_bar.show()
         self.stack.setCurrentWidget(self.login)
+        self.login.prepare(
+            user_name=user_name,
+            add=add,
+            can_go_back=self.shell is not None or self.cfg.several or (
+                bool(self.cfg.profiles) and not self.cfg.user_id
+            ),
+        )
         self.login.set_message(message, error=bool(message))
         self.login.focus_first_empty()
 
@@ -796,9 +916,22 @@ class MainWindow(QMainWindow):
         self.session.images.prune_async()
         self.shell = Shell(self.session)
         self.shell.logout_requested.connect(self.logout)
+        self.shell.profiles_requested.connect(self.show_profiles)
+        self.shell.add_profile_requested.connect(self.add_profile)
         self.stack.addWidget(self.shell)
         self.stack.setCurrentWidget(self.shell)
         self.login_bar.hide()
+        self.session.run(client.me, self._on_me, owner=self.shell)
+
+    def _on_me(self, user: dict[str, Any]) -> None:
+        """Name and picture as they are on the server now."""
+        name, image = user.get("Name") or "", user.get("PrimaryImageTag") or ""
+        if user.get("Id") != self.cfg.user_id or not name or self.shell is None:
+            return
+        if (name, image) != (self.cfg.user_name, self.cfg.image):
+            self.cfg.user_name, self.cfg.image = name, image
+            self.cfg.save()
+            self.shell.show_person()
 
     def _end_session(self) -> JellyfinClient | None:
         if self.session is None:
@@ -826,7 +959,10 @@ class MainWindow(QMainWindow):
             workers.run(work, on_error=lambda e: log.info("Déconnexion serveur : %s", e))
         self.cfg.clear_auth()
         self.cfg.save()
-        self.show_login()
+        if self.cfg.profiles:
+            self.show_profiles()
+        else:
+            self.show_login()
 
     def _on_auth_failed(self, _message: str) -> None:
         if self.session is None:
@@ -834,9 +970,12 @@ class MainWindow(QMainWindow):
         client = self._end_session()
         if client is not None:
             client.close()
-        self.cfg.clear_auth()
+        self.cfg.expire()
         self.cfg.save()
-        self.show_login("Session expirée ou refusée par le serveur : reconnectez-vous.")
+        self.show_login(
+            "Session expirée ou refusée par le serveur : reconnectez-vous.",
+            user_name=self.cfg.user_name,
+        )
 
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
         if (
@@ -846,7 +985,12 @@ class MainWindow(QMainWindow):
             and self.shell is not None
             and self.isActiveWindow()
         ):
-            self.shell.back()
+            if self.stack.currentWidget() is self.shell:
+                self.shell.back()
+            elif self.stack.currentWidget() is self.login:
+                self._leave_login()
+            else:
+                self._back_to_shell()
             return True
         return super().eventFilter(obj, event)
 
