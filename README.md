@@ -344,7 +344,7 @@ autoriser le débogage, puis depuis le PC : `adb connect <ip-de-la-box>` et
 
 ```powershell
 .venv\Scripts\ruff check .     # lint
-.venv\Scripts\pytest -q        # tests (~15 s), --cov pour la couverture
+.venv\Scripts\pytest -q        # tests (~40 s), --cov pour la couverture
 ```
 
 Les tests n'ont besoin ni du serveur ni de libmpv : faux client Jellyfin, faux mpv, Qt en

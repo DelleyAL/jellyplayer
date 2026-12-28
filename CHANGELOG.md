@@ -46,6 +46,13 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   de piste audio.
 
 ### Corrigé
+- La piste « commentaires du réalisateur » n'est plus choisie quand le film a une autre piste
+  (VF sur PC, web et TV), ni ses sous-titres.
+- PC : des réglages abîmés (`config.json` coupé) n'empêchent plus l'appli de s'ouvrir ; le
+  fichier est mis de côté et l'appli redemande la connexion. Un titre sans nom n'arrête plus
+  sa fiche.
+- PC : durées et notes arrondies comme sur les autres applis ; « Reste » affiché aussi pour
+  la dernière minute.
 - Box TV : lecture par ExoPlayer (libVLC en secours), écran noir et image figée corrigés ;
   si aucune image n'arrive, l'appli passe seule au mode suivant et retient celui qui marche
   par film ou par série.
