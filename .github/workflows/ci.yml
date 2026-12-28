@@ -62,6 +62,27 @@ jobs:
           node-version: "22"
       - run: node --test web/tests/*.test.js
 
+  tv:
+    name: TV app tests (Gradle)
+    runs-on: ubuntu-latest  # comes with Java and the Android SDK
+    timeout-minutes: 20
+    steps:
+      - name: Checkout (SHA-256 repository, which actions/checkout cannot fetch)
+        shell: bash
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          for attempt in 1 2 3; do  # the runner's network sometimes stalls
+            timeout 120 git -c http.extraheader="Authorization: basic $auth" fetch -q --depth=1 origin "$GITHUB_SHA" && break
+            [ "$attempt" = 3 ] && exit 1
+            sleep 10
+          done
+          git checkout -q FETCH_HEAD
+      - run: android-tv/gradlew -p android-tv --no-daemon testDebugUnitTest
+
   test:
     name: Tests (Windows, Python 3.12)
     runs-on: windows-latest

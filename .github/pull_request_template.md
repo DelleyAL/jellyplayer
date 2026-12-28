@@ -13,7 +13,7 @@
 
 ## Complet
 
-- [ ] Fait sur toutes les applis concernées (PC, web, TV), ou expliqué ici
+- [ ] Fait sur les trois applis (PC, web, TV), ou expliqué ici
 - [ ] Tests ajoutés ou mis à jour ; rien laissé à moitié
 
 ## Vérifié
