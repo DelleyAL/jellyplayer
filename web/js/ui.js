@@ -1,6 +1,8 @@
 // Small DOM helpers and the shared widgets (cards, rows, grids).
 
-import { cardSubtitle, cardTitle, isPlayed, PERSON_TYPES, progress, unplayedCount } from "./labels.js";
+import {
+  cardSubtitle, cardTitle, clockLabel, isFavorite, isPlayed, PERSON_TYPES, progress, ratingBadge, unplayedCount,
+} from "./labels.js";
 
 /** h("div.class#id", {attrs, on: {click}}, ...children) */
 export function h(tag, attrs = {}, ...children) {
@@ -63,7 +65,43 @@ export function lazyImg(src, alt = "") {
   return img;
 }
 
-/** A clickable card. `ctx` = {client, open(item)}. */
+const LONG_PRESS_MS = 480;
+
+/** Long press (touch) or right click opens `menu`; the click that follows is dropped. */
+function onLongPress(el, menu) {
+  let timer = null;
+  let at = null;
+  let fired = 0;
+  const cancel = () => clearTimeout(timer);
+  const fire = () => {
+    cancel();
+    if (Date.now() - fired < 800) return; // Android sends contextmenu as well
+    fired = Date.now();
+    menu();
+  };
+  el.addEventListener("touchstart", (ev) => {
+    at = [ev.touches[0].clientX, ev.touches[0].clientY];
+    cancel();
+    timer = setTimeout(fire, LONG_PRESS_MS);
+  }, { passive: true });
+  el.addEventListener("touchmove", (ev) => {
+    if (at && Math.hypot(ev.touches[0].clientX - at[0], ev.touches[0].clientY - at[1]) > 10) cancel();
+  }, { passive: true });
+  el.addEventListener("touchend", cancel);
+  el.addEventListener("touchcancel", cancel);
+  el.addEventListener("contextmenu", (ev) => {
+    ev.preventDefault();
+    fire();
+  });
+  el.addEventListener("click", (ev) => {
+    if (Date.now() - fired > 800) return;
+    ev.stopImmediatePropagation();
+    ev.preventDefault();
+  }, true);
+}
+
+/** A clickable card. `ctx` = {client, open(item), play(item), menu(item, el)}.
+ *  Context "resume": a play button and the time, a click plays. */
 export function card(item, kind, ctx, context = "default") {
   const k = KINDS[kind];
   const ref = imageRef(item, kind);
@@ -72,32 +110,46 @@ export function card(item, kind, ctx, context = "default") {
     `div.art.art-${kind}`,
     h("span.placeholder", cardTitle(item, context).slice(0, 1).toUpperCase() || "?"),
     ref ? lazyImg(ctx.client.imageUrl(ref[0], ref[1], { tag: ref[2], maxHeight: k.h * 2 })) : null,
+    isFavorite(item) && kind !== "person" ? h("span.heart", { title: "Dans ma liste" }, "♥\uFE0E") : null,
     isPlayed(item) ? h("span.badge.played", { title: "Vu" }, "✓") : null,
     unplayedCount(item) ? h("span.badge", String(unplayedCount(item))) : null,
+    kind === "poster" && ratingBadge(item) ? h("span.rating", ratingBadge(item)) : null,
+    context === "resume" ? h("span.play-ring") : null,
+    kind === "thumb" && clockLabel(item) ? h("span.clock", clockLabel(item)) : null,
     pct > 0 ? h("span.progress", h("span", { style: { width: `${pct * 100}%` } })) : null,
   );
-  return h(
+  const el = h(
     `button.card.card-${kind}`,
-    { on: { click: () => ctx.open(item) }, title: cardTitle(item, context) },
+    {
+      on: { click: () => (context === "resume" && ctx.play ? ctx.play(item) : ctx.open(item)) },
+      title: cardTitle(item, context),
+    },
     art,
     h("span.card-title", cardTitle(item, context)),
     h("span.card-sub", cardSubtitle(item, context)),
   );
+  if (ctx.menu && kind !== "person") {
+    onLongPress(el, () => ctx.menu(item, el, (fresh) => {
+      const next = card(fresh, kind, ctx, context);
+      el.replaceWith(next);
+    }));
+  }
+  return el;
 }
 
 /** A titled horizontal row; `load` is a promise of items (row removed when empty). */
-export function row(title, kind, ctx, load, { more } = {}) {
+export function row(title, kind, ctx, load, { more, context } = {}) {
   const track = h("div.row-track", h("div.loading", "Chargement…"));
   const head = h(
     "div.row-head",
     h("h2", title),
-    more ? h("button.link", { on: { click: more } }, "Tout voir ›") : null,
+    more ? h("button.see-all", { on: { click: more } }, "Tout voir", h("span", "›")) : null,
   );
   const el = h("section.row", head, track);
   Promise.resolve(load)
     .then((items) => {
       if (!items || !items.length) return el.remove();
-      track.replaceChildren(...items.map((it) => card(it, kind, ctx)));
+      track.replaceChildren(...items.map((it) => card(it, kind, ctx, context)));
     })
     .catch((e) => {
       track.replaceChildren(h("div.error", e.message));

@@ -45,4 +45,23 @@ public class TracksTest {
     public void timeFormat() {
         assertEquals("1:02:05", PlayerActivity.fmt(3725_000L));
     }
+
+    @Test
+    public void exoWithExternalSubtitle() {
+        // Groups come in any order: supported ones first, external subtitle merged as source 1.
+        List<String> subIds = Arrays.asList("1:0", "0:5", "0:4");
+        assertEquals(0, Tracks.exoPosition(streams, "Subtitle", subIds, 0));
+        assertEquals(2, Tracks.exoPosition(streams, "Subtitle", subIds, 4));
+        assertEquals(1, Tracks.exoPosition(streams, "Subtitle", subIds, 5));
+        assertEquals(1, Tracks.exoPosition(streams, "Audio", Arrays.asList("0:3", "0:2"), 2));
+    }
+
+    @Test
+    public void exoWithMissingTrack() {
+        // Subtitle #4 (track 4 in the file) is unknown to ExoPlayer.
+        List<String> ids = Arrays.asList("0:5", "1:0");
+        assertEquals(-1, Tracks.exoPosition(streams, "Subtitle", ids, 4));
+        assertEquals(0, Tracks.exoPosition(streams, "Subtitle", ids, 5));
+        assertEquals(-1, Tracks.exoPosition(streams, "Subtitle", ids, 9));
+    }
 }

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Selected: a white knob in a soft ring. Same size in both states, so nothing moves. -->
+    <item android:state_focused="true">
+        <layer-list>
+            <item><shape android:shape="oval"><size android:width="32dp" android:height="32dp" /><solid android:color="#4DFFFFFF" /></shape></item>
+            <item android:bottom="5dp" android:left="5dp" android:right="5dp" android:top="5dp"><shape android:shape="oval"><solid android:color="#ffffff" /></shape></item>
+        </layer-list>
+    </item>
+    <item>
+        <layer-list>
+            <item><shape android:shape="oval"><size android:width="32dp" android:height="32dp" /><solid android:color="#00000000" /></shape></item>
+            <item android:bottom="10dp" android:left="10dp" android:right="10dp" android:top="10dp"><shape android:shape="oval"><solid android:color="#ffffff" /></shape></item>
+        </layer-list>
+    </item>
+</selector>

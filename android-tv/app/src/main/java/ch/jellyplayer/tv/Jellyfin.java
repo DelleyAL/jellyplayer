@@ -38,7 +38,7 @@ final class Jellyfin {
 
     String authHeader() {
         return "MediaBrowser Client=\"JellyPlayer\", Device=\"" + quote(android.os.Build.MODEL)
-                + "\", DeviceId=\"" + quote(deviceId) + "\", Version=\"0.1.0\", Token=\"" + quote(token) + "\"";
+                + "\", DeviceId=\"" + quote(deviceId) + "\", Version=\"" + BuildConfig.VERSION_NAME + "\", Token=\"" + quote(token) + "\"";
     }
 
     static String enc(String v) {
@@ -49,20 +49,28 @@ final class Jellyfin {
         }
     }
 
-    /** Original file, never transcoded. libVLC cannot send headers: ApiKey fallback. */
+    /** Original file, never transcoded. Needs the auth header, or {@link #withKey}. */
     String streamUrl(String itemId, String mediaSourceId) {
-        return server + "/Videos/" + itemId + "/stream?static=true&mediaSourceId=" + enc(mediaSourceId)
-                + "&ApiKey=" + enc(token);
+        return server + "/Videos/" + itemId + "/stream?static=true&mediaSourceId=" + enc(mediaSourceId);
     }
 
     String subtitleUrl(String itemId, String mediaSourceId, int index, String codec) {
         String c = codec == null ? "srt" : codec.toLowerCase();
         String fmt = c.equals("subrip") ? "srt" : c.equals("webvtt") ? "vtt" : c;
-        return server + "/Videos/" + itemId + "/" + mediaSourceId + "/Subtitles/" + index + "/Stream." + fmt
-                + "?ApiKey=" + enc(token);
+        return server + "/Videos/" + itemId + "/" + mediaSourceId + "/Subtitles/" + index + "/Stream." + fmt;
+    }
+
+    /** For libVLC, which cannot send headers. */
+    String withKey(String url) {
+        return url + (url.contains("?") ? "&" : "?") + "ApiKey=" + enc(token);
     }
 
     JSONObject request(String method, String path, JSONObject body) throws Exception {
+        String text = new String(bytes(method, path, body), StandardCharsets.UTF_8);
+        return text.isEmpty() ? new JSONObject() : new JSONObject(text);
+    }
+
+    private byte[] bytes(String method, String path, JSONObject body) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(server + path).openConnection();
         c.setRequestMethod(method);
         c.setConnectTimeout(5000);
@@ -85,8 +93,7 @@ final class Jellyfin {
             byte[] chunk = new byte[8192];
             int n;
             while ((n = in.read(chunk)) > 0) buf.write(chunk, 0, n);
-            String text = buf.toString("UTF-8");
-            return text.isEmpty() ? new JSONObject() : new JSONObject(text);
+            return buf.toByteArray();
         } finally {
             c.disconnect();
         }
@@ -96,6 +103,15 @@ final class Jellyfin {
     String playSessionId(String itemId) throws Exception {
         JSONObject r = request("GET", "/Items/" + itemId + "/PlaybackInfo?userId=" + enc(userId), null);
         return r.optString("PlaySessionId", "");
+    }
+
+    static String previewPath(String itemId, String mediaSourceId, int size, int sheet) {
+        return "/Videos/" + itemId + "/Trickplay/" + size + "/" + sheet + ".jpg?mediaSourceId=" + enc(mediaSourceId);
+    }
+
+    /** A sheet of preview pictures, see {@link PreviewGrid}. */
+    byte[] previewSheet(String itemId, String mediaSourceId, int size, int sheet) throws Exception {
+        return bytes("GET", previewPath(itemId, mediaSourceId, size, sheet), null);
     }
 
     static JSONObject body(String itemId, String mediaSourceId, String playSessionId, long positionTicks,
@@ -115,6 +131,26 @@ final class Jellyfin {
             // cannot happen with these values
         }
         return b;
+    }
+
+    /** Sends a playback log to the server's log folder. */
+    void sendLog(String text) {
+        try {
+            HttpURLConnection c = (HttpURLConnection) new URL(server + "/ClientLog/Document").openConnection();
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(10000);
+            c.setRequestProperty("Authorization", authHeader());
+            c.setRequestProperty("Content-Type", "text/plain");
+            c.setDoOutput(true);
+            try (OutputStream out = c.getOutputStream()) {
+                out.write(text.getBytes(StandardCharsets.UTF_8));
+            }
+            if (c.getResponseCode() >= 400) Log.w(TAG, "Journal refusé : " + c.getResponseCode());
+            c.disconnect();
+        } catch (Exception e) {
+            Log.w(TAG, "Journal non envoyé (" + e.getClass().getSimpleName() + ")");
+        }
     }
 
     void report(String path, JSONObject body) {

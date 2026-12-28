@@ -5,6 +5,14 @@ import { test } from "node:test";
 
 import {
   audioOptions,
+  blurhashColor,
+  clockLabel,
+  endsAt,
+  homeRows,
+  HOME_ROWS,
+  ratingBadge,
+  techChips,
+  tintColor,
   chooseAudio,
   chooseStreams,
   episodeCode,
@@ -12,6 +20,8 @@ import {
   fmtTime,
   metaLine,
   nextEpisode,
+  previewPictures,
+  skipButtons,
   subtitleOptions,
   trailers,
 } from "../js/labels.js";
@@ -102,4 +112,73 @@ test("next episode skips specials", () => {
 test("trailers: VF first, duplicates removed", () => {
   const item = { RemoteTrailers: [{ Name: "Trailer", Url: "u1" }, { Name: "Bande-annonce VF", Url: "u2" }, { Url: "u1" }] };
   assert.deepEqual(trailers(item).map((t) => t.url), ["u2", "u1"]);
+});
+
+test("card labels: clock, rating, end time", () => {
+  const at = (s, total) => ({ RunTimeTicks: total * 1e7, UserData: { PlaybackPositionTicks: s * 1e7 } });
+  assert.equal(clockLabel(at(327, 1429)), "05:27 / 23:49");
+  assert.equal(clockLabel(at(3725, 7200)), "1:02:05 / 2:00:00");
+  assert.equal(clockLabel(at(0, 1429)), "");
+  assert.equal(ratingBadge({ CommunityRating: 7.16 }), "7.2");
+  assert.equal(ratingBadge({}), "");
+  assert.equal(endsAt({ RunTimeTicks: 5400 * 1e7 }, 1800, new Date(2026, 0, 1, 23, 30)), "Fin à 00:30");
+  assert.equal(endsAt({}), "");
+});
+
+test("file details in a few words", () => {
+  const video = { Type: "Video", Width: 3840, Height: 1600, Codec: "hevc", BitDepth: 10, VideoRangeType: "HDR10" };
+  assert.deepEqual(techChips({ MediaStreams: [video, a(1, "eng", { Channels: 8, Profile: "Dolby TrueHD + Dolby Atmos" })] }), ["4K", "HDR", "HEVC 10 bits", "Atmos", "7.1"]);
+  assert.deepEqual(techChips({ MediaStreams: [{ Type: "Video", Width: 1920, Height: 804, Codec: "h264", VideoRangeType: "SDR" }] }), ["1080p", "H.264"]);
+  assert.deepEqual(techChips(undefined), []);
+});
+
+test("page tint stays dark whatever the picture", () => {
+  assert.deepEqual(blurhashColor("L00000fQfQfQ"), [0, 0, 0]);
+  assert.equal(blurhashColor("L0"), null);
+  assert.equal(blurhashColor(undefined), null);
+  for (const rgb of [[255, 255, 255], [255, 0, 0], [0, 0, 0], [20, 90, 200]]) {
+    const parts = tintColor(rgb).match(/\d+/g).map(Number);
+    assert.ok(Math.max(...parts) <= 64, tintColor(rgb));
+  }
+});
+
+test("home rows: saved order kept, unknown dropped, new ones added", () => {
+  assert.deepEqual(homeRows(undefined).map((r) => r.id), HOME_ROWS.map(([id]) => id));
+  const rows = homeRows([{ id: "genres", on: true }, { id: "gone" }, { id: "resume", on: false }, { id: "genres" }]);
+  assert.deepEqual(rows.slice(0, 2).map((r) => [r.id, r.on]), [["genres", true], ["resume", false]]);
+  assert.equal(rows.length, HOME_ROWS.length);
+});
+
+test("preview pictures of the TV player: the right version, closest to 320 px", () => {
+  const t = (Width) => ({ Width, Height: (Width * 9) / 16, TileWidth: 10, TileHeight: 10, ThumbnailCount: 349, Interval: 10000 });
+  const item = { Trickplay: { v1: { 160: t(160), 320: t(320), 1280: t(1280) }, v2: { 640: t(640) } } };
+  assert.deepEqual(previewPictures(item, "v1"), { size: 320, width: 320, height: 180, columns: 10, rows: 10, count: 349, interval: 10000 });
+  assert.equal(previewPictures(item, "v2").size, 640);
+  // not made yet, another version of the film, or an old server
+  for (const [x, id] of [[item, "v3"], [{ Trickplay: {} }, "v1"], [{}, "v1"], [null, "v1"], [item, undefined]])
+    assert.equal(previewPictures(x, id), null);
+});
+
+const seg = (Type, start, end) => ({ Type, StartTicks: start * 1e7, EndTicks: end * 1e7 });
+
+test("end credits: « Épisode suivant », up to the very end of the file", () => {
+  // Breaking Bad S01E01: 58:05, credits up to the end
+  const [intro, outro] = skipButtons([seg("Intro", 228, 241), seg("Outro", 3441, 3485)], 3486, true);
+  assert.deepEqual(intro, { label: "Passer le générique", start: 228, end: 241, next: false });
+  assert.deepEqual(outro, { label: "Épisode suivant", start: 3441, end: 3486, next: true });
+  // a short preview after the credits (Béryl: 20 s) is not a scene
+  assert.equal(skipButtons([seg("Outro", 1300, 1399)], 1419, true)[0].next, true);
+});
+
+test("end credits: a scene after them is not missed", () => {
+  const [b] = skipButtons([seg("Outro", 2100, 2308)], 2351, true); // Andor: 43 s left
+  assert.deepEqual(b, { label: "Passer le générique de fin", start: 2100, end: 2308, next: false });
+});
+
+test("end credits: films, last episode, unknown length", () => {
+  const credits = [seg("Outro", 100, 200)];
+  assert.equal(skipButtons(credits, 200, false)[0].label, "Passer le générique de fin");
+  assert.equal(skipButtons(credits, 0, true)[0].next, false);
+  assert.deepEqual(skipButtons([seg("Commercial", 1, 2), seg("Preview", 3, 4)], 200, true), []);
+  assert.deepEqual(skipButtons(null, 200, true), []);
 });

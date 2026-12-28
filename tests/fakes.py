@@ -200,6 +200,8 @@ class FakeClient:
             pool = [i for i in pool if not (i.get("UserData") or {}).get("Played")]
         if "IsPlayed" in (kw.get("filters") or []):
             pool = [i for i in pool if (i.get("UserData") or {}).get("Played")]
+        if "IsFavorite" in (kw.get("filters") or []):
+            pool = [i for i in pool if (i.get("UserData") or {}).get("IsFavorite")]
         if kw.get("include_item_types"):
             pool = [i for i in pool if i["Type"] in kw["include_item_types"]]
         key = (kw.get("sort_by") or ["SortName"])[0]
@@ -278,6 +280,18 @@ class FakeClient:
         if played:
             it["UserData"]["PlaybackPositionTicks"] = 0
         return copy.deepcopy(it["UserData"])
+
+    def set_favorite(self, item_id: str, favorite: bool) -> dict[str, Any]:
+        self._check()
+        self._log("set_favorite", item_id, favorite)
+        data = self.find(item_id)["UserData"]
+        data["IsFavorite"] = favorite
+        return copy.deepcopy(data)
+
+    def clear_resume(self, item_id: str) -> None:
+        self._check()
+        self._log("clear_resume", item_id)
+        self.find(item_id)["UserData"].update(PlaybackPositionTicks=0, PlayedPercentage=None)
 
     def image_url(self, item_id: str, image_type: str = "Primary", **kw: Any) -> str:
         return f"{self.base_url}/Items/{item_id}/Images/{image_type}?tag={kw.get('tag')}"

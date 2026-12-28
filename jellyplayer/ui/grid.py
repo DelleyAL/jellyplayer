@@ -29,6 +29,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import (
     QColor,
+    QContextMenuEvent,
     QFont,
     QFontMetrics,
     QKeyEvent,
@@ -59,7 +60,17 @@ from PySide6.QtWidgets import (
 from jellyplayer.api import JellyfinError
 from jellyplayer.ui import theme
 from jellyplayer.ui.images import ImageCache, ImageRef, poster_ref, thumb_ref
-from jellyplayer.ui.labels import card_subtitle, card_title, is_played, progress, unplayed_count
+from jellyplayer.ui.labels import (
+    card_subtitle,
+    card_title,
+    clock_label,
+    is_favorite,
+    is_played,
+    position_fraction,
+    progress,
+    rating_badge,
+    unplayed_count,
+)
 
 Item = dict[str, Any]
 ITEM_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -67,7 +78,7 @@ PAGE_SIZE = 120
 GAP = 14
 PAD = 4
 TEXT_H = 44
-RADIUS = 8.0
+RADIUS = 12.0
 HOVER_GROWTH = 0.035  # a hovered card's image grows by 3.5 %
 HOVER_MS = 140
 IMAGE_FADE_MS = 220  # an image that arrives from the network fades in
@@ -254,7 +265,7 @@ def draw_placeholder(painter: QPainter, target: QRectF, title: str) -> None:
 
 def draw_check_badge(painter: QPainter, center: QPointF) -> None:
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(theme.ACCENT))
+    painter.setBrush(QColor(0, 0, 0, 170))
     painter.drawEllipse(center, 11, 11)
     pen = QPen(QColor("white"), 2.2)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -276,10 +287,73 @@ def draw_count_badge(painter: QPainter, top_right: QPointF, count: int) -> None:
     w = max(22, QFontMetrics(font).horizontalAdvance(text) + 12)
     rect = QRectF(top_right.x() - w, top_right.y(), w, 22)
     painter.setPen(Qt.PenStyle.NoPen)
-    painter.setBrush(QColor(theme.ACCENT))
+    painter.setBrush(QColor(0, 0, 0, 170))
     painter.drawRoundedRect(rect, 11, 11)
     painter.setPen(QColor("white"))
     painter.drawText(rect, int(Qt.AlignmentFlag.AlignCenter), text)
+
+
+def _small_bold(painter: QPainter, size: float = 9) -> None:
+    font = QFont(painter.font())
+    font.setPointSizeF(size)
+    font.setBold(True)
+    painter.setFont(font)
+
+
+def draw_rating(painter: QPainter, img: QRectF, text: str) -> None:
+    """Rating in the bottom right corner of a poster (the caller clips the corner)."""
+    _small_bold(painter)
+    w = QFontMetrics(painter.font()).horizontalAdvance(text) + 14
+    rect = QRectF(img.right() - w, img.bottom() - 21, w + RADIUS, 21 + RADIUS)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(0, 0, 0, 165))
+    painter.drawRoundedRect(rect, 8, 8)
+    painter.setPen(QColor("white"))
+    painter.drawText(QRectF(rect.left(), rect.top(), w, 21),
+                     int(Qt.AlignmentFlag.AlignCenter), text)
+
+
+def draw_heart(painter: QPainter, top_left: QPointF) -> None:
+    """Mark of the titles in « Ma liste »."""
+    path = QPainterPath(QPointF(8, 14))
+    path.cubicTo(-3, 6, 3, -2, 8, 4)
+    path.cubicTo(13, -2, 19, 6, 8, 14)
+    painter.setPen(QPen(QColor(0, 0, 0, 120), 1))
+    painter.setBrush(QColor("white"))
+    painter.drawPath(path.translated(top_left))
+
+
+def draw_play_ring(painter: QPainter, center: QPointF) -> None:
+    painter.setPen(QPen(QColor("white"), 2.2))
+    painter.setBrush(QColor(0, 0, 0, 90))
+    painter.drawEllipse(center, 21, 21)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("white"))
+    triangle = QPainterPath(center + QPointF(-5.5, -9))
+    triangle.lineTo(center + QPointF(9.5, 0))
+    triangle.lineTo(center + QPointF(-5.5, 9))
+    painter.drawPath(triangle)
+
+
+def draw_progress(painter: QPainter, img: QRectF, fraction: float, clock: str) -> None:
+    """White bar set in from the edges, with « 05:27 / 23:49 » above it on wide cards."""
+    shade = QLinearGradient(0, img.bottom() - 56, 0, img.bottom())
+    shade.setColorAt(0, QColor(0, 0, 0, 0))
+    shade.setColorAt(1, QColor(0, 0, 0, 170))
+    painter.fillRect(QRectF(img.left(), img.bottom() - 56, img.width(), 57), shade)
+    bar = QRectF(img.left() + 10, img.bottom() - 11, img.width() - 20, 4)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(255, 255, 255, 90))
+    painter.drawRoundedRect(bar, 2, 2)
+    painter.setBrush(QColor("white"))
+    painter.drawRoundedRect(QRectF(bar.left(), bar.top(), max(4.0, bar.width() * fraction), 4),
+                            2, 2)
+    if clock:
+        _small_bold(painter)
+        painter.setPen(QColor("white"))
+        painter.drawText(QRectF(bar.left(), bar.top() - 21, bar.width(), 18),
+                         int(Qt.AlignmentFlag.AlignRight) | int(Qt.AlignmentFlag.AlignVCenter),
+                         clock)
 
 
 class CardDelegate(QStyledItemDelegate):
@@ -330,13 +404,16 @@ class CardDelegate(QStyledItemDelegate):
         else:
             draw_placeholder(painter, img, title)
 
-        frac = progress(item)
+        frac = position_fraction(item) if context == "resume" else progress(item)
         if frac > 0:
-            bar = QRectF(img.left(), img.bottom() - 5, img.width(), 5)
-            painter.fillRect(bar, QColor(0, 0, 0, 170))
-            done = QRectF(bar.left(), bar.top(), bar.width() * frac, 5)
-            painter.fillRect(done, QColor(theme.ACCENT))
+            draw_progress(painter, img, frac, clock_label(item) if k.name == "thumb" else "")
+        elif k.name == "poster" and rating_badge(item):
+            draw_rating(painter, img, rating_badge(item))
         painter.setClipping(False)
+        if context == "resume":
+            draw_play_ring(painter, img.center())
+        if is_favorite(item):
+            draw_heart(painter, img.topLeft() + QPointF(9, 9))
 
         hovered = bool(state & QStyle.StateFlag.State_MouseOver)
         focused = bool(state & QStyle.StateFlag.State_Selected) and bool(
@@ -351,7 +428,7 @@ class CardDelegate(QStyledItemDelegate):
             else:
                 painter.drawRoundedRect(img.adjusted(1, 1, -1, -1), RADIUS, RADIUS)
         if focused or (hovered and not isinstance(view, CardView)):
-            painter.setPen(QPen(QColor(theme.ACCENT), 2.5))
+            painter.setPen(QPen(QColor(theme.TEXT), 2.5))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             if round_card:
                 painter.drawEllipse(img.adjusted(1, 1, -1, -1))
@@ -431,8 +508,9 @@ class CardView(QListView):
         if horizontal:
             self.setWrapping(False)
             self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-            self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-            self.setFixedHeight(self.gridSize().height() + 14)
+            # No bar: ‹ › arrows, touchpad, Shift+wheel or the keyboard.
+            self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self.setFixedHeight(self.gridSize().height())
             self._make_arrows()
         else:
             self.setWrapping(True)
@@ -509,6 +587,17 @@ class CardView(QListView):
             self._emit_item(self.currentIndex())
             return
         super().keyPressEvent(event)
+
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802
+        """Right click: the menu is made by the first parent that knows how (the shell)."""
+        item = self.indexAt(event.pos()).data(ITEM_ROLE)
+        parent = self.parentWidget()
+        while item and parent is not None:
+            show = getattr(parent, "show_item_menu", None)
+            if show is not None:
+                show(item, event.globalPos())
+                return
+            parent = parent.parentWidget()
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
         if self.horizontal:
@@ -609,6 +698,15 @@ SORTS: list[tuple[str, list[str], str]] = [
 ]
 
 
+# Seen / not seen choice: label, Jellyfin filters.
+FILTERS: list[tuple[str, list[str]]] = [
+    ("Tous", []),
+    ("Non vus", ["IsUnplayed"]),
+    ("Vus", ["IsPlayed"]),
+    ("En cours", ["IsResumable"]),
+]
+
+
 def library_query(view: Item) -> dict[str, Any]:
     """Item query showing a library's content (movies, series, or plain folders)."""
     ctype = view.get("CollectionType")
@@ -635,6 +733,7 @@ class GridPage(QWidget):
         search_term: str | None = None,
         genres: list[str] | None = None,
         person_ids: list[str] | None = None,
+        filters: list[str] | None = None,
         show_tools: bool = True,
         parent: QWidget | None = None,
     ) -> None:
@@ -643,6 +742,7 @@ class GridPage(QWidget):
         self.parent_id = parent_id
         self.genres = genres
         self.person_ids = person_ids
+        self.filters = filters or []
         self.include_item_types = include_item_types
         self.recursive = recursive
         self.search_term = search_term
@@ -670,6 +770,9 @@ class GridPage(QWidget):
         self.filter_edit.setPlaceholderText("Filtrer…")
         self.filter_edit.setClearButtonEnabled(True)
         self.filter_edit.setFixedWidth(220)
+        self.seen_combo = QComboBox()
+        for label, _filters in FILTERS:
+            self.seen_combo.addItem(label)
         self.sort_combo = QComboBox()
         for label, _, _ in SORTS:
             self.sort_combo.addItem(label)
@@ -678,10 +781,11 @@ class GridPage(QWidget):
         self._update_order_button()
         if show_tools:
             header.addWidget(self.filter_edit)
+            header.addWidget(self.seen_combo)
             header.addWidget(self.sort_combo)
             header.addWidget(self.order_button)
         else:
-            for w in (self.filter_edit, self.sort_combo, self.order_button):
+            for w in (self.filter_edit, self.seen_combo, self.sort_combo, self.order_button):
                 w.hide()
         layout.addLayout(header)
 
@@ -701,6 +805,7 @@ class GridPage(QWidget):
         self._filter_timer.setInterval(300)
         self._filter_timer.timeout.connect(self.reload)
         self.filter_edit.textChanged.connect(lambda _t: self._filter_timer.start())
+        self.seen_combo.currentIndexChanged.connect(lambda _i: self.reload())
         self.sort_combo.currentIndexChanged.connect(self._on_sort_changed)
         self.order_button.clicked.connect(self._toggle_order)
 
@@ -735,6 +840,7 @@ class GridPage(QWidget):
             "limit": PAGE_SIZE,
             "genres": self.genres,
             "person_ids": self.person_ids,
+            "filters": (self.filters + FILTERS[self.seen_combo.currentIndex()][1]) or None,
         }
 
     def reload(self) -> None:
@@ -802,6 +908,9 @@ class GridPage(QWidget):
 
     def refresh(self, item_id: str | None = None) -> None:
         """Update one item's user data (played / progress) without reloading the grid."""
+        if item_id and "IsFavorite" in self.filters:  # a title joined or left the list
+            self.reload()
+            return
         if not item_id:
             return
         if not any(it.get("Id") == item_id for it in self.model.items):

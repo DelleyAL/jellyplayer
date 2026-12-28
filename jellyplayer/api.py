@@ -300,6 +300,24 @@ class JellyfinClient:
         )
         return resp.json() if resp.content else {}
 
+    def set_favorite(self, item_id: str, favorite: bool) -> dict[str, Any]:
+        """POST / DELETE /UserFavoriteItems/{id} (« Ma liste »); returns UserItemDataDto."""
+        resp = self._request(
+            "POST" if favorite else "DELETE",
+            f"/UserFavoriteItems/{item_id}",
+            params={"userId": self._require_user()},
+        )
+        return resp.json() if resp.content else {}
+
+    def clear_resume(self, item_id: str) -> None:
+        """Forget the playback position; the other user data are left alone."""
+        self._request(
+            "POST",
+            f"/UserItems/{item_id}/UserData",
+            params={"userId": self._require_user()},
+            json={"PlaybackPositionTicks": 0},
+        )
+
     def image_url(
         self,
         item_id: str,

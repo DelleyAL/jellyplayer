@@ -24,6 +24,7 @@ class Section(QWidget):
         *,
         hide_when_empty: bool = False,
         with_see_all: bool = False,
+        context: str = "default",
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -35,18 +36,18 @@ class Section(QWidget):
         self.title = QLabel(title)
         self.title.setObjectName("SectionTitle")
         head.addWidget(self.title)
+        head.addStretch(1)
         if with_see_all:
             button = QPushButton("Tout voir ›")
-            button.setObjectName("Link")
+            button.setObjectName("SeeAll")
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(self.see_all)
             head.addWidget(button)
-        head.addStretch(1)
         lay.addLayout(head)
         self.status = QLabel("Chargement…")
         self.status.setObjectName("Muted")
         lay.addWidget(self.status)
-        self.model = ItemsModel(session.images, kind, parent=self)
+        self.model = ItemsModel(session.images, kind, context=context, parent=self)
         self.view = CardView(self.model, horizontal=True)
         self.view.item_activated.connect(self.item_activated)
         self.view.hide()

@@ -26,18 +26,22 @@ class Colors(NamedTuple):
     accent: str  # Jellyfin blue
     accent_hover: str
     error: str
+    primary: str  # main button
+    on_primary: str
 
 
 DARK = Colors(
-    bg="#0f1115",
-    surface="#181b21",
-    surface_2="#22262e",
-    border="#2c313a",
+    bg="#1d2023",
+    surface="#24282c",
+    surface_2="#2e3237",
+    border="#3b4046",
     text="#e8eaed",
-    muted="#9aa0a6",
+    muted="#a6abb1",
     accent="#00a4dc",
     accent_hover="#1cb6ec",
     error="#ff6b6b",
+    primary="#ffffff",
+    on_primary="#111316",
 )
 LIGHT = Colors(
     bg="#f4f5f7",
@@ -49,6 +53,8 @@ LIGHT = Colors(
     accent="#00a4dc",
     accent_hover="#0086b3",
     error="#c62828",
+    primary="#1b1e23",
+    on_primary="#ffffff",
 )
 
 BG = DARK.bg
@@ -77,42 +83,53 @@ QToolTip {{
     background: {c.surface_2}; color: {c.text}; border: 1px solid {c.border}; padding: 4px;
 }}
 
-#TopBar {{ background: {c.surface}; border-bottom: 1px solid {c.border}; }}
+#TopBar {{ background: {c.bg}; border: none; }}
+#TopBar QToolButton#WindowButton, #TopBar QToolButton#WindowClose {{ color: {c.text}; }}
+#TopBar QToolButton#WindowClose:hover {{ color: white; }}
 #AppName {{ font-size: 16pt; font-weight: 700; color: {c.text}; padding-right: 12px; }}
 #NavButton {{
-    background: transparent; border: none; border-radius: 6px;
-    padding: 6px 12px; color: {c.muted}; font-size: 10.5pt;
+    background: transparent; border: none; border-radius: 15px;
+    padding: 6px 14px; color: {c.muted}; font-size: 10.5pt;
 }}
-#NavButton:hover {{ color: {c.text}; background: {c.surface_2}; }}
-#NavButton:checked {{ color: {c.text}; background: {c.surface_2}; font-weight: 600; }}
+#NavButton:hover {{ color: {c.text}; background: rgba(128, 134, 142, 60); }}
+#NavButton:checked {{ color: {c.text}; background: rgba(128, 134, 142, 60); font-weight: 600; }}
 
 #PageTitle {{ font-size: 20pt; font-weight: 700; }}
-#SectionTitle {{ font-size: 13pt; font-weight: 600; }}
+#SectionTitle {{ font-size: 14pt; font-weight: 700; }}
 #ItemTitle {{ font-size: 24pt; font-weight: 700; }}
 #ItemSeries {{ font-size: 13pt; color: {c.accent}; }}
 #Meta, #Muted {{ color: {c.muted}; }}
 #Overview {{ font-size: 10.5pt; line-height: 140%; }}
 #Error {{ color: {c.error}; }}
+#TechChip {{
+    border: 1px solid {c.muted}; border-radius: 4px; padding: 1px 6px;
+    font-size: 8.5pt; font-weight: 700;
+}}
+QPushButton#SeeAll {{
+    background: transparent; border: none; color: {c.muted}; padding: 2px 8px;
+}}
+QPushButton#SeeAll:hover {{ color: {c.text}; }}
 #Status {{ color: {c.muted}; padding: 24px; font-size: 11pt; }}
 
 QPushButton {{
-    background: {c.surface_2}; border: 1px solid {c.border}; border-radius: 6px;
-    padding: 8px 16px; font-size: 10.5pt;
+    background: rgba(128, 134, 142, 60); border: 1px solid rgba(128, 134, 142, 70);
+    border-radius: 10px; padding: 8px 16px; font-size: 10.5pt;
 }}
 QPushButton:hover {{ border-color: {c.accent}; }}
 QPushButton:pressed {{ background: {c.border}; }}
 QPushButton:disabled {{ color: {c.muted}; border-color: {c.surface_2}; }}
 QPushButton#Primary {{
-    background: {c.accent}; border: 1px solid {c.accent}; color: white; font-weight: 600;
+    background: {c.primary}; border: 1px solid {c.primary}; color: {c.on_primary};
+    font-weight: 700;
 }}
-QPushButton#Primary:hover {{ background: {c.accent_hover}; border-color: {c.accent_hover}; }}
+QPushButton#Primary:hover {{ background: {c.muted}; border-color: {c.muted}; }}
 QPushButton#Primary:disabled {{ background: {c.surface_2}; border-color: {c.surface_2}; }}
 QPushButton#Link {{
     background: transparent; border: none; color: {c.accent}; padding: 2px 4px;
 }}
 QPushButton#Link:hover {{ color: {c.accent_hover}; text-decoration: underline; }}
 QPushButton#Chip {{
-    background: {c.surface_2}; border: 1px solid {c.border}; border-radius: 13px;
+    background: rgba(128, 134, 142, 50); border: 1px solid {c.border}; border-radius: 13px;
     padding: 3px 12px; color: {c.text}; font-size: 9.5pt;
 }}
 QPushButton#Chip:hover {{ border-color: {c.accent}; background: rgba(0, 164, 220, 40); }}
@@ -120,6 +137,10 @@ QPushButton#Chip:hover {{ border-color: {c.accent}; background: rgba(0, 164, 220
 #HeroTitle {{ color: {DARK.text}; font-size: 30pt; font-weight: 800; background: transparent; }}
 #HeroSubtitle {{ color: {DARK.text}; font-size: 13pt; font-weight: 600; background: transparent; }}
 #HeroMeta {{ color: {DARK.text}; font-size: 10.5pt; background: transparent; }}
+QPushButton#HeroPrimary {{
+    background: white; border: 1px solid white; color: #111316; font-weight: 700;
+}}
+QPushButton#HeroPrimary:hover {{ background: #d5d8dc; border-color: #d5d8dc; }}
 #HeroOverview {{ color: #d0d3d8; font-size: 11pt; background: transparent; }}
 QPushButton#HeroSecondary {{
     background: rgba(255, 255, 255, 40); border: 1px solid rgba(255, 255, 255, 60);
@@ -129,7 +150,7 @@ QPushButton#HeroSecondary:hover {{ background: rgba(255, 255, 255, 70); }}
 QToolButton {{
     background: transparent; border: none; border-radius: 6px; padding: 6px; font-size: 12pt;
 }}
-QToolButton:hover {{ background: {c.surface_2}; }}
+QToolButton:hover {{ background: rgba(128, 134, 142, 60); }}
 QToolButton:disabled {{ color: {c.border}; }}
 
 QLineEdit, QComboBox {{
@@ -151,10 +172,10 @@ QTabBar::tab:selected {{ color: {c.text}; border-bottom: 2px solid {c.accent}; f
 
 QListView {{ background: transparent; border: none; outline: none; }}
 QToolButton#RowArrow {{
-    background: rgba(15, 17, 21, 190); color: white; border-radius: 8px;
+    background: rgba(15, 17, 21, 190); color: white; border-radius: 14px;
     font-size: 26pt; font-weight: 700; padding: 0;
 }}
-QToolButton#RowArrow:hover {{ background: rgba(0, 164, 220, 210); }}
+QToolButton#RowArrow:hover {{ background: rgba(70, 76, 84, 230); }}
 #PlayerBar {{ background: #000; }}
 QToolButton#PlayerIcon {{
     background: transparent; border: none; border-radius: 22px; color: {d.text}; padding: 0;
@@ -226,6 +247,13 @@ def resolve(mode: str) -> Colors:
         if hints is not None and hints.colorScheme() == Qt.ColorScheme.Light:
             return LIGHT
     return DARK
+
+
+def page_color(tint: tuple[int, int, int] | None) -> QColor:
+    """Page background tinted by a title's picture; the light theme stays plain."""
+    if tint is None or BG != DARK.bg:
+        return QColor(BG)
+    return QColor(*tint)
 
 
 def _set_constants(c: Colors) -> None:

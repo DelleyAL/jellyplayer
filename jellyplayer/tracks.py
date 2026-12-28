@@ -159,21 +159,21 @@ def choose_audio(streams: list[Stream], pref: str) -> int | None:
     if not audio:
         return None
     original = [s for s in audio if s.get("IsOriginal")]
+    main = [s for s in audio if not _is_commentary(s)]
     if pref == "vf":
         order = [
-            [s for s in audio if _lang(s) in FRENCH],
-            [s for s in audio if _lang(s) in ENGLISH],
+            [s for s in main if _lang(s) in FRENCH],
+            [s for s in main if _lang(s) in ENGLISH],
             original,
         ]
     else:
-        main = [s for s in audio if not _is_commentary(s)]
         order = [
             original,
             [s for s in main if _lang(s) in ASIAN_ORIGINALS],
             [s for s in main if _lang(s) in ENGLISH],
             [s for s in main if _lang(s) not in FRENCH],
         ]
-    for candidates in [*order, audio]:
+    for candidates in [*order, main, audio]:
         chosen = _first(candidates)
         if chosen is not None:
             return int(chosen["Index"])
@@ -190,10 +190,12 @@ def choose_subtitle(streams: list[Stream], audio_index: int | None) -> int | Non
 
     French audio: only French forced subtitles (foreign-language parts), else none.
     Other audio: full French subtitles (not forced, hearing-impaired last), else the
-    French forced ones, else none.
+    French forced ones, else none. Never the subtitles of a commentary.
     """
     audio = next((s for s in streams if s.get("Index") == audio_index), None)
-    french_subs = [s for s in _by_type(streams, "Subtitle") if _lang(s) in FRENCH]
+    french_subs = [
+        s for s in _by_type(streams, "Subtitle") if _lang(s) in FRENCH and not _is_commentary(s)
+    ]
     forced = [s for s in french_subs if _is_forced(s)]
     if audio is None or _lang(audio) in FRENCH:
         chosen = _first(forced)

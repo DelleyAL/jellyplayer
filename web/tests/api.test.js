@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { AuthError, JellyfinClient, normalizeUrl } from "../js/api.js";
-import { directionalDistance } from "../js/nav.js";
+import { directionalDistance, sameLine } from "../js/nav.js";
 import { buildProfile, playMethod } from "../js/profile.js";
 
 function fakeFetch(responses) {
@@ -100,4 +100,42 @@ test("a server that never answers fails after the time limit", async () => {
     new Promise((_resolve, reject) => init.signal.addEventListener("abort", () => reject(new Error("aborted"))));
   const c = new JellyfinClient({ baseUrl: "http://srv", deviceId: "d", fetchImpl: hang });
   await assert.rejects(c.request("GET", "/System/Info/Public", { timeoutMs: 20 }), /ne répond pas/);
+});
+
+test("imageUrl goes through imageBase when given (Android TV)", () => {
+  const base = { baseUrl: "http://192.0.2.10:8096", deviceId: "d" };
+  const path = "/Items/i1/Images/Primary?quality=90&tag=t&maxHeight=450";
+  const opts = { tag: "t", maxHeight: 450 };
+  assert.equal(new JellyfinClient(base).imageUrl("i1", "Primary", opts), base.baseUrl + path);
+  assert.equal(new JellyfinClient({ ...base, imageBase: "https://app/jf" }).imageUrl("i1", "Primary", opts), "https://app/jf" + path);
+});
+
+test("left / right stay on the same line", () => {
+  const card = { left: 0, top: 300, width: 100, height: 150 };
+  assert.ok(sameLine(card, { left: 120, top: 310, width: 100, height: 150 }));
+  assert.ok(!sameLine(card, { left: 900, top: 20, width: 40, height: 40 }));
+});
+
+test("favorites, forgotten position and text-free poster", async () => {
+  const calls = [];
+  const images = [
+    { Url: "https://image.tmdb.org/t/p/original/fr.jpg", Language: "fr", Height: 3000, Width: 2000 },
+    { Url: "https://elsewhere.test/x.jpg", Language: "", Height: 3000, Width: 2000 },
+    { Url: "https://image.tmdb.org/t/p/original/clean.jpg", Language: "", Height: 3000, Width: 2000 },
+  ];
+  const c = new JellyfinClient({
+    baseUrl: "http://srv", deviceId: "d", userId: "u",
+    fetchImpl: async (url, init) => {
+      calls.push([init.method, String(url), init.body]);
+      return new Response(JSON.stringify({ Images: images }));
+    },
+  });
+  await c.setFavorite("i", true);
+  await c.setFavorite("i", false);
+  await c.clearResume("i");
+  assert.deepEqual(calls.map((x) => x[0]), ["POST", "DELETE", "POST"]);
+  assert.equal(calls[0][1], "http://srv/UserFavoriteItems/i?userId=u");
+  assert.equal(calls[2][1], "http://srv/UserItems/i/UserData?userId=u");
+  assert.equal(calls[2][2], '{"PlaybackPositionTicks":0}');
+  assert.equal(await c.cleanPoster("i"), "https://image.tmdb.org/t/p/w780/clean.jpg");
 });

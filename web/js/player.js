@@ -9,9 +9,13 @@ import {
   chooseStreams,
   episodeCode,
   isImageSubtitle,
+  isPlayed,
   metaLine,
   nextEpisode,
   playbackTitle,
+  previewPictures,
+  resumeSeconds,
+  skipButtons,
   subtitleOptions,
 } from "./labels.js";
 import { buildProfile, playMethod, probeCodecs } from "./profile.js";
@@ -19,7 +23,6 @@ import { choose, h, setTitle, toast } from "./ui.js";
 
 const PROGRESS_EVERY_MS = 10_000;
 const NEXT_COUNTDOWN_S = 10;
-const SKIP_TYPES = { Intro: "Passer le générique", Recap: "Passer le récap", Outro: "Passer le générique de fin" };
 
 export const native = () => globalThis.JellyNative || null;
 
@@ -31,6 +34,16 @@ export function isIOS() {
 }
 
 const isIPhone = () => /iPhone|iPod/.test((globalThis.navigator || {}).userAgent || "");
+
+const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
+const speedLabel = (x) => (x === 1 ? "Normale" : `${String(x).replace(".", ",")}×`);
+const SLEEP_END = -1;
+const SLEEP_CHOICES = [0, SLEEP_END, 15, 30, 45, 60, 90];
+const sleepLabel = (x) => (x === 0 ? "Désactivé" : x === SLEEP_END ? "À la fin" : `${x} min`);
+
+// Outside of playItem: a timer started during an episode goes on during the next one.
+let sleepAt = 0; // minutes chosen, SLEEP_END for the end of the title
+let sleepDeadline = 0;
 
 /** Plays `item` (Movie / Episode). `opts`: {startSeconds, audioIndex, subtitleIndex,
  *  mediaSourceId}. `app`: {client, prefs, back(), openItem(item), replace(route)}. */
@@ -53,16 +66,18 @@ export async function playItem(app, item, opts = {}) {
   let timer = null;
   let stopped = false;
   let segments = [];
+  let nextUp = null; // the episode after this one
 
   const title = h("div.player-title", playbackTitle(item));
   const skipBtn = h("button.skip.hidden", { on: { click: () => skip() } });
   const audioBtn = h("button.pill", { on: { click: () => pickAudio() } }, "Audio");
   const subBtn = h("button.pill", { on: { click: () => pickSubtitle() } }, "Sous-titres");
   const backBtn = h("button.pill", { on: { click: () => app.back() } }, "‹ Retour");
+  const moreBtn = h("button.pill", { title: "Vitesse, minuteur", "aria-label": "Vitesse, minuteur", on: { click: () => pickMore() } }, "•••");
   const status = h("div.player-status");
   // iPhone / iPad: the system full-screen player (AirPlay, picture in picture).
   const fullBtn = h("button.pill", { title: "Plein écran", "aria-label": "Plein écran", on: { click: () => enterFull() } }, "⛶");
-  const bar = h("div.player-bar", backBtn, title, h("span.grow"), audioBtn, subBtn, isIOS() ? fullBtn : null);
+  const bar = h("div.player-bar", backBtn, title, h("span.grow"), audioBtn, subBtn, moreBtn, isIOS() ? fullBtn : null);
   const tapToPlay = h(
     "button.tap-play.hidden",
     {
@@ -93,6 +108,8 @@ export async function playItem(app, item, opts = {}) {
   const pickLabel = () => h("span.pick-value", "—");
   const audioValue = pickLabel();
   const subValue = pickLabel();
+  const speedValue = h("span.pick-value", "Normale");
+  const sleepValue = h("span.pick-value", "Désactivé");
   const info = h(
     "div.player-info",
     item.Type === "Episode" && item.SeriesName ? h("div.player-series", item.SeriesName) : null,
@@ -103,6 +120,8 @@ export async function playItem(app, item, opts = {}) {
       "div.track-picks",
       h("button.pick", { on: { click: () => pickAudio() } }, h("small", "Audio"), audioValue),
       h("button.pick", { on: { click: () => pickSubtitle() } }, h("small", "Sous-titres"), subValue),
+      h("button.pick", { on: { click: () => pickSpeed() } }, h("small", "Vitesse"), speedValue),
+      h("button.pick", { on: { click: () => pickSleep() } }, h("small", "Minuteur"), sleepValue),
     ),
     item.Overview ? h("p.overview", item.Overview) : null,
   );
@@ -260,6 +279,48 @@ export async function playItem(app, item, opts = {}) {
     }
   }
 
+  let speed = 1;
+  async function pickSpeed() {
+    const v = await choose("Vitesse de lecture", SPEEDS.map((x) => ({ label: speedLabel(x), value: x, checked: x === speed })));
+    if (!v) return;
+    speed = v;
+    video.defaultPlaybackRate = v; // kept when the stream is reloaded (other track)
+    video.playbackRate = v;
+    speedValue.textContent = speedLabel(v);
+  }
+
+  let sleepTimer = null;
+  function armSleep() {
+    clearTimeout(sleepTimer);
+    sleepValue.textContent = sleepLabel(sleepAt);
+    if (sleepAt <= 0) return;
+    sleepTimer = setTimeout(() => {
+      sleepAt = 0;
+      sleepValue.textContent = sleepLabel(0);
+      video.pause();
+      toast("Minuteur : lecture en pause. Bonne nuit !", 8000);
+    }, sleepDeadline - Date.now());
+  }
+  if (sleepAt === SLEEP_END || Date.now() >= sleepDeadline) sleepAt = 0; // from an earlier film
+  armSleep();
+  async function pickSleep() {
+    const v = await choose("Arrêter la lecture", SLEEP_CHOICES.map((x) => ({ label: sleepLabel(x), value: x, checked: x === sleepAt })));
+    if (v === undefined) return;
+    sleepAt = v;
+    sleepDeadline = Date.now() + v * 60_000;
+    armSleep();
+    if (v) toast(v === SLEEP_END ? "La lecture s'arrêtera à la fin." : `La lecture s'arrêtera dans ${v} min.`);
+  }
+
+  async function pickMore() {
+    const v = await choose("Options", [
+      { label: `Vitesse : ${speedLabel(speed)}`, value: "speed" },
+      { label: `Minuteur : ${sleepLabel(sleepAt)}`, value: "sleep" },
+    ]);
+    if (v === "speed") pickSpeed();
+    else if (v === "sleep") pickSleep();
+  }
+
   function currentSegment() {
     const t = position();
     return segments.find((s) => t >= s.start && t < s.end - 1);
@@ -267,21 +328,30 @@ export async function playItem(app, item, opts = {}) {
 
   function skip() {
     const seg = currentSegment();
-    if (seg) video.currentTime = seg.end;
+    if (seg?.next) playNext();
+    else if (seg) video.currentTime = seg.end;
   }
 
   function updateSkip() {
     const seg = currentSegment();
     skipBtn.classList.toggle("hidden", !seg);
-    if (seg) skipBtn.textContent = SKIP_TYPES[seg.type] + " ›";
+    if (seg) skipBtn.textContent = seg.label + " ›";
   }
 
-  async function stop() {
+  /** From the end credits: this episode counts as watched, as on the PC. */
+  async function playNext() {
+    const next = nextUp;
+    await stop({ watched: true });
+    goNext(app, next);
+  }
+
+  async function stop({ watched } = {}) {
     if (stopped) return;
     stopped = true;
     clearInterval(timer);
+    clearTimeout(sleepTimer);
     window.removeEventListener("pagehide", stop);
-    await report((b) => client.reportStopped(b));
+    await report((b) => client.reportStopped(watched ? { ...b, positionTicks: item.RunTimeTicks || b.positionTicks } : b));
     video.pause();
     video.removeAttribute("src");
     video.load();
@@ -290,13 +360,8 @@ export async function playItem(app, item, opts = {}) {
 
   async function onEnded() {
     await stop();
-    if (item.Type !== "Episode" || !item.SeriesId) return app.back();
-    let next = null;
-    try {
-      next = nextEpisode(await client.episodes(item.SeriesId), item.Id);
-    } catch {
-      /* no next episode */
-    }
+    if (sleepAt === SLEEP_END) return app.back();
+    const next = nextUp || (await findNext(client, item));
     if (!next) return app.back();
     offerNext(app, next, root);
   }
@@ -340,26 +405,32 @@ export async function playItem(app, item, opts = {}) {
     report((b) => client.reportStart(b));
     timer = setInterval(() => report((b) => client.reportProgress(b)), PROGRESS_EVERY_MS);
     video.focus();
-    client
-      .mediaSegments(item.Id)
-      .then((list) => {
-        segments = list
-          .filter((s) => SKIP_TYPES[s.Type])
-          .map((s) => ({ type: s.Type, start: ticksToSeconds(s.StartTicks), end: ticksToSeconds(s.EndTicks) }));
-      })
-      .catch(() => {});
+    Promise.all([client.mediaSegments(item.Id).catch(() => []), findNext(client, item)]).then(([list, next]) => {
+      nextUp = next;
+      segments = skipButtons(list, ticksToSeconds(item.RunTimeTicks), !!next);
+    });
   } catch (e) {
     status.textContent = e.message;
   }
   return stop;
 }
 
+/** The episode after this one; null for a film, the last episode or without an answer. */
+async function findNext(client, item) {
+  if (item.Type !== "Episode" || !item.SeriesId) return null;
+  return nextEpisode(await client.episodes(item.SeriesId).catch(() => []), item.Id);
+}
+
+/** Where it was left, or from the start when it was already watched (as on the PC). */
+const goNext = (app, next) =>
+  app.replace(`#/play/${next.Id}`, { startSeconds: isPlayed(next) ? 0 : resumeSeconds(next) });
+
 function offerNext(app, next, root) {
   let left = NEXT_COUNTDOWN_S;
   const label = h("span", `Épisode suivant dans ${left} s`);
   const go = () => {
     clearInterval(t);
-    app.replace(`#/play/${next.Id}`);
+    goNext(app, next);
   };
   const cancel = () => {
     clearInterval(t);
@@ -388,7 +459,8 @@ async function playNative(app, item, opts) {
   let [audioIndex, subtitleIndex] = chooseStreams(streams, prefs.lang, prefs.subtitles);
   if (opts.audioIndex !== undefined) audioIndex = opts.audioIndex;
   if (opts.subtitleIndex !== undefined) subtitleIndex = opts.subtitleIndex;
-  const segments = await client.mediaSegments(item.Id).catch(() => []);
+  const mediaSourceId = opts.mediaSourceId || full.MediaSources?.[0]?.Id;
+  const [segments, next] = await Promise.all([client.mediaSegments(item.Id).catch(() => []), findNext(client, full)]);
   native().play(
     JSON.stringify({
       server: client.baseUrl,
@@ -396,7 +468,10 @@ async function playNative(app, item, opts) {
       userId: client.userId,
       deviceId: client.deviceId,
       itemId: item.Id,
-      mediaSourceId: opts.mediaSourceId || full.MediaSources?.[0]?.Id,
+      groupId: item.SeriesId || item.Id, // the box remembers the video mode that works
+      mediaSourceId,
+      videoMode: prefs.videoMode, // -1: the box finds the one that works
+      previews: previewPictures(full, mediaSourceId),
       title: playbackTitle(full),
       startSeconds: opts.startSeconds || 0,
       audioIndex,
@@ -405,16 +480,14 @@ async function playNative(app, item, opts) {
       // French track names for the native menus (same as the PC app)
       audio: audioOptions(full.MediaSources?.[0] || {}),
       subtitles: subtitleOptions(full.MediaSources?.[0] || {}),
-      segments: segments
-        .filter((s) => SKIP_TYPES[s.Type])
-        .map((s) => ({ label: SKIP_TYPES[s.Type], start: ticksToSeconds(s.StartTicks), end: ticksToSeconds(s.EndTicks) })),
+      segments: skipButtons(segments, ticksToSeconds(full.RunTimeTicks), !!next),
     }),
   );
-  // The native player calls window.jellyNativeDone({itemId, ended}) when it closes.
+  // The native player calls window.jellyNativeDone({itemId, ended, next}) when it closes;
+  // `next`: « Épisode suivant » was pressed, no countdown needed.
   globalThis.jellyNativeDone = async (result) => {
-    if (!result || !result.ended || full.Type !== "Episode" || !full.SeriesId) return app.back();
-    const next = nextEpisode(await client.episodes(full.SeriesId).catch(() => []), full.Id);
-    if (!next) return app.back();
+    if (!result || !result.ended || !next) return app.back();
+    if (result.next) return goNext(app, next);
     offerNext(app, next, document.querySelector("#page"));
   };
   return () => {};
