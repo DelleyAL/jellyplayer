@@ -36,6 +36,7 @@ serveur : position, « vu » et reprise sont partagés avec les autres applicati
 - Vidéo intégrée à la fenêtre, plein écran, contrôles propres à l'application : barre de
   progression (partie déjà chargée, temps au survol), ±10 s, volume (mémorisé), pistes,
   épisode suivant.
+- Vitesse de lecture (0,75× à 2×) et minuteur de sommeil (15 à 90 min, ou fin du film).
 - Reprise : « Reprendre à hh:mm:ss » ou « Depuis le début ».
 - Synchronisation avec le serveur : début, progression toutes les 10 s (et à chaque pause,
   déplacement ou changement de piste) et position finale. La lecture apparaît en « Direct
@@ -54,10 +55,15 @@ serveur : position, « vu » et reprise sont partagés avec les autres applicati
 
 **Bibliothèque**
 - Accueil : une bannière de titres non vus (image de fond, logo, notes, résumé, Lire /
-  Plus d'infos) qui défile toutes les 8 s, puis « Reprendre », « À suivre », « Parce que
-  vous avez regardé… », les ajouts récents de chaque bibliothèque et 4 rangées de genres
-  tirées au hasard à chaque ouverture.
-- Grilles de posters avec filtre, tri (nom, date d'ajout, année, note) et chargement au fil
+  Plus d'infos) qui défile toutes les 8 s sur un fond teinté par le film, puis « Reprendre la
+  lecture », « À suivre », « Mes médias », « Ma liste », les ajouts récents de chaque
+  bibliothèque, « Parce que vous avez regardé… » et 4 rangées de genres tirées au hasard.
+  Rangées et ordre au choix dans les réglages.
+- **Ma liste** (les favoris Jellyfin, communs à tous les appareils) et **Surprends-moi** (un
+  titre pas encore vu, au hasard).
+- Clic droit sur une affiche (appui long sur téléphone) : lire, ma liste, vu / non vu, oublier
+  la position.
+- Grilles de posters avec filtre (texte, vu / non vu / en cours), tri (nom, date d'ajout, année, note) et chargement au fil
   du défilement ; images en cache sur le disque.
 - Recherche globale (films, séries, épisodes).
 - Fiches : accroche, synopsis, année, durée, notes (★ public, 🍅 Rotten Tomatoes),
@@ -139,7 +145,7 @@ début**.
 
 Pendant la lecture, bouger la souris pour faire apparaître les contrôles ; ils se masquent
 après 3 s (jamais en pause). Le bouton **Audio et sous-titres** (en bas à droite) change de
-piste. Un changement d'audio fige l'image environ une seconde, le temps que le serveur
+piste, le bouton **…** règle la vitesse et le minuteur. Un changement d'audio fige l'image environ une seconde, le temps que le serveur
 renvoie le fichier depuis la bonne position : « Changement de langue… » s'affiche
 pendant ce temps.
 
@@ -165,6 +171,7 @@ Menu **☰ → Réglages…** :
 | --- | --- |
 | Audio | VO (audio d'origine) ou VF (audio français, sinon anglais) |
 | Sous-titres | Aucun, ou automatiques (français forcés en VF, français complets en VO) |
+| Accueil | Rangées à afficher (cocher) et leur ordre (glisser) |
 | Plein écran | Lancer la lecture en plein écran |
 | Séries | Proposer l'épisode suivant (compte à rebours de 10 s) |
 | Décodage matériel | Automatique (auto-safe), d3d11va, nvdec ou désactivé |
@@ -276,7 +283,7 @@ Linux) ; le reste est identique : accueil, fiches, pistes, reprise, épisode sui
 ## iPhone et iPad (version web)
 
 Le dossier `web/` contient la même appli en page web, sans installation : accueil avec
-bannière, rangées par genre, fiches, séries, recherche, reprise, épisode suivant, « Passer
+bannière, rangées au choix, Ma liste, fiches, séries, recherche, reprise, épisode suivant, « Passer
 le générique », mêmes noms de pistes et mêmes choix VF / VO que sur le PC. Elle se pilote
 aussi au clavier ou à la télécommande (flèches, OK, Retour).
 
@@ -285,6 +292,9 @@ serveur **copie la vidéo telle quelle** (HEVC compris) dans un flux HLS et ne c
 le son si besoin : c'est léger, rien à voir avec un transcodage vidéo. Le Tableau de bord
 Jellyfin affiche alors « Direct Stream ». Seuls les sous-titres image (PGS) demandent de
 réencoder la vidéo : l'appli ne les choisit jamais d'elle-même et prévient avant.
+
+**Affiches sans texte.** Sur téléphone, la bannière utilise les affiches sans titre de TMDB :
+l'appareil les télécharge directement depuis `image.tmdb.org`.
 
 **Héberger la page** (une fois, sur le serveur, à côté de Jellyfin) :
 
@@ -312,7 +322,7 @@ TV-Box 5 : Android TV 12 avec Google Play), et toute box Android TV ou Google TV
   « vu » et reprise sont envoyés à Jellyfin (Direct Play), « Passer le générique » et
   l'épisode suivant fonctionnent aussi.
 - **Télécommande pendant la lecture** : OK = pause, ← / → = −10 s / +30 s, ↑ / ↓ = commandes
-  (Audio, Sous-titres, Image), Retour = arrêter. « Image » change de lecteur vidéo si un film
+  (Audio, Sous-titres, Options, Image), Retour = arrêter. « Image » change de lecteur vidéo si un film
   s'affiche mal ; l'appli le fait déjà seule quand aucune image n'arrive.
 - **Serveur sur un autre réseau** : relais par Home Assistant, voir
   [docs/swisscom-tv-pont-jellyfin.md](docs/swisscom-tv-pont-jellyfin.md).

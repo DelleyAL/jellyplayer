@@ -5,6 +5,15 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- Nouvelle présentation sur toutes les applis (téléphone, iPad, TV, PC), inspirée de VidHub :
+  fond teinté par la couleur du film, bannière, « Reprendre la lecture » avec le temps et un
+  bouton lecture, « Mes médias », notes sur les affiches ; barre flottante sur téléphone.
+- « Ma liste » (les favoris Jellyfin), « Surprends-moi », menu rapide sur une affiche (appui
+  long ou clic droit) : lire, ma liste, vu / non vu, oublier la position.
+- Choix et ordre des rangées de l'accueil dans les réglages.
+- Lecteur : vitesse (0,75× à 2×) et minuteur de sommeil (15 à 90 min, ou fin du film).
+- Fiches : qualité du fichier (4K, HDR, HEVC, Atmos…) et heure de fin ; filtre vu / non vu /
+  en cours dans les grilles.
 - Version web pour iPhone et iPad (`web/`), à ajouter à l'écran d'accueil : même accueil,
   fiches, pistes et règles VF / VO ; la vidéo est copiée telle quelle par le serveur (HLS),
   seul le son est converti si besoin.
@@ -44,6 +53,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   la box Swisscom ne rendait aucune image.
 - Box TV : affiches visibles, page à la bonne taille, barre du haut accessible à la
   télécommande, titre sélectionné mieux mis en évidence.
+- Thème clair : boutons de la fenêtre visibles.
 - Double-clic sur la vidéo : passe de nouveau en plein écran.
 
 ## [0.1.0] - 2026-12-18
