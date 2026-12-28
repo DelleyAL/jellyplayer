@@ -38,6 +38,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Licence MIT.
 
 ### Modifié
+- Box TV (0.2.2) : déplacer la barre met le film en pause et montre une petite image de l'endroit
+  (images « Trickplay » de Jellyfin) ; le film ne bouge qu'avec OK, Retour annule.
+- Box TV (0.2.2) : le bouton « Image » du lecteur est remplacé par Réglages > Lecteur vidéo,
+  « Automatique » par défaut. Dans les réglages, la télécommande garde sa place après un choix.
 - Box TV (0.2.1) : la barre du lecteur se déplace avec la télécommande, comme sur Netflix. Les
   appuis sur ← / → s'additionnent (−10 s / +30 s), la touche maintenue accélère, une bulle montre
   où le film va reprendre ; OK valide, Retour annule. Avant, le deuxième appui changeait de bouton.

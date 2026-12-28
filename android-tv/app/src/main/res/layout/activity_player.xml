@@ -40,6 +40,17 @@
         android:paddingEnd="48dp"
         android:paddingBottom="32dp">
 
+        <!-- What the film shows where the bar is, when the server has made the pictures. -->
+        <ImageView
+            android:id="@+id/preview"
+            android:layout_width="256dp"
+            android:layout_height="144dp"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/preview"
+            android:contentDescription="Aperçu"
+            android:scaleType="fitCenter"
+            android:visibility="gone" />
+
         <!-- One line: the title, or where the film will go while the bar is moved. -->
         <FrameLayout
             android:layout_width="match_parent"
@@ -106,13 +117,34 @@
                 android:textColor="@color/muted"
                 android:textSize="16sp" />
 
-            <Button android:id="@+id/back10" style="@style/PlayerButton" android:text="−10 s" />
-            <Button android:id="@+id/playpause" style="@style/PlayerButton" android:text="Pause" />
-            <Button android:id="@+id/fwd30" style="@style/PlayerButton" android:text="+30 s" />
-            <Button android:id="@+id/audio" style="@style/PlayerButton" android:text="Audio" />
-            <Button android:id="@+id/subs" style="@style/PlayerButton" android:text="Sous-titres" />
-            <Button android:id="@+id/options" style="@style/PlayerButton" android:text="Options" />
-            <Button android:id="@+id/picture" style="@style/PlayerButton" android:text="Image" />
+            <FrameLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content">
+
+                <LinearLayout
+                    android:id="@+id/buttons"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <Button android:id="@+id/back10" style="@style/PlayerButton" android:text="−10 s" />
+                    <Button android:id="@+id/playpause" style="@style/PlayerButton" android:text="Pause" />
+                    <Button android:id="@+id/fwd30" style="@style/PlayerButton" android:text="+30 s" />
+                    <Button android:id="@+id/audio" style="@style/PlayerButton" android:text="Audio" />
+                    <Button android:id="@+id/subs" style="@style/PlayerButton" android:text="Sous-titres" />
+                    <Button android:id="@+id/options" style="@style/PlayerButton" android:text="Options" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/hint"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="end|center_vertical"
+                    android:text="OK : lire ici      Retour : annuler"
+                    android:textColor="@color/text"
+                    android:textSize="18sp"
+                    android:visibility="gone" />
+            </FrameLayout>
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

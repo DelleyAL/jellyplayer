@@ -47,7 +47,7 @@ function loadStore() {
     s = {};
   }
   s.deviceId ||= crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "") : String(Math.random()).slice(2);
-  s.prefs = { lang: "vf", subtitles: "auto", ...(s.prefs || {}) };
+  s.prefs = { lang: "vf", subtitles: "auto", videoMode: -1, ...(s.prefs || {}) };
   return s;
 }
 
@@ -1070,25 +1070,30 @@ async function seasonsBlock(series) {
 
 function renderSettings() {
   setTitle("Réglages");
-  const opt = (name, value, label) =>
-    h("button.pill", {
-      class: store.prefs[name] === value ? "active" : undefined,
-      on: {
-        click: () => {
-          store.prefs[name] = value;
-          save();
-          renderSettings();
-        },
-      },
-    }, label);
-  const rows = homeRows(store.prefs.home);
-  const saveRows = (focus) => {
-    store.prefs.home = rows.map(({ id, on }) => ({ id, on }));
+  // Drawn again after each choice: the remote stays on the same button.
+  const redraw = (focus) => {
     save();
     const y = scrollY;
     renderSettings();
     scrollTo(0, y);
     page().querySelector(`[data-key="${focus}"]`)?.focus({ preventScroll: true });
+  };
+  const opt = (name, value, label) =>
+    h("button.pill", {
+      class: store.prefs[name] === value ? "active" : undefined,
+      "data-key": `${name}-${value}`,
+      on: {
+        click: () => {
+          store.prefs[name] = value;
+          redraw(`${name}-${value}`);
+        },
+      },
+    }, label);
+  const videoModes = native()?.videoModes ? JSON.parse(native().videoModes()) : [];
+  const rows = homeRows(store.prefs.home);
+  const saveRows = (focus) => {
+    store.prefs.home = rows.map(({ id, on }) => ({ id, on }));
+    redraw(focus);
   };
   const swap = (i, j, key) => {
     [rows[i], rows[j]] = [rows[j], rows[i]];
@@ -1116,6 +1121,11 @@ function renderSettings() {
       h("div.buttons", opt("lang", "vf", "VF (français)"), opt("lang", "vo", "VO (version originale)")),
       h("h3", "Sous-titres"),
       h("div.buttons", opt("subtitles", "auto", "Automatiques"), opt("subtitles", "none", "Jamais par défaut")),
+      videoModes.length ? [
+        h("h3", "Lecteur vidéo"),
+        h("p.meta.small", "Laisse sur « Automatique » : la box choisit ce qui marche. À changer seulement si l'image d'un film a un problème."),
+        h("div.buttons", opt("videoMode", -1, "Automatique (conseillé)"), videoModes.map((label, i) => opt("videoMode", i, label))),
+      ] : null,
       h("h3", "Page d'accueil"),
       h("p.meta.small", "Choisis les rangées affichées et leur ordre."),
       homeEditor,

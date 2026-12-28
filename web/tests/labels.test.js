@@ -20,6 +20,7 @@ import {
   fmtTime,
   metaLine,
   nextEpisode,
+  previewPictures,
   subtitleOptions,
   trailers,
 } from "../js/labels.js";
@@ -145,4 +146,14 @@ test("home rows: saved order kept, unknown dropped, new ones added", () => {
   const rows = homeRows([{ id: "genres", on: true }, { id: "gone" }, { id: "resume", on: false }, { id: "genres" }]);
   assert.deepEqual(rows.slice(0, 2).map((r) => [r.id, r.on]), [["genres", true], ["resume", false]]);
   assert.equal(rows.length, HOME_ROWS.length);
+});
+
+test("preview pictures of the TV player: the right version, closest to 320 px", () => {
+  const t = (Width) => ({ Width, Height: (Width * 9) / 16, TileWidth: 10, TileHeight: 10, ThumbnailCount: 349, Interval: 10000 });
+  const item = { Trickplay: { v1: { 160: t(160), 320: t(320), 1280: t(1280) }, v2: { 640: t(640) } } };
+  assert.deepEqual(previewPictures(item, "v1"), { size: 320, width: 320, height: 180, columns: 10, rows: 10, count: 349, interval: 10000 });
+  assert.equal(previewPictures(item, "v2").size, 640);
+  // not made yet, another version of the film, or an old server
+  for (const [x, id] of [[item, "v3"], [{ Trickplay: {} }, "v1"], [{}, "v1"], [null, "v1"], [item, undefined]])
+    assert.equal(previewPictures(x, id), null);
 });

@@ -427,6 +427,20 @@ export function subtitleOptions(source) {
   ];
 }
 
+/** Preview pictures made by the server (« trickplay ») for the TV player: the size closest to
+ *  320 px, or null when there are none. */
+export function previewPictures(item, mediaSourceId) {
+  const [best] = Object.entries(item?.Trickplay?.[mediaSourceId] || {}).sort(
+    ([a], [b]) => Math.abs(a - 320) - Math.abs(b - 320),
+  );
+  if (!best) return null;
+  const [size, t] = best;
+  return {
+    size: Number(size), width: t.Width, height: t.Height, columns: t.TileWidth, rows: t.TileHeight,
+    count: t.ThumbnailCount, interval: t.Interval,
+  };
+}
+
 export function playbackTitle(item) {
   if (item.Type === "Episode") {
     return [item.SeriesName || "", episodeCode(item), item.Name || ""].filter(Boolean).join(" — ");

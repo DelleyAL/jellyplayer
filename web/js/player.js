@@ -12,6 +12,7 @@ import {
   metaLine,
   nextEpisode,
   playbackTitle,
+  previewPictures,
   subtitleOptions,
 } from "./labels.js";
 import { buildProfile, playMethod, probeCodecs } from "./profile.js";
@@ -447,6 +448,7 @@ async function playNative(app, item, opts) {
   let [audioIndex, subtitleIndex] = chooseStreams(streams, prefs.lang, prefs.subtitles);
   if (opts.audioIndex !== undefined) audioIndex = opts.audioIndex;
   if (opts.subtitleIndex !== undefined) subtitleIndex = opts.subtitleIndex;
+  const mediaSourceId = opts.mediaSourceId || full.MediaSources?.[0]?.Id;
   const segments = await client.mediaSegments(item.Id).catch(() => []);
   native().play(
     JSON.stringify({
@@ -456,7 +458,9 @@ async function playNative(app, item, opts) {
       deviceId: client.deviceId,
       itemId: item.Id,
       groupId: item.SeriesId || item.Id, // the box remembers the video mode that works
-      mediaSourceId: opts.mediaSourceId || full.MediaSources?.[0]?.Id,
+      mediaSourceId,
+      videoMode: prefs.videoMode, // -1: the box finds the one that works
+      previews: previewPictures(full, mediaSourceId),
       title: playbackTitle(full),
       startSeconds: opts.startSeconds || 0,
       audioIndex,

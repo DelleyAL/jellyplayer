@@ -66,6 +66,11 @@ final class Jellyfin {
     }
 
     JSONObject request(String method, String path, JSONObject body) throws Exception {
+        String text = new String(bytes(method, path, body), StandardCharsets.UTF_8);
+        return text.isEmpty() ? new JSONObject() : new JSONObject(text);
+    }
+
+    private byte[] bytes(String method, String path, JSONObject body) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(server + path).openConnection();
         c.setRequestMethod(method);
         c.setConnectTimeout(5000);
@@ -88,8 +93,7 @@ final class Jellyfin {
             byte[] chunk = new byte[8192];
             int n;
             while ((n = in.read(chunk)) > 0) buf.write(chunk, 0, n);
-            String text = buf.toString("UTF-8");
-            return text.isEmpty() ? new JSONObject() : new JSONObject(text);
+            return buf.toByteArray();
         } finally {
             c.disconnect();
         }
@@ -99,6 +103,15 @@ final class Jellyfin {
     String playSessionId(String itemId) throws Exception {
         JSONObject r = request("GET", "/Items/" + itemId + "/PlaybackInfo?userId=" + enc(userId), null);
         return r.optString("PlaySessionId", "");
+    }
+
+    static String previewPath(String itemId, String mediaSourceId, int size, int sheet) {
+        return "/Videos/" + itemId + "/Trickplay/" + size + "/" + sheet + ".jpg?mediaSourceId=" + enc(mediaSourceId);
+    }
+
+    /** A sheet of preview pictures, see {@link PreviewGrid}. */
+    byte[] previewSheet(String itemId, String mediaSourceId, int size, int sheet) throws Exception {
+        return bytes("GET", previewPath(itemId, mediaSourceId, size, sheet), null);
     }
 
     static JSONObject body(String itemId, String mediaSourceId, String playSessionId, long positionTicks,

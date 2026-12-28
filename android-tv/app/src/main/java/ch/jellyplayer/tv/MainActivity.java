@@ -18,6 +18,7 @@ import android.webkit.WebViewClient;
 
 import androidx.webkit.WebViewAssetLoader;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
@@ -25,6 +26,7 @@ import java.io.File;
 import java.io.IOException;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.regex.Pattern;
 
@@ -183,6 +185,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setServer(String url) {
             server = url == null ? "" : url.replaceAll("/+$", "");
+        }
+
+        /** Names of the video players, for the settings page. */
+        @JavascriptInterface
+        public String videoModes() {
+            return new JSONArray(Arrays.asList(PlayerActivity.VIDEO_LABELS)).toString();
         }
 
         /** Where the page reads the server's pictures, see {@link #image}. */

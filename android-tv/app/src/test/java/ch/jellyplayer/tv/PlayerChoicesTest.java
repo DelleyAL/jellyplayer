@@ -38,6 +38,15 @@ public class PlayerChoicesTest {
     }
 
     @Test
+    public void videoModeOfTheSettingsOrTheOneThatWorked() {
+        int auto = PlayerActivity.VIDEO_AUTO;
+        assertEquals(0, PlayerActivity.startMode(auto, 0));
+        assertEquals(2, PlayerActivity.startMode(auto, 2));
+        assertEquals(PlayerActivity.VIDEO_VLC, PlayerActivity.startMode(PlayerActivity.VIDEO_VLC, 2));
+        assertEquals("a mode of another version", 0, PlayerActivity.startMode(99, 99));
+    }
+
+    @Test
     public void everyChoiceHasItsLabel() {
         assertEquals(PlayerActivity.NEXT_MODE.length, PlayerActivity.VIDEO_LABELS.length);
         assertEquals(PlayerActivity.SPEEDS.length, PlayerActivity.SPEED_LABELS.length);
@@ -67,6 +76,11 @@ public class PlayerChoicesTest {
         String url = JF.streamUrl("it", "ms&1");
         assertEquals("http://srv:8096/Videos/it/stream?static=true&mediaSourceId=ms%261", url);
         assertFalse(url.contains("ApiKey"));
+    }
+
+    @Test
+    public void previewSheetsWithoutTheToken() {
+        assertEquals("/Videos/it/Trickplay/320/3.jpg?mediaSourceId=ms%261", Jellyfin.previewPath("it", "ms&1", 320, 3));
     }
 
     @Test
