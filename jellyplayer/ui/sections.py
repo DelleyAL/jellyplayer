@@ -7,7 +7,7 @@ from typing import Any
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from jellyplayer.ui.grid import CardKind, CardView, ItemsModel
+from jellyplayer.ui.cards import CardKind, CardView, ItemsModel
 
 Item = dict[str, Any]
 

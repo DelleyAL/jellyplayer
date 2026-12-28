@@ -108,7 +108,7 @@ class Skip10Button(IconButton):
         self.forward = forward
         self.setText("")
 
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+    def paintEvent(self, event: QPaintEvent) -> None:
         super().paintEvent(event)  # hover background
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -152,7 +152,7 @@ class SeekBar(QWidget):
         self._drag_value = 0.0
         self._drag_clock = QElapsedTimer()
 
-    def sizeHint(self) -> QSize:  # noqa: N802
+    def sizeHint(self) -> QSize:
         return QSize(400, 24)
 
     # -- values ---------------------------------------------------------------------------
@@ -192,7 +192,7 @@ class SeekBar(QWidget):
 
     # -- painting -------------------------------------------------------------------------
 
-    def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802
+    def paintEvent(self, _event: QPaintEvent) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         track = self._track()
@@ -219,18 +219,18 @@ class SeekBar(QWidget):
 
     # -- mouse ----------------------------------------------------------------------------
 
-    def enterEvent(self, event: QEnterEvent) -> None:  # noqa: N802
+    def enterEvent(self, event: QEnterEvent) -> None:
         self._hover = True
         self.update()
         super().enterEvent(event)
 
-    def leaveEvent(self, event: QEvent) -> None:  # noqa: N802
+    def leaveEvent(self, event: QEvent) -> None:
         self._hover = False
         self.update()
         self.hover_left.emit()
         super().leaveEvent(event)
 
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
         x = event.position().x()
         seconds = self.seconds_at(x)
         self.hovered.emit(int(x), seconds)
@@ -241,7 +241,7 @@ class SeekBar(QWidget):
                 self._drag_clock.restart()
                 self.seek_requested.emit(seconds, False)
 
-    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() != Qt.MouseButton.LeftButton or self.duration <= 0:
             return
         self._dragging = True
@@ -249,7 +249,7 @@ class SeekBar(QWidget):
         self._drag_clock.start()
         self.update()
 
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if event.button() != Qt.MouseButton.LeftButton or not self._dragging:
             return
         self._dragging = False
@@ -282,7 +282,7 @@ class Overlay(QWidget):
         self.setMouseTracking(True)
         self.fade_down = fade_down  # True: dark at the bottom (bottom bar)
 
-    def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802
+    def paintEvent(self, _event: QPaintEvent) -> None:
         p = QPainter(self)
         grad = QLinearGradient(0, 0, 0, self.height())
         clear, dark = QColor(0, 0, 0, 0), QColor(0, 0, 0, 215)
@@ -291,15 +291,15 @@ class Overlay(QWidget):
         p.fillRect(self.rect(), grad)
         p.end()
 
-    def enterEvent(self, event: QEnterEvent) -> None:  # noqa: N802
+    def enterEvent(self, event: QEnterEvent) -> None:
         self.entered.emit()
         super().enterEvent(event)
 
-    def leaveEvent(self, event: QEvent) -> None:  # noqa: N802
+    def leaveEvent(self, event: QEvent) -> None:
         self.left.emit()
         super().leaveEvent(event)
 
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
         self.activity.emit()
         super().mouseMoveEvent(event)
 

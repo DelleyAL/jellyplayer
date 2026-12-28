@@ -58,14 +58,8 @@ LIGHT = Colors(
 )
 
 BG = DARK.bg
-SURFACE = DARK.surface
-SURFACE_2 = DARK.surface_2
-BORDER = DARK.border
 TEXT = DARK.text
 MUTED = DARK.muted
-ACCENT = DARK.accent
-ACCENT_HOVER = DARK.accent_hover
-ERROR = DARK.error
 
 _mode = "system"
 _connected: QGuiApplication | None = None
@@ -263,9 +257,8 @@ def page_color(tint: tuple[int, int, int] | None) -> QColor:
 
 
 def _set_constants(c: Colors) -> None:
-    global BG, SURFACE, SURFACE_2, BORDER, TEXT, MUTED, ACCENT, ACCENT_HOVER, ERROR
-    BG, SURFACE, SURFACE_2, BORDER = c.bg, c.surface, c.surface_2, c.border
-    TEXT, MUTED, ACCENT, ACCENT_HOVER, ERROR = c.text, c.muted, c.accent, c.accent_hover, c.error
+    global BG, TEXT, MUTED
+    BG, TEXT, MUTED = c.bg, c.text, c.muted
 
 
 def _palette(c: Colors) -> QPalette:

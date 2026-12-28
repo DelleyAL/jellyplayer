@@ -26,7 +26,7 @@ const LANGS = [
   ["Macédonien", ["mac", "mkd", "mk"]], ["Albanais", ["alb", "sqi", "sq"]], ["Catalan", ["cat", "ca"]],
   ["Basque", ["baq", "eus", "eu"]], ["Galicien", ["glg", "gl"]], ["Latin", ["lat", "la"]],
 ];
-export const LANGUAGES = Object.fromEntries(LANGS.flatMap(([name, codes]) => codes.map((c) => [c, name])));
+const LANGUAGES = Object.fromEntries(LANGS.flatMap(([name, codes]) => codes.map((c) => [c, name])));
 const UNKNOWN_LANGS = new Set(["", "und", "unk", "mis", "mul", "zxx", "none"]);
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -284,7 +284,7 @@ const REGIONS = [
 const FORCED_WORDS = ["forced", "forcé", "force", "signs", "songs", "panneaux", "edits"];
 const SDH_WORDS = ["sdh", "hearing", "malentendant", "cc", "hi)", "[hi]", "(hi"];
 const COMMENTARY_WORDS = ["comment"];
-export const IMAGE_CODECS = new Set(["pgssub", "hdmv_pgs_subtitle", "pgs", "dvdsub", "dvd_subtitle", "vobsub"]);
+const IMAGE_CODECS = new Set(["pgssub", "hdmv_pgs_subtitle", "pgs", "dvdsub", "dvd_subtitle", "vobsub"]);
 
 const title = (s) => (s.Title || "").toLowerCase();
 
@@ -297,13 +297,13 @@ function has(text, words) {
   return false;
 }
 
-export function trackRegion(s) {
+function trackRegion(s) {
   const t = title(s);
   for (const [words, region] of REGIONS) if (has(t, words)) return region;
   return "";
 }
 
-export const isForcedTrack = (s) => !!s.IsForced || has(title(s), FORCED_WORDS);
+const isForcedTrack = (s) => !!s.IsForced || has(title(s), FORCED_WORDS);
 export const isSdhTrack = (s) => !!s.IsHearingImpaired || has(title(s), SDH_WORDS);
 export const isImageSubtitle = (s) => IMAGE_CODECS.has((s.Codec || "").toLowerCase());
 const language = (s) => languageName(s.Language);

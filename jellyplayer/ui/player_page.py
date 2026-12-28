@@ -148,7 +148,7 @@ class Spinner(QWidget):
         self._angle = (self._angle + 6) % 360
         self.update()
 
-    def paintEvent(self, _event: QPaintEvent) -> None:  # noqa: N802
+    def paintEvent(self, _event: QPaintEvent) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         width = 6.0
@@ -238,7 +238,7 @@ class UpNext(QFrame):
     def active(self) -> bool:
         return self._timer.isActive()
 
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+    def paintEvent(self, event: QPaintEvent) -> None:
         if not self.floating:
             super().paintEvent(event)
             return
@@ -326,7 +326,7 @@ class VideoSurface(QWidget):
             return bool(self.canvas.active and self.canvas.frames > 1)
         return has_child_window(self.wid())
 
-    def resizeEvent(self, event: Any) -> None:  # noqa: N802
+    def resizeEvent(self, event: Any) -> None:
         super().resizeEvent(event)
         if self.canvas is not None:
             self.canvas.setGeometry(self.rect())
@@ -351,11 +351,11 @@ class VideoSurface(QWidget):
         ratio = self.devicePixelRatioF()  # mpv counts physical pixels
         self._send("mouse", str(int(pos.x() * ratio)), str(int(pos.y() * ratio)))
 
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
         self._move_to(event.position())
         self._show_cursor()
 
-    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mousePressEvent(self, event: QMouseEvent) -> None:
         self.setFocus()
         self._move_to(event.position())
         self._show_cursor()
@@ -378,7 +378,7 @@ class VideoSurface(QWidget):
             return None
         return MOUSE_BUTTONS.get(event.button())
 
-    def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if name := self._mpv_button(event):
             self._send("keyup", name)
         if event.button() == Qt.MouseButton.LeftButton and self.on_click is not None:
@@ -406,7 +406,7 @@ class VideoSurface(QWidget):
             self.on_click()  # undo the first click's pause toggle (as YouTube does)
         self._send("cycle", "fullscreen")  # as the button: mpv's property, Qt follows
 
-    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         # Qt saw the double-click (then no mousePressEvent for the second press).
         if event.button() == Qt.MouseButton.LeftButton:
             if not self._double_click:
@@ -414,7 +414,7 @@ class VideoSurface(QWidget):
         else:
             self.mousePressEvent(event)
 
-    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
+    def wheelEvent(self, event: QWheelEvent) -> None:
         self._show_cursor()
         delta = event.angleDelta()
         if delta.y():
@@ -422,7 +422,7 @@ class VideoSurface(QWidget):
         elif delta.x():
             self._send("keypress", "WHEEL_RIGHT" if delta.x() < 0 else "WHEEL_LEFT")
 
-    def leaveEvent(self, event: QEvent) -> None:  # noqa: N802
+    def leaveEvent(self, event: QEvent) -> None:
         self._send("keypress", "MOUSE_LEAVE")  # lets mpv hide its controller
         super().leaveEvent(event)
 
@@ -436,7 +436,7 @@ class VideoSurface(QWidget):
                 return True
         return super().event(e)
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+    def keyPressEvent(self, event: QKeyEvent) -> None:
         if self.key_hook is not None and self.key_hook(event):
             return
         if self.on_activity is not None:

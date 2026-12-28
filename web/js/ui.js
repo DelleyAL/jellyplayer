@@ -1,7 +1,7 @@
 // Small DOM helpers and the shared widgets (cards, rows, grids).
 
 import {
-  cardSubtitle, cardTitle, clockLabel, isFavorite, isPlayed, PERSON_TYPES, progress, ratingBadge, unplayedCount,
+  cardSubtitle, cardTitle, clockLabel, fmtRuntime, isFavorite, isPlayed, PERSON_TYPES, progress, ratingBadge, seriesYears, unplayedCount,
 } from "./labels.js";
 
 /** h("div.class#id", {attrs, on: {click}}, ...children) */
@@ -31,7 +31,7 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
-export const KINDS = {
+const KINDS = {
   poster: { w: 150, h: 225, img: "Primary" },
   thumb: { w: 280, h: 158, img: "Thumb" },
   person: { w: 110, h: 110, img: "Primary" },
@@ -273,4 +273,18 @@ export function ask(title, text, attrs = {}) {
     document.body.append(overlay);
     input.focus();
   });
+}
+
+/** Rating, tomatoes, year, genres and age, separated by bars (banner and details). */
+export function metaRow(item, { genres = true } = {}) {
+  const year = item.Type === "Series" ? seriesYears(item) : item.ProductionYear;
+  const parts = [
+    ratingBadge(item) ? h("span.m-star", h("i", "★"), ratingBadge(item)) : null,
+    item.CriticRating != null ? h("span", `🍅 ${Math.round(item.CriticRating)}%`) : null,
+    year ? h("span", String(year)) : null,
+    item.Type !== "Series" && item.RunTimeTicks ? h("span", fmtRuntime(item.RunTimeTicks)) : null,
+    genres && item.Genres?.length ? h("span.m-genres", item.Genres.slice(0, 3).join(", ")) : null,
+    item.OfficialRating ? h("span.m-age", String(item.OfficialRating)) : null,
+  ];
+  return h("div.meta-row", parts.filter(Boolean));
 }
