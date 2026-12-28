@@ -322,3 +322,36 @@ def test_trailer_without_ytdlp(tmp_path, monkeypatch) -> None:
     req = trailer_request({"Id": "m1", "Name": "Dune"}, "BA", "https://y/1")
     with pytest.raises(TrailerError):
         run_playback(FakeClient(), req, play=lambda *a, **k: PlaybackState())  # type: ignore[arg-type]
+
+
+def test_next_episode_skips_an_intro_at_the_very_start(qapp) -> None:
+    from jellyplayer.segments import Zone, ZoneKind
+
+    ctrl = PlaybackController(FakeClient())  # type: ignore[arg-type]
+    sent: list[tuple[str, ...]] = []
+    ctrl.send_command = lambda *a: sent.append(a)  # type: ignore[method-assign]
+    shown: list[Any] = []
+    ctrl.skip_available.connect(shown.append)
+    item = {"Id": "e2", "Type": "Episode"}
+    intro = Zone(ZoneKind.INTRO, 5.0, 95.0)
+
+    req = PlayRequest(item=item, skip_intro=True)
+    ctrl._on_zone(req, intro)
+    assert sent == [("seek", "95.000", "absolute")] and shown == []
+    ctrl._on_zone(req, intro)  # only once
+    assert len(sent) == 1 and shown == [intro]
+
+
+def test_intro_is_offered_not_skipped_otherwise(qapp) -> None:
+    from jellyplayer.segments import Zone, ZoneKind
+
+    ctrl = PlaybackController(FakeClient())  # type: ignore[arg-type]
+    sent: list[tuple[str, ...]] = []
+    ctrl.send_command = lambda *a: sent.append(a)  # type: ignore[method-assign]
+    item = {"Id": "e2", "Type": "Episode"}
+    early = Zone(ZoneKind.INTRO, 5.0, 95.0)
+    late = Zone(ZoneKind.INTRO, 600.0, 690.0)
+    ctrl._on_zone(PlayRequest(item=item), early)  # not from « next episode »
+    ctrl._on_zone(PlayRequest(item=item, skip_intro=True, start=300.0), early)  # resumed
+    ctrl._on_zone(PlayRequest(item=item, skip_intro=True), late)  # not at the start
+    assert sent == []

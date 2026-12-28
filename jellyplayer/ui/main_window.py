@@ -710,6 +710,7 @@ class Shell(QWidget):
             start=start,
             auto_tracks=True,
             fullscreen=self.window().isFullScreen(),  # stay as we are
+            skip_intro=start == 0,  # a resumed episode is already past its intro
         )
         if not self.session.play(req):
             self._leave_player()
