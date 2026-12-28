@@ -5,14 +5,14 @@
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
 ![Windows · Mac · Linux · Web · Android TV](https://img.shields.io/badge/plateformes-Windows%20·%20Mac%20·%20Linux%20·%20Web%20·%20Android%20TV-0078d4.svg)
 
-Lecteur [Jellyfin](https://jellyfin.org) pour Windows qui lit **tout en Direct Play** grâce à
-[libmpv](https://mpv.io) : le fichier original est envoyé tel quel, le serveur ne transcode
-jamais.
+Lecteur [Jellyfin](https://jellyfin.org) pour PC, téléphone, tablette et box Android TV. Sur PC
+([libmpv](https://mpv.io)) et sur la box TV, il lit **tout en Direct Play** : le fichier original
+est envoyé tel quel, le serveur ne transcode jamais. Sur iPhone et iPad, la vidéo est copiée
+telle quelle ([détails](#iphone-et-ipad-version-web)).
 
 Le lecteur web de Jellyfin fait transcoder le serveur dès que le navigateur ne connaît pas
 un format (HEVC, AV1, DTS, TrueHD, sous-titres PGS…). Sur un serveur modeste, ça saccade.
-JellyPlayer décode tout sur le PC, avec la carte graphique, et reste synchronisé avec le
-serveur : position, « vu » et reprise sont partagés avec les autres applications Jellyfin.
+JellyPlayer décode tout sur l'appareil et reste synchronisé avec le serveur : position, « vu » et reprise sont partagés avec les autres applications Jellyfin.
 
 ## Sommaire
 
@@ -383,7 +383,7 @@ autoriser le débogage, puis depuis le PC : `adb connect <ip-de-la-box>` et
 
 ```powershell
 .venv\Scripts\ruff check .     # lint
-.venv\Scripts\pytest -q        # tests (~40 s), --cov pour la couverture
+.venv\Scripts\pytest -q        # tests (~30 s), --cov pour la couverture
 ```
 
 Les tests n'ont besoin ni du serveur ni de libmpv : faux client Jellyfin, faux mpv, Qt en
@@ -398,8 +398,11 @@ jellyplayer/
   config.py     configuration et réglages
   cli.py        outil en ligne de commande
   ui/           interface PySide6 (fenêtre, pages, lecteur, contrôles)
-tests/          tests pytest
-scripts/        libmpv, construction de l'exécutable, icône
+web/            version web (iPhone, iPad), aussi l'interface de l'appli TV
+android-tv/     appli Android TV : lecteur natif
+ha-addon/       relais Jellyfin pour Home Assistant
+tests/          tests pytest de l'appli PC et des scripts
+scripts/        libmpv, exécutable, icône, mise en ligne (publish_home.py)
 ```
 
 - Fonctionnement interne : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)

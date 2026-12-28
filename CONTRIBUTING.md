@@ -16,7 +16,8 @@ powershell -ExecutionPolicy Bypass -File scripts\fetch_ytdlp.ps1    # bandes-ann
 
 ```powershell
 .venv\Scripts\ruff check .
-.venv\Scripts\pytest -q            # ~15 s, sans serveur ni libmpv
+.venv\Scripts\pytest -q            # ~30 s, sans serveur ni libmpv
+node --test web/tests/*.test.js    # si web/ change
 ```
 
 La CI (GitHub Actions) relance les deux à chaque push et pull request, puis construit

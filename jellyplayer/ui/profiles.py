@@ -1,4 +1,4 @@
-"""« Qui regarde ? »: the people who signed in on this PC (same screen as web/js/app.js)."""
+"""« Qui regarde ? »: the people who signed in on this PC (same screen as web/js/login.js)."""
 
 from __future__ import annotations
 
