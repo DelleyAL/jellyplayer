@@ -38,6 +38,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Licence MIT.
 
 ### Modifié
+- Box TV (0.2.1) : la barre du lecteur se déplace avec la télécommande, comme sur Netflix. Les
+  appuis sur ← / → s'additionnent (−10 s / +30 s), la touche maintenue accélère, une bulle montre
+  où le film va reprendre ; OK valide, Retour annule. Avant, le deuxième appui changeait de bouton.
 - Noms des pistes audio et sous-titres en français, sans codec ni « Par défaut » ; autres
   langues regroupées sous « Autres langues… ».
 - Changement de sous-titre instantané : les sous-titres texte intégrés sont préchargés

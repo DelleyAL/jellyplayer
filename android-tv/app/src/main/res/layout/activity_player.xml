@@ -25,7 +25,7 @@
         style="@style/PlayerButton"
         android:layout_gravity="bottom|end"
         android:layout_marginEnd="48dp"
-        android:layout_marginBottom="140dp"
+        android:layout_marginBottom="184dp"
         android:visibility="gone" />
 
     <LinearLayout
@@ -40,24 +40,56 @@
         android:paddingEnd="48dp"
         android:paddingBottom="32dp">
 
-        <TextView
-            android:id="@+id/title"
+        <!-- One line: the title, or where the film will go while the bar is moved. -->
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/text"
-            android:textSize="24sp"
-            android:textStyle="bold" />
+            android:minHeight="40dp">
+
+            <TextView
+                android:id="@+id/title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/text"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/bubble"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:background="@drawable/bubble"
+                android:gravity="center"
+                android:maxLines="1"
+                android:paddingStart="18dp"
+                android:paddingEnd="18dp"
+                android:textColor="#000000"
+                android:textSize="20sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </FrameLayout>
 
         <SeekBar
             android:id="@+id/seek"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            android:focusable="false"
-            android:progressTint="@color/accent"
-            android:thumbTint="@color/accent" />
+            android:layout_marginTop="4dp"
+            android:background="@null"
+            android:focusable="true"
+            android:maxHeight="6dp"
+            android:minHeight="6dp"
+            android:nextFocusDown="@id/playpause"
+            android:paddingStart="16dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="4dp"
+            android:progressDrawable="@drawable/seek_track"
+            android:splitTrack="false"
+            android:thumb="@drawable/seek_thumb"
+            android:thumbOffset="16dp" />
 
         <LinearLayout
             android:layout_width="match_parent"

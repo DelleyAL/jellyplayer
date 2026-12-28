@@ -28,7 +28,8 @@ import java.util.concurrent.Executors;
  * ({@link ExoEngine}) or libVLC as a fallback. Reports the position to Jellyfin every 10 s
  * and on pause / seek / track change, and offers « Passer le générique ».
  *
- * Remote: OK = pause, ←/→ = −10 s / +30 s, ↑/↓ = controls, Back = stop.
+ * Remote, as on Netflix: OK = pause, ←/→ = −10 s / +30 s (presses add up, held = faster and
+ * faster, see {@link Scrub}), OK = go there now, Back = stay here. ↓ = buttons, Back = stop.
  */
 public class PlayerActivity extends Activity {
     static final String EXTRA_REQUEST = "request";
@@ -37,6 +38,11 @@ public class PlayerActivity extends Activity {
 
     private static final long PROGRESS_EVERY_MS = 10_000;
     private static final long OVERLAY_MS = 5_000;
+    /** The film jumps this long after the last press; longer after a held key, to adjust. */
+    private static final long JUMP_AFTER_PRESS_MS = 700;
+    private static final long JUMP_AFTER_HOLD_MS = 1_500;
+    /** VLC gives its old position for a moment after a jump. */
+    private static final long JUMP_SETTLES_MS = 2_000;
     /** This long without a new picture although the film is downloaded: try the next mode. */
     private static final long NO_PICTURE_MS = 6_000;
     /** Pictures moving for this long: the mode works, keep it for this film or series. */
@@ -111,6 +117,14 @@ public class PlayerActivity extends Activity {
     private SeekBar seek;
     private Button playPause;
     private Button skip;
+    private TextView bubble;
+
+    private final Scrub scrub = new Scrub();
+    private final Runnable jump = this::jumpToTarget;
+    private long lastMoveMs;
+    private long lastJumpAtMs = -JUMP_SETTLES_MS;
+    private long lastJumpToMs;
+    private int swallowedKey; // pressed for the bar: its release is not for the buttons
 
     private final Runnable hideOverlay = () -> overlay.setVisibility(View.GONE);
     private final Runnable tick = new Runnable() {
@@ -141,6 +155,7 @@ public class PlayerActivity extends Activity {
         seek = findViewById(R.id.seek);
         playPause = findViewById(R.id.playpause);
         skip = findViewById(R.id.skip);
+        bubble = findViewById(R.id.bubble);
 
         try {
             req = new JSONObject(getIntent().getStringExtra(EXTRA_REQUEST));
@@ -162,8 +177,29 @@ public class PlayerActivity extends Activity {
         title.setText(req.optString("title"));
         status.setText("Chargement…");
 
-        findViewById(R.id.back10).setOnClickListener(v -> seekBy(-10));
-        findViewById(R.id.fwd30).setOnClickListener(v -> seekBy(30));
+        findViewById(R.id.back10).setOnClickListener(v -> press(false));
+        findViewById(R.id.fwd30).setOnClickListener(v -> press(true));
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() { // finger or mouse
+            @Override
+            public void onProgressChanged(SeekBar bar, int seconds, boolean fromUser) {
+                if (!fromUser || !scrub.active()) return;
+                scrub.moveTo(seconds * 1000L);
+                showTarget();
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+                if (player == null) return;
+                scrub.begin(currentMs(), player.durationMs());
+                ui.removeCallbacks(jump);
+                ui.removeCallbacks(hideOverlay);
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+                jumpToTarget();
+            }
+        });
         playPause.setOnClickListener(v -> togglePause());
         findViewById(R.id.audio).setOnClickListener(v -> pickTrack(true));
         findViewById(R.id.subs).setOnClickListener(v -> pickTrack(false));
@@ -203,6 +239,7 @@ public class PlayerActivity extends Activity {
     }
 
     private void startMedia(double start) {
+        cancelMove();
         tracksApplied = false;
         noPictureMs = 0;
         lastPictures = 0;
@@ -393,14 +430,103 @@ public class PlayerActivity extends Activity {
         net.execute(() -> jf.report(path, body));
     }
 
-    private void seekBy(int seconds) {
+    // -- moving along the film ------------------------------------------------------------------
+
+    private static long now() {
+        return android.os.SystemClock.uptimeMillis();
+    }
+
+    /** Position of the film, or where it was just sent while the player has not followed yet. */
+    private long currentMs() {
+        long pos = positionMs();
+        boolean settling = now() - lastJumpAtMs < JUMP_SETTLES_MS && Math.abs(pos - lastJumpToMs) > JUMP_SETTLES_MS;
+        return settling ? lastJumpToMs : pos;
+    }
+
+    /** −10 s or +30 s, added to the presses before. */
+    private void press(boolean forward) {
         if (player == null) return;
-        long target = Math.max(0, positionMs() + seconds * 1000L);
-        long length = player.durationMs();
-        if (length > 0) target = Math.min(target, length - 1000);
+        scrub.begin(currentMs(), player.durationMs());
+        scrub.press(forward);
+        moved(JUMP_AFTER_PRESS_MS);
+    }
+
+    private void hold(boolean forward, long heldMs) {
+        if (player == null) return;
+        scrub.begin(currentMs(), player.durationMs());
+        scrub.hold(forward, heldMs, now() - lastMoveMs);
+        moved(JUMP_AFTER_HOLD_MS);
+    }
+
+    private void moved(long jumpAfterMs) {
+        lastMoveMs = now();
+        showOverlay();
+        showTarget();
+        ui.removeCallbacks(jump);
+        ui.postDelayed(jump, jumpAfterMs);
+    }
+
+    /** The bar and the bubble show where the film will go. */
+    private void showTarget() {
+        updateTime();
+        title.setVisibility(View.INVISIBLE);
+        bubble.setText(fmt(scrub.targetMs()) + "   " + Scrub.signed(scrub.deltaMs()));
+        bubble.setVisibility(View.VISIBLE);
+        bubble.measure(0, 0);
+        float width = seek.getWidth() - seek.getPaddingLeft() - seek.getPaddingRight();
+        float x = seek.getPaddingLeft() + width * seek.getProgress() / Math.max(1, seek.getMax()) - bubble.getMeasuredWidth() / 2f;
+        bubble.setTranslationX(Math.max(0, Math.min(x, seek.getWidth() - bubble.getMeasuredWidth())));
+    }
+
+    private void jumpToTarget() {
+        if (!scrub.active()) return;
+        long target = scrub.targetMs();
+        boolean moved = scrub.deltaMs() != 0;
+        cancelMove();
+        if (player == null || !moved) return;
+        lastJumpAtMs = now();
+        lastJumpToMs = target;
         player.seekTo(target);
+        updateTime();
         report("/Sessions/Playing/Progress");
         showOverlay();
+    }
+
+    /** Back to the film as it is. */
+    private void cancelMove() {
+        scrub.stop();
+        ui.removeCallbacks(jump);
+        bubble.setVisibility(View.GONE);
+        title.setVisibility(View.VISIBLE);
+    }
+
+    /** Keys of the bar: ←/→ when nothing else is selected, OK, Back. True when used. */
+    private boolean barKey(KeyEvent ev) {
+        int key = ev.getKeyCode();
+        boolean bar = overlay.getVisibility() != View.VISIBLE || seek.hasFocus();
+        boolean media = key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || key == KeyEvent.KEYCODE_MEDIA_REWIND;
+        boolean forward = key == KeyEvent.KEYCODE_DPAD_RIGHT || key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD;
+        if (media || bar && (forward || key == KeyEvent.KEYCODE_DPAD_LEFT)) {
+            if (!media) {
+                showOverlay();
+                seek.requestFocus(); // the next presses are for the bar too
+            }
+            if (ev.getRepeatCount() == 0) press(forward);
+            else hold(forward, ev.getEventTime() - ev.getDownTime());
+            return true;
+        }
+        if (key == KeyEvent.KEYCODE_BACK && scrub.active()) {
+            cancelMove();
+            updateTime();
+            return true;
+        }
+        if (seek.hasFocus() && (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER)) {
+            if (ev.getRepeatCount() > 0) return true;
+            if (scrub.active()) jumpToTarget();
+            else togglePause();
+            return true;
+        }
+        return false;
     }
 
     private void togglePause() {
@@ -461,7 +587,7 @@ public class PlayerActivity extends Activity {
             if (skip.getVisibility() == View.VISIBLE) {
                 boolean hadFocus = skip.hasFocus();
                 skip.setVisibility(View.GONE);
-                if (hadFocus && overlay.getVisibility() == View.VISIBLE) playPause.requestFocus();
+                if (hadFocus && overlay.getVisibility() == View.VISIBLE) seek.requestFocus();
             }
             return;
         }
@@ -484,8 +610,8 @@ public class PlayerActivity extends Activity {
     private void showOverlay() {
         boolean wasHidden = overlay.getVisibility() != View.VISIBLE;
         overlay.setVisibility(View.VISIBLE);
-        // Android gives the focus to the first button (−10 s) by itself: start on Pause.
-        if ((wasHidden || firstOverlay || !overlay.hasFocus()) && !skip.hasFocus()) playPause.requestFocus();
+        // The bar first, as on Netflix: ←/→ move along the film, OK pauses, ↓ goes to the buttons.
+        if ((wasHidden || firstOverlay || !overlay.hasFocus()) && !skip.hasFocus()) seek.requestFocus();
         firstOverlay = false;
         ui.removeCallbacks(hideOverlay);
         ui.postDelayed(hideOverlay, OVERLAY_MS);
@@ -493,11 +619,11 @@ public class PlayerActivity extends Activity {
 
     private void updateTime() {
         if (player == null) return;
-        long pos = positionMs();
+        long pos = scrub.active() ? scrub.targetMs() : currentMs();
         long len = player.durationMs();
         time.setText(fmt(pos) + " / " + fmt(len));
-        if (len > 0) seek.setProgress((int) (pos * 1000 / len));
-        seek.setMax(1000);
+        seek.setMax((int) Math.max(1, len / 1000));
+        seek.setProgress(len > 0 ? (int) (pos / 1000) : 0);
     }
 
     static String fmt(long ms) {
@@ -507,9 +633,18 @@ public class PlayerActivity extends Activity {
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent ev) {
-        if (ev.getAction() == KeyEvent.ACTION_DOWN && overlay.getVisibility() == View.VISIBLE) {
-            ui.removeCallbacks(hideOverlay);
-            ui.postDelayed(hideOverlay, OVERLAY_MS);
+        if (ev.getAction() == KeyEvent.ACTION_DOWN) {
+            if (overlay.getVisibility() == View.VISIBLE) {
+                ui.removeCallbacks(hideOverlay);
+                ui.postDelayed(hideOverlay, OVERLAY_MS);
+            }
+            if (barKey(ev)) {
+                swallowedKey = ev.getKeyCode();
+                return true;
+            }
+        } else if (ev.getAction() == KeyEvent.ACTION_UP && ev.getKeyCode() == swallowedKey) {
+            swallowedKey = 0;
+            return true;
         }
         return super.dispatchKeyEvent(ev);
     }
@@ -530,12 +665,6 @@ public class PlayerActivity extends Activity {
             case KeyEvent.KEYCODE_MEDIA_PAUSE:
                 togglePause();
                 return true;
-            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:
-                seekBy(30);
-                return true;
-            case KeyEvent.KEYCODE_MEDIA_REWIND:
-                seekBy(-10);
-                return true;
             case KeyEvent.KEYCODE_MEDIA_STOP:
                 finishWith(false);
                 return true;
@@ -547,12 +676,6 @@ public class PlayerActivity extends Activity {
                 case KeyEvent.KEYCODE_DPAD_CENTER:
                 case KeyEvent.KEYCODE_ENTER:
                     togglePause();
-                    return true;
-                case KeyEvent.KEYCODE_DPAD_LEFT:
-                    seekBy(-10);
-                    return true;
-                case KeyEvent.KEYCODE_DPAD_RIGHT:
-                    seekBy(30);
                     return true;
                 case KeyEvent.KEYCODE_DPAD_UP:
                 case KeyEvent.KEYCODE_DPAD_DOWN:
