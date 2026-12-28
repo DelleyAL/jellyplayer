@@ -13,3 +13,14 @@ body:
     id: idea
     attributes:
       label: Proposition
+  - type: dropdown
+    id: apps
+    attributes:
+      label: Applis
+      description: Sans choix, la demande est faite sur les trois.
+      options:
+        - Toutes (PC, téléphone et tablette, TV)
+        - PC seulement
+        - Téléphone et tablette seulement
+        - TV seulement
+      default: 0

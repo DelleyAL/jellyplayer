@@ -9,6 +9,17 @@ body:
       description: Et ce qui devrait se passer à la place.
     validations:
       required: true
+  - type: dropdown
+    id: apps
+    attributes:
+      label: Applis
+      description: Où tu vois le problème. Dans le doute, laisser « Toutes ».
+      options:
+        - Toutes (PC, téléphone et tablette, TV)
+        - PC seulement
+        - Téléphone et tablette seulement
+        - TV seulement
+      default: 0
   - type: textarea
     id: steps
     attributes:
@@ -23,10 +34,10 @@ body:
     id: log
     attributes:
       label: Journal
-      description: Extrait de %LOCALAPPDATA%\JellyPlayer\logs\jellyplayer.log (aucun token n'y est écrit).
+      description: Sur PC, extrait de %LOCALAPPDATA%\JellyPlayer\logs\jellyplayer.log (aucun token n'y est écrit).
       render: text
   - type: input
     id: version
     attributes:
       label: Version
-      description: Commit ou release, version du serveur Jellyfin.
+      description: Version de l'appli (Réglages sur la TV), version du serveur Jellyfin.

@@ -426,6 +426,9 @@ Le workflow `claude-issues.yml` confie les issues à Claude (secret de dépôt
 - **commentaire du propriétaire contenant `@claude`** sur une issue : Claude reprend le
   travail avec ces consignes.
 
+Une demande est faite par défaut sur les trois applis (PC, téléphone, TV) ; le champ « Applis »
+du formulaire permet d'en choisir une seule. La CI lance les tests des trois.
+
 Claude ne pousse jamais sur `main` et ne fusionne rien : chaque pull request attend une
 relecture.
 
