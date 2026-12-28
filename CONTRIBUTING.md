@@ -35,6 +35,13 @@ La CI (GitHub Actions) relance les deux à chaque push et pull request, puis con
   `respx` pour `api.py`, Qt en mode `offscreen`.
 - Petits commits, un par étape logique, message à l'impératif en anglais.
 
+## Chaque pull request
+
+Elle laisse le projet propre et complet : ménage du dossier, documentation à jour, rien à
+moitié fait. Le détail est dans [`CLAUDE.md`](CLAUDE.md), la liste à cocher dans le modèle de
+pull request. `tests/test_docs.py` vérifie que les liens de la documentation marchent et que
+chaque fichier de `web/js/` est décrit dans `docs/ARCHITECTURE.md`.
+
 ## Publier une version
 
 1. Mettre à jour `version` dans `pyproject.toml` et `jellyplayer/__init__.py`, et
