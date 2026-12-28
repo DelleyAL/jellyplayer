@@ -34,6 +34,9 @@ _CREDITS = re.compile(
 
 # Shorter segments are not worth a button (detection noise).
 MIN_SKIP = 5.0
+# An intro starting this early is « at the very beginning »: skipped by itself when the
+# episode follows another one (same value in web/js/labels.js).
+INTRO_AT_START = 30.0
 
 
 class ZoneKind(StrEnum):

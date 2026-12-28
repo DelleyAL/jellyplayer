@@ -430,17 +430,22 @@ export function subtitleOptions(source) {
 const SKIP_LABELS = { Intro: "Passer le générique", Recap: "Passer le récap", Outro: "Passer le générique de fin" };
 /** More than this after the end credits: there is a scene to see. */
 const SCENE_AFTER_CREDITS_S = 30;
+/** An opening starting this early is « at the very beginning » (as in jellyplayer/segments.py). */
+const INTRO_AT_START_S = 30;
 
 /** Buttons shown over the video, from the server's segments: skip the opening or the recap;
- *  during the end credits, go to the next episode, unless a scene follows them. */
-export function skipButtons(segments, durationSeconds, hasNext) {
+ *  during the end credits, go to the next episode, unless a scene follows them.
+ *  `skipIntro` (the episode follows another one): an opening at the very beginning is `auto`,
+ *  the player skips it by itself, once. */
+export function skipButtons(segments, durationSeconds, hasNext, skipIntro = false) {
   return (segments || [])
     .filter((s) => SKIP_LABELS[s.Type])
     .map((s) => {
       const start = ticksToSeconds(s.StartTicks);
       const end = ticksToSeconds(s.EndTicks);
       const next = !!hasNext && s.Type === "Outro" && durationSeconds > 0 && durationSeconds - end <= SCENE_AFTER_CREDITS_S;
-      return { label: next ? "Épisode suivant" : SKIP_LABELS[s.Type], start, end: next ? Math.max(end, durationSeconds) : end, next };
+      const auto = skipIntro && s.Type === "Intro" && start <= INTRO_AT_START_S;
+      return { label: next ? "Épisode suivant" : SKIP_LABELS[s.Type], start, end: next ? Math.max(end, durationSeconds) : end, next, auto };
     });
 }
 

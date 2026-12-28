@@ -22,7 +22,7 @@ from jellyplayer import player
 from jellyplayer.api import SUBTITLE_FORMATS, JellyfinClient, JellyfinError, ticks_to_seconds
 from jellyplayer.paths import vendor_dir, yt_dlp_name
 from jellyplayer.player import Event, ExternalSub, PlaybackState, PlayerHandle
-from jellyplayer.segments import Zone, ZoneKind, episode_zones
+from jellyplayer.segments import INTRO_AT_START, Zone, ZoneKind, episode_zones
 from jellyplayer.tracks import choose_streams, mpv_track_id, selected_jellyfin_index
 from jellyplayer.ui.labels import (
     audio_options,
@@ -65,10 +65,6 @@ class PlayRequest:
     # Started from the previous episode (« Épisode suivant »): an intro at the very start
     # of the episode is skipped without asking.
     skip_intro: bool = False
-
-
-# An intro starting in the first seconds of the file counts as « at the very beginning ».
-INTRO_AT_START = 30.0
 
 
 @dataclass
@@ -522,7 +518,7 @@ class PlaybackController(QObject):
         self.failed.emit(item, message)
 
     def send_command(self, *args: str) -> None:
-        """Input for the running mpv (keys, mouse), from the UI thread, without waiting."""
+        """Input for the running mpv (keys, mouse, jumps), from any thread, without waiting."""
         if self._handle is not None:
             self._handle.command(*args)
 

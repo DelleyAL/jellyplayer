@@ -325,8 +325,6 @@ def test_trailer_without_ytdlp(tmp_path, monkeypatch) -> None:
 
 
 def test_next_episode_skips_an_intro_at_the_very_start(qapp) -> None:
-    from jellyplayer.segments import Zone, ZoneKind
-
     ctrl = PlaybackController(FakeClient())  # type: ignore[arg-type]
     sent: list[tuple[str, ...]] = []
     ctrl.send_command = lambda *a: sent.append(a)  # type: ignore[method-assign]
@@ -343,8 +341,6 @@ def test_next_episode_skips_an_intro_at_the_very_start(qapp) -> None:
 
 
 def test_intro_is_offered_not_skipped_otherwise(qapp) -> None:
-    from jellyplayer.segments import Zone, ZoneKind
-
     ctrl = PlaybackController(FakeClient())  # type: ignore[arg-type]
     sent: list[tuple[str, ...]] = []
     ctrl.send_command = lambda *a: sent.append(a)  # type: ignore[method-assign]

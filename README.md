@@ -176,6 +176,10 @@ position est envoyée au serveur.
 repère de générique, la carte apparaît à la fin de l'épisode. Passer à l'épisode suivant
 marque le précédent comme vu.
 
+Quand on enchaîne deux épisodes, un générique d'ouverture placé au tout début (dans les 30
+premières secondes) est passé tout seul, sur PC, téléphone et TV. Revenir en arrière permet de
+le regarder. Un épisode ouvert depuis sa fiche, ou repris en cours, garde le bouton.
+
 Pour que la carte arrive au bon moment et que le bouton **Passer le générique** apparaisse,
 installer le plugin Intro Skipper sur le serveur et laisser sa tâche d'analyse tourner
 une fois. À défaut, JellyPlayer utilise les chapitres nommés « Générique », « Credits »…

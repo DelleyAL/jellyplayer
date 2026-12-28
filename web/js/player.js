@@ -46,7 +46,7 @@ let sleepAt = 0; // minutes chosen, SLEEP_END for the end of the title
 let sleepDeadline = 0;
 
 /** Plays `item` (Movie / Episode). `opts`: {startSeconds, audioIndex, subtitleIndex,
- *  mediaSourceId}. `app`: {client, prefs, back(), openItem(item), replace(route)}. */
+ *  mediaSourceId, skipIntro}. `app`: {client, prefs, back(), openItem(item), replace(route)}. */
 export async function playItem(app, item, opts = {}) {
   const { client, prefs } = app;
   if (native()) return playNative(app, item, opts);
@@ -334,6 +334,10 @@ export async function playItem(app, item, opts = {}) {
 
   function updateSkip() {
     const seg = currentSegment();
+    if (seg?.auto) {
+      seg.auto = false; // once: going back into the opening stays possible
+      return skip();
+    }
     skipBtn.classList.toggle("hidden", !seg);
     if (seg) skipBtn.textContent = seg.label + " ›";
   }
@@ -407,7 +411,7 @@ export async function playItem(app, item, opts = {}) {
     video.focus();
     Promise.all([client.mediaSegments(item.Id).catch(() => []), findNext(client, item)]).then(([list, next]) => {
       nextUp = next;
-      segments = skipButtons(list, ticksToSeconds(item.RunTimeTicks), !!next);
+      segments = skipButtons(list, ticksToSeconds(item.RunTimeTicks), !!next, opts.skipIntro);
     });
   } catch (e) {
     status.textContent = e.message;
@@ -422,8 +426,11 @@ async function findNext(client, item) {
 }
 
 /** Where it was left, or from the start when it was already watched (as on the PC). */
-const goNext = (app, next) =>
-  app.replace(`#/play/${next.Id}`, { startSeconds: isPlayed(next) ? 0 : resumeSeconds(next) });
+function goNext(app, next) {
+  const startSeconds = isPlayed(next) ? 0 : resumeSeconds(next);
+  // A resumed episode is already past its opening.
+  app.replace(`#/play/${next.Id}`, { startSeconds, skipIntro: startSeconds === 0 });
+}
 
 function offerNext(app, next, root) {
   let left = NEXT_COUNTDOWN_S;
@@ -480,7 +487,7 @@ async function playNative(app, item, opts) {
       // French track names for the native menus (same as the PC app)
       audio: audioOptions(full.MediaSources?.[0] || {}),
       subtitles: subtitleOptions(full.MediaSources?.[0] || {}),
-      segments: skipButtons(segments, ticksToSeconds(full.RunTimeTicks), !!next),
+      segments: skipButtons(segments, ticksToSeconds(full.RunTimeTicks), !!next, opts.skipIntro),
     }),
   );
   // The native player calls window.jellyNativeDone({itemId, ended, next}) when it closes;
