@@ -525,13 +525,17 @@ function heroBanner(items) {
               ),
         ].filter(Boolean),
       );
+      // TV: the remote starts on « Reprendre », unless it is already somewhere.
+      if (native() && el.isConnected && document.activeElement === document.body) focusFirst(info);
     };
     text(p);
     draw(p);
     if (el.isConnected) setTint(itemTint(it));
+    const onDot = dots.contains(document.activeElement);
     dots.replaceChildren(
       ...items.map((_, k) => h("button.dot", { class: k === i ? "on" : undefined, "aria-label": `Élément ${k + 1}`, on: { click: (ev) => { ev.stopPropagation(); restart(k); } } })),
     );
+    if (onDot) dots.children[i].focus({ preventScroll: true });
   };
   const resume = () => {
     clearInterval(timer);
@@ -634,7 +638,10 @@ async function renderHome() {
   homeData().then(({ hero, genres: picked }) => {
     const el = heroBanner(hero);
     if (el) banner.append(el);
-    else banner.remove();
+    else {
+      banner.remove();
+      if (native() && document.activeElement === document.body) focusFirst(page());
+    }
     for (const g of slots.genres ? picked : []) {
       slots.genres.append(
         row(
@@ -1244,10 +1251,12 @@ async function route() {
   } catch (e) {
     onError(e);
   }
-  if (!page().contains(document.activeElement) && name !== "search" && name !== "play") {
-    page().querySelector("button, a[href], input")?.focus({ preventScroll: true });
-  }
+  // On the TV's home page the banner takes the focus itself, once it is there.
+  const waits = ["search", "play"].includes(name) || (native() && page().querySelector(".hero-slot"));
+  if (!waits && !page().contains(document.activeElement)) focusFirst(page());
 }
+
+const focusFirst = (box) => box.querySelector("button, a[href], input")?.focus({ preventScroll: true });
 
 function start() {
   makeClient();

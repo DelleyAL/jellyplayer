@@ -1,8 +1,9 @@
-"""Puts the phone app and the TV app on the Home Assistant of the house (over SSH).
+"""Puts the phone app on the Jellyfin server and the TV app on the Home Assistant (over SSH).
 
-    python scripts/publish_home.py root@192.0.2.10 [--web] [--tv "What is new"]
+    python scripts/publish_home.py --web utilisateur@192.0.2.20
+    python scripts/publish_home.py --tv root@192.0.2.10 --notes "What is new"
 
---web: the phone app, served by the « Jellyfin Relay » module at :8096/jellyplayer/
+--web: the phone app, at http://jellyplayer.local (container « jellyplayer »)
 --tv:  dist/JellyPlayer-TV.apk, always at the same address (:8123/local/tv.apk), then
        tv.json, which makes « Mettre à jour » appear in the TV app.
 """
@@ -19,6 +20,7 @@ import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+WEB_SITE = "/srv/nas/jellyplayer"
 SITE = "/app_configs/local_jellyfin_relay"
 WWW = "/config/www"
 APK_URL = "http://192.0.2.10:8123/local/tv.apk"
@@ -62,7 +64,7 @@ def ssh(host: str, command: str, data: bytes | None = None) -> None:
 
 
 def publish_web(host: str) -> None:
-    new, app = f"{SITE}/app.new", f"{SITE}/app"
+    new, app = f"{WEB_SITE}/app.new", f"{WEB_SITE}/app"
     ssh(
         host,
         f"rm -rf {new} && mkdir -p {new} && tar xzf - -C {new} && test -s {new}/index.html"
@@ -90,15 +92,17 @@ def publish_tv(host: str, notes: str) -> None:
 def main() -> None:
     raw = argparse.RawDescriptionHelpFormatter
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=raw)
-    parser.add_argument("host", help="root@<adresse du Home Assistant>")
-    parser.add_argument("--web", action="store_true")
-    parser.add_argument("--tv", metavar="NOTES")
+    parser.add_argument("--web", metavar="HOST", help="utilisateur@<serveur Jellyfin>")
+    parser.add_argument("--tv", metavar="HOST", help="root@<Home Assistant>")
+    parser.add_argument("--notes", default="", help="nouveautés affichées par l'appli TV")
     args = parser.parse_args()
+    if not (args.web or args.tv):
+        parser.error("indiquer --web, --tv ou les deux")
     if args.web:
-        publish_web(args.host)
+        publish_web(args.web)
         print("Appli téléphone en ligne.")
-    if args.tv is not None:
-        publish_tv(args.host, args.tv)
+    if args.tv:
+        publish_tv(args.tv, args.notes)
         print("Appli TV en ligne.")
 
 

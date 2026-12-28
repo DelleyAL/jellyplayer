@@ -9,8 +9,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   annonce une version plus récente (fichier vérifié avant l'installation).
 - TV et téléphone : pendant le générique de fin, « Épisode suivant » lance l'épisode d'après et
   marque celui-ci comme vu ; « Passer le générique de fin » reste quand une scène suit.
-- Appli téléphone hébergée par le module « Jellyfin Relay » du Home Assistant (1.1.0) ;
+- Appli téléphone sur le serveur Jellyfin (`http://jellyplayer.local`) ;
   `scripts/publish_home.py` envoie l'appli téléphone et l'appli TV.
+- Box TV (0.3.1) : à l'ouverture, le curseur est sur « Reprendre » ; seul le bouton où il se trouve
+  est blanc (bouton principal, réglages choisis, saison ouverte).
 - Nouvelle présentation sur toutes les applis (téléphone, iPad, TV, PC), inspirée de VidHub :
   fond teinté par la couleur du film, bannière, « Reprendre la lecture » avec le temps et un
   bouton lecture, « Mes médias », notes sur les affiches ; barre flottante sur téléphone.

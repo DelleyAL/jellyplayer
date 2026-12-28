@@ -304,6 +304,13 @@ body.tv button:not(.card):focus, body.tv .nav:focus, body.tv .chip:focus {
   background: #fff; border-color: #fff; color: #000; box-shadow: 0 6px 18px rgba(0,0,0,.45);
 }
 body.tv button:not(.card):focus small { color: #444; }
+/* White means « the remote is here »: a main button is not white without it. */
+body.tv button.primary:not(:focus) { background: rgba(255,255,255,.18); border-color: transparent; color: #fff; }
+/* Nor the ticked setting and the open season: blue edge, and a tick for the settings. */
+body.tv .pill.active:not(:focus), body.tv .tab.active:not(:focus) { background: rgba(255,255,255,.1); border-color: var(--accent); color: #fff; }
+body.tv .pill.active::before { content: "✓ "; }
+body.tv .hero .buttons button { transition: transform .15s ease-out; }
+body.tv .hero .buttons button:focus { transform: scale(1.06); }
 body.tv .brand:focus { box-shadow: 0 3px 0 -1px #fff; border-radius: 0; }
 body.tv .dot:focus { transform: scale(1.4); }
 body.tv .library:focus { box-shadow: none; }

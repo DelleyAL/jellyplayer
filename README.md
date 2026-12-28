@@ -301,11 +301,12 @@ l'épisode quitté compte comme vu. S'il reste plus de 30 s après le génériqu
 voir : le bouton reste « Passer le générique de fin ». Dans le plein écran de l'iPhone, c'est le
 lecteur d'Apple : aucun bouton de l'appli ne peut s'y afficher.
 
-**Héberger la page avec Home Assistant** (module `ha-addon/jellyfin-relay`, voir
-[docs/swisscom-tv-pont-jellyfin.md](docs/swisscom-tv-pont-jellyfin.md)) : elle est à
-`http://<adresse du Home Assistant>:8096/jellyplayer/`, avec l'adresse du serveur déjà remplie.
+**Chez nous**, la page est sur le serveur Jellyfin (`serveur`), à `http://jellyplayer.local` : un
+conteneur `nginx:alpine` derrière Nginx Proxy Manager, décrit dans `/srv/nas`. L'adresse du serveur
+est déjà remplie. Hors de la maison, il faut Tailscale. Mise à jour :
+`python scripts/publish_home.py --web utilisateur@192.0.2.20`.
 
-**Ou sur le serveur**, à côté de Jellyfin :
+**Ailleurs**, à côté de Jellyfin :
 
 ```sh
 docker build -t jellyplayer-web web/
@@ -353,8 +354,8 @@ cd android-tv
 ./gradlew test                # tests du mapping des pistes
 ```
 
-**Publier chez soi** : `python scripts/publish_home.py root@<Home Assistant> --web --tv "Nouveautés"`
-envoie l'appli téléphone et `dist/JellyPlayer-TV.apk` sur le Home Assistant.
+**Publier chez soi** : `python scripts/publish_home.py --tv root@<Home Assistant> --notes "Nouveautés"`
+envoie `dist/JellyPlayer-TV.apk` et annonce la version à l'appli TV (« Mettre à jour »).
 
 **Installer sur la box** : l'appli n'est pas sur Google Play. Activer les options pour
 développeurs de la box (Paramètres → Système → À propos → cliquer 7 fois sur « Build »),

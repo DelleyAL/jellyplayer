@@ -1,4 +1,4 @@
-"""What is sent to the Home Assistant of the house."""
+"""What is sent to the Jellyfin server and to the Home Assistant."""
 
 import hashlib
 import importlib.util
