@@ -65,6 +65,32 @@ export function lazyImg(src, alt = "") {
   return img;
 }
 
+const ROW_START = 8; // pictures loaded when a row comes near; the others once the remote is in it
+
+/** TV: pictures of a row, loaded well before the remote gets there. `loading="lazy"` watches every picture
+ *  at every frame of a scroll, which costs a TV box more than all the rest. */
+function loadWhenNear(el, imgs) {
+  const load = (list) => {
+    for (const img of list) {
+      if (!img.dataset.src) continue;
+      img.src = img.dataset.src;
+      delete img.dataset.src;
+    }
+  };
+  for (const img of imgs) {
+    img.dataset.src = img.src;
+    img.removeAttribute("src");
+    img.loading = "eager";
+  }
+  const seen = new IntersectionObserver((entries) => {
+    if (!entries.some((e) => e.isIntersecting)) return;
+    seen.disconnect();
+    load(imgs.slice(0, ROW_START));
+  }, { rootMargin: "2000px 0px" });
+  seen.observe(el);
+  el.addEventListener("focusin", () => load(imgs), { once: true });
+}
+
 const LONG_PRESS_MS = 480;
 
 /** Long press (touch) or right click opens `menu`; the click that follows is dropped. */
@@ -140,16 +166,24 @@ export function card(item, kind, ctx, context = "default") {
 /** A titled horizontal row; `load` is a promise of items (row removed when empty). */
 export function row(title, kind, ctx, load, { more, context } = {}) {
   const track = h("div.row-track", h("div.loading", "Chargement…"));
+  const tv = document.body.classList.contains("tv");
+  // TV: the row has its final height at once, so that nothing moves under the remote.
+  if (tv) track.append(h(`div.card.card-${kind}.ghost`, h(`div.art.art-${kind}`), h("span.card-title", "\u00a0"), h("span.card-sub", "\u00a0")));
   const head = h(
     "div.row-head",
     h("h2", title),
     more ? h("button.see-all", { on: { click: more } }, "Tout voir", h("span", "›")) : null,
   );
+  // TV: not reachable while loading, the row may still turn out empty and go.
+  const all = tv && head.querySelector(".see-all");
+  if (all) all.disabled = true;
   const el = h("section.row", head, track);
   Promise.resolve(load)
     .then((items) => {
       if (!items || !items.length) return el.remove();
       track.replaceChildren(...items.map((it) => card(it, kind, ctx, context)));
+      if (all) all.disabled = false;
+      if (tv) loadWhenNear(el, [...track.querySelectorAll("img")]);
     })
     .catch((e) => {
       track.replaceChildren(h("div.error", e.message));
@@ -206,5 +240,37 @@ export function choose(title, options) {
     document.addEventListener("keydown", onKey, true);
     document.body.append(overlay);
     (overlay.querySelector(".menu-item.checked") || overlay.querySelector(".menu-item"))?.focus();
+  });
+}
+
+/** A modal question with one line to type; resolves with the text, or undefined. */
+export function ask(title, text, attrs = {}) {
+  return new Promise((resolve) => {
+    const prev = document.activeElement;
+    const close = (v) => {
+      overlay.remove();
+      document.removeEventListener("keydown", onKey, true);
+      prev?.focus?.();
+      resolve(v);
+    };
+    const onKey = (ev) => {
+      if (ev.key !== "Escape" && ev.key !== "GoBack") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      close(undefined);
+    };
+    const input = h("input", { type: "text", autocomplete: "off", ...attrs });
+    const form = h(
+      "form.menu.ask",
+      { novalidate: true, on: { submit: (ev) => { ev.preventDefault(); if (input.value.trim()) close(input.value); } } },
+      h("h3", title),
+      h("p", text),
+      input,
+      h("div.buttons", h("button.primary", { type: "submit" }, "Valider"), h("button", { type: "button", on: { click: () => close(undefined) } }, "Annuler")),
+    );
+    const overlay = h("div.modal.typing", { on: { click: (ev) => ev.target === overlay && close(undefined) } }, form);
+    document.addEventListener("keydown", onKey, true);
+    document.body.append(overlay);
+    input.focus();
   });
 }

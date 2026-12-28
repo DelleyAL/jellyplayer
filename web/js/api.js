@@ -108,12 +108,45 @@ export class JellyfinClient {
     const data = await this.request("POST", "/Users/AuthenticateByName", {
       json: { Username: username, Pw: password },
     });
+    return this.signIn(data);
+  }
+
+  signIn(data) {
     const token = data.AccessToken;
     const userId = data.User && data.User.Id;
     if (!token || !userId) throw new JellyfinError("Réponse d'authentification inattendue");
     this.token = token;
     this.userId = userId;
-    return { token, userId, userName: data.User.Name };
+    return { token, userId, userName: data.User.Name, image: data.User.PrimaryImageTag || null };
+  }
+
+  /** The account signed in: name, picture, rights. */
+  me() {
+    return this.request("GET", "/Users/Me");
+  }
+
+  /** Every account of the server (administrators only). */
+  users() {
+    return this.request("GET", "/Users");
+  }
+
+  /** Jellyfin's « Quick Connect »: a code shown here, approved on a device already signed in. */
+  startCode() {
+    return this.request("POST", "/QuickConnect/Initiate");
+  }
+
+  /** Has the code been approved? NotFoundError once it is too old. */
+  async codeApproved(secret) {
+    return (await this.request("GET", "/QuickConnect/Connect", { params: { secret } })).Authenticated === true;
+  }
+
+  async authenticateWithCode(secret) {
+    return this.signIn(await this.request("POST", "/Users/AuthenticateWithQuickConnect", { json: { Secret: secret } }));
+  }
+
+  /** Lets the device showing `code` in, as `userId` (oneself; anybody for an administrator). */
+  approveCode(code, userId) {
+    return this.request("POST", "/QuickConnect/Authorize", { params: { code, userId } });
   }
 
   async logout() {
@@ -233,6 +266,11 @@ export class JellyfinClient {
 
   imageUrl(itemId, type = "Primary", { tag, maxHeight, maxWidth } = {}) {
     const url = this.url(`/Items/${itemId}/Images/${type}`, { quality: 90, tag, maxHeight, maxWidth });
+    return this.imageBase ? this.imageBase + url.slice(this.baseUrl.length) : url;
+  }
+
+  userImageUrl(userId, tag) {
+    const url = this.url("/UserImage", { userId, tag });
     return this.imageBase ? this.imageBase + url.slice(this.baseUrl.length) : url;
   }
 

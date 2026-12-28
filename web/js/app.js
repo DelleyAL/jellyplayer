@@ -30,37 +30,40 @@ import {
 } from "./labels.js";
 import { installNav } from "./nav.js";
 import { isIOS, native, playItem } from "./player.js";
+import {
+  colorOf, deviceIdFor, expire, forget, initial, openState, pick, readCode, remember, several, showCode, signedIn,
+} from "./profiles.js";
 import { findUpdate, offerUpdate } from "./update.js";
-import { card, choose, h, imageRef, lazyImg, row, setTitle, toast } from "./ui.js";
+import { ask, card, choose, h, imageRef, lazyImg, row, setTitle, toast } from "./ui.js";
 
 const STORE_KEY = "jellyplayer";
+const CHOSEN_KEY = "jellyplayer.chosen"; // someone was chosen since the app opened
 const FIELDS = "PrimaryImageAspectRatio,Overview,Genres,CommunityRating,CriticRating,OfficialRating,Taglines";
 const PAGE_SIZE = 60;
 // Opened from the relay of the server (ha-addon/jellyfin-relay): Jellyfin has the same address.
 const OWN_SERVER = location.pathname.startsWith("/jellyplayer/") ? location.origin : "";
 const HERO_EVERY_MS = 8000;
 
-// -- persisted state (localStorage): url, ids, token — never the password ---------------
+// -- persisted state (localStorage): url, ids, tokens — never a password ---------------
 
-function loadStore() {
-  let s = {};
+function readStore() {
   try {
-    s = JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
+    return JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
   } catch {
-    s = {};
+    return {};
   }
-  s.deviceId ||= crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "") : String(Math.random()).slice(2);
-  s.prefs = { lang: "vf", subtitles: "auto", videoMode: -1, ...(s.prefs || {}) };
-  return s;
 }
 
-const store = loadStore();
-const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(store));
+const store = openState(readStore());
+const save = () => localStorage.setItem(STORE_KEY, JSON.stringify(remember(store)));
 save();
 
 const app = {
   client: null,
-  prefs: store.prefs,
+  admin: false, // may let a TV in for somebody else
+  get prefs() {
+    return store.prefs;
+  },
   stopPlayback: null,
   back() {
     if (history.length > 1) history.back();
@@ -171,7 +174,8 @@ document.addEventListener(
     if (!a || ev.defaultPrevented || ev.button > 0 || ev.metaKey || ev.ctrlKey) return;
     ev.preventDefault();
     const mini = a.closest(".tabbar.mini");
-    if (mini && a.dataset.route !== "search") return mini.classList.remove("mini"); // unfold first
+    // Small bar: the search opens at once, the other icon shows all the tabs.
+    if (mini && (a.dataset.route !== "search" || location.hash === "#/search")) return openTabs(mini);
     go(a.getAttribute("href"));
   },
   true,
@@ -207,9 +211,10 @@ function shell() {
     h("button.nav.surprise", { on: { click: surpriseMe } }, "Surprends-moi"),
     h("a.nav.icon", { href: "#/search", "data-route": "search", title: "Rechercher" }, "⌕"),
     h("a.nav.icon", { href: "#/settings", "data-route": "settings", title: "Réglages" }, "⚙"),
+    several(store) ? h("button.nav.who", { title: "Changer de profil", on: { click: changeProfile } }, avatar(store), h("span", store.userName)) : null,
   );
   const tabs = h(
-    "nav.tabbar",
+    "nav.tabbar.mini",
     tab("home", "Accueil"),
     tab("favorites", "Ma liste"),
     tab("libraries", "Médias"),
@@ -217,42 +222,48 @@ function shell() {
     tab("search", "Recherche"),
   );
   document.body.replaceChildren(nav, h("main#page"), h("div.status-blur"), tabs);
-  foldTabs(tabs);
   findUpdate(store.serverUrl).then((u) => {
     if (u) nav.querySelector(".surprise").before(h("button.nav.update-pill", { on: { click: () => offerUpdate(u) } }, "⬇ Mettre à jour"));
   });
-  app.client
-    .userViews()
+  const c = app.client;
+  c.userViews()
     .then((views) => {
       nav.querySelector(".nav-libs").replaceChildren(
         ...videoViews(views).map((v) => h("a.nav", { href: `#/library/${v.Id}`, "data-route": `library/${v.Id}` }, v.Name)),
       );
       markNav();
     })
-    .catch(onError);
+    .catch((e) => c === app.client && onError(e));
 }
 
 /** Music, books and photos cannot be played here. */
 const videoViews = (views) => views.filter((v) => !["music", "books", "photos", "livetv"].includes(v.CollectionType));
 
-/** Scrolling down folds the tab bar into two round buttons, scrolling up brings it back. */
-let unfold = null;
-function foldTabs(tabs) {
-  if (unfold) removeEventListener("scroll", unfold);
-  let last = scrollY;
-  unfold = () => {
-    const y = Math.max(0, scrollY);
-    if (y < 80) tabs.classList.remove("mini");
-    else if (y > last + 12) tabs.classList.add("mini");
-    else if (y < last - 12) tabs.classList.remove("mini");
-    else return;
-    last = y;
+const TABS_OPEN_MS = 5000;
+let foldTabs = () => {};
+
+/** Phone: the tab bar rests as two round buttons, the current tab and the search. A press on the
+ *  first opens it; a choice, a press elsewhere, a scroll or a few seconds fold it again. */
+function openTabs(tabs) {
+  foldTabs();
+  const from = scrollY;
+  const onScroll = () => Math.abs(scrollY - from) > 12 && foldTabs();
+  const onPress = (ev) => !tabs.contains(ev.target) && foldTabs();
+  const timer = setTimeout(() => foldTabs(), TABS_OPEN_MS);
+  foldTabs = () => {
+    clearTimeout(timer);
+    removeEventListener("scroll", onScroll);
+    removeEventListener("pointerdown", onPress, true);
+    tabs.classList.add("mini");
+    foldTabs = () => {};
   };
-  addEventListener("scroll", unfold, { passive: true });
+  addEventListener("scroll", onScroll, { passive: true });
+  addEventListener("pointerdown", onPress, true);
+  tabs.classList.remove("mini");
 }
 
 function markNav() {
-  document.querySelector(".tabbar")?.classList.remove("mini");
+  foldTabs();
   const route = location.hash.replace(/^#\//, "");
   for (const a of document.querySelectorAll(".topbar .nav, .tabbar .tab-item")) {
     const r = a.dataset.route;
@@ -261,10 +272,10 @@ function markNav() {
     if (r === "home") on ||= route === "" || /^item\//.test(route);
     a.classList.toggle("active", on);
   }
-  // Folded bar: the current tab and the search stay.
+  // Small bar: the current tab and the search stay; in the settings, only the tab.
   const tabs = [...document.querySelectorAll(".tabbar .tab-item")];
   const current = tabs.find((a) => a.classList.contains("active") && a.dataset.route !== "search") || tabs[0];
-  for (const a of tabs) a.classList.toggle("keep", a === current || a.dataset.route === "search");
+  for (const a of tabs) a.classList.toggle("keep", a === current || (a.dataset.route === "search" && route !== "settings"));
 }
 
 async function renderLibraries() {
@@ -288,16 +299,28 @@ async function renderLibraries() {
 
 function onError(e) {
   if (e instanceof AuthError) {
-    store.token = null;
+    expire(store);
     save();
-    return renderLogin("Session expirée : reconnecte-toi.");
+    return renderLogin("Session expirée : reconnecte-toi.", { userName: store.userName, back: several(store) ? showProfiles : null });
   }
   page()?.replaceChildren(h("div.status.error", e.message || String(e)));
 }
 
 // -- login -------------------------------------------------------------------------------
 
-function renderLogin(message = "") {
+/** What « Retour » does on a screen outside the pages (sign-in, « Qui regarde ? »), or null. */
+let backHere = null;
+
+/** A whole screen, without the bars. */
+function bareScreen(name, content, back) {
+  document.body.dataset.page = name;
+  setTint("");
+  backHere = back || null;
+  window.onpopstate = null; // no page to come back to until someone is chosen
+  document.body.replaceChildren(content);
+}
+
+function renderLogin(message = "", { userName = "", back = null, add = false } = {}) {
   setTitle("Connexion");
   // type=text: with type=url, iOS refuses an address without http:// and says nothing.
   const url = h("input", {
@@ -308,52 +331,231 @@ function renderLogin(message = "") {
     autocorrect: "off",
     spellcheck: "false",
   });
-  const user = h("input", { value: store.userName || "", autocapitalize: "off", autocorrect: "off", autocomplete: "username" });
+  const user = h("input", { value: userName || "", autocapitalize: "off", autocorrect: "off", autocomplete: "username" });
   const pass = h("input", { type: "password", autocomplete: "current-password" });
   const err = h("div.error", message);
   const btn = h("button.primary", { type: "submit" }, "Se connecter");
+  const codeBtn = h("button", { type: "button", on: { click: () => useCode() } }, "Se connecter avec un code");
+  const attempt = async (name, signIn) => {
+    btn.disabled = codeBtn.disabled = true;
+    err.textContent = "";
+    try {
+      const serverUrl = normalizeUrl(url.value);
+      const c = new JellyfinClient({ baseUrl: serverUrl, deviceId: deviceIdFor(store, name) });
+      await c.publicInfo();
+      await signIn(c);
+    } catch (e) {
+      err.textContent =
+        e instanceof AuthError
+          ? "Utilisateur ou mot de passe incorrect."
+          : e instanceof NotFoundError
+            ? "Pas de serveur Jellyfin à cette adresse (essaie http://jellyfin.local)."
+            : `Connexion impossible : ${e.message}. Hors de la maison, Tailscale doit être activé.`;
+    } finally {
+      btn.disabled = codeBtn.disabled = false;
+      btn.textContent = "Se connecter";
+    }
+  };
+  const again = () => renderLogin("", { userName: user.value, back, add });
+  const useCode = () => attempt("", (c) => renderCode(c, again));
   const form = h(
     "form.login",
     {
       novalidate: true,
       on: {
-        submit: async (ev) => {
+        submit: (ev) => {
           ev.preventDefault();
-          btn.disabled = true;
           btn.textContent = "Connexion…";
-          err.textContent = "";
-          try {
-            store.serverUrl = normalizeUrl(url.value);
-            store.token = null;
-            makeClient();
-            await app.client.publicInfo();
-            const r = await app.client.authenticate(user.value.trim(), pass.value);
-            Object.assign(store, { token: r.token, userId: r.userId, userName: r.userName });
-            save();
-            start();
-          } catch (e) {
-            err.textContent =
-              e instanceof AuthError
-                ? "Utilisateur ou mot de passe incorrect."
-                : e instanceof NotFoundError
-                  ? "Pas de serveur Jellyfin à cette adresse (essaie http://jellyfin.local)."
-                  : `Connexion impossible : ${e.message}. Hors de la maison, Tailscale doit être activé.`;
-          } finally {
-            btn.disabled = false;
-            btn.textContent = "Se connecter";
-          }
+          const name = user.value.trim();
+          attempt(name, async (c) => welcome(c, await c.authenticate(name, pass.value)));
         },
       },
     },
-    h("h1", "JellyPlayer"),
+    h("h1", add ? "Ajouter un profil" : "JellyPlayer"),
     h("label", "Serveur", url),
     h("label", "Utilisateur", user),
     h("label", "Mot de passe", pass),
     err,
     btn,
+    codeBtn,
+    back ? h("button.link", { type: "button", on: { click: () => back() } }, "Retour") : null,
   );
-  document.body.replaceChildren(h("main.login-page", form));
-  (store.userName ? pass : user).focus();
+  bareScreen("login", h("main.login-page", form), back);
+  // On a TV, typing with the remote is slow: the code comes first.
+  (native() ? codeBtn : userName ? pass : user).focus();
+}
+
+const CODE_EVERY_MS = 2500;
+
+/** Sign in without a password: this screen shows a code, a phone already signed in accepts it. */
+async function renderCode(c, back) {
+  const big = h("div.big-code", "…");
+  const note = h("p.meta", "");
+  const cancel = h("button", { type: "button", on: { click: () => back() } }, "Annuler");
+  const screen = h(
+    "main.login-page",
+    h(
+      "div.login.code",
+      h("h1", "Connexion avec un code"),
+      h("p", "Sur un téléphone déjà connecté, ouvre JellyPlayer, touche ••• en haut à droite, puis Connecter une TV, et tape ce code :"),
+      big,
+      note,
+      cancel,
+    ),
+  );
+  bareScreen("login", screen, back);
+  cancel.focus();
+  const wait = () => new Promise((r) => setTimeout(r, CODE_EVERY_MS));
+  let code = null;
+  while (screen.isConnected) {
+    try {
+      if (!code) {
+        code = await c.startCode();
+        big.textContent = showCode(code.Code);
+      }
+      await wait();
+      if (!screen.isConnected) return;
+      if (await c.codeApproved(code.Secret)) {
+        const r = await c.authenticateWithCode(code.Secret);
+        if (screen.isConnected) welcome(c, r);
+        return;
+      }
+      note.textContent = "";
+    } catch (e) {
+      if (e instanceof NotFoundError && code) code = null; // too old: another one
+      else {
+        note.textContent = e instanceof AuthError ? "Ce serveur n'accepte pas les codes : utilise le mot de passe." : e.message;
+        await wait();
+      }
+    }
+  }
+}
+
+/** Someone has just signed in on this device. */
+function welcome(c, who) {
+  const old = signedIn(store, { ...who, serverUrl: c.baseUrl, deviceId: c.deviceId });
+  if (old) new JellyfinClient({ baseUrl: old.serverUrl, deviceId: old.deviceId, token: old.token }).logout().catch(() => {});
+  save();
+  openProfile();
+}
+
+// -- profiles ----------------------------------------------------------------------------
+
+function avatar(p) {
+  const el = h("span.avatar", { style: { background: colorOf(store, p.userId) } }, initial(p.userName));
+  if (p.image) {
+    const img = h("img", { src: app.client.userImageUrl(p.userId, p.image), alt: "" });
+    img.addEventListener("error", () => img.remove()); // the letter is underneath
+    el.append(img);
+  }
+  return el;
+}
+
+/** « Qui regarde ? » — at the start when there are several people, and to change. */
+function showProfiles({ back = null } = {}) {
+  setTitle("Qui regarde ?");
+  if (!app.client) makeClient();
+  const again = () => showProfiles({ back });
+  const open = (p) => {
+    if (!p.token) return renderLogin("Reconnecte ce profil.", { userName: p.userName, back: again });
+    pick(store, p.userId);
+    save();
+    openProfile();
+  };
+  const people = store.profiles.map((p) =>
+    h("button.person", { class: p.userId === store.userId ? "last" : undefined, on: { click: () => open(p) } }, avatar(p), h("span.person-name", p.userName)));
+  bareScreen(
+    "profiles",
+    h(
+      "main.who-page",
+      h("h1", "Qui regarde ?"),
+      h(
+        "div.people",
+        people,
+        h("button.person.add", { on: { click: () => renderLogin("", { add: true, back: again }) } }, h("span.avatar", "+"), h("span.person-name", "Ajouter un profil")),
+      ),
+      back ? h("button.pill", { on: { click: () => back() } }, "Retour") : null,
+    ),
+    back,
+  );
+  (document.querySelector(".person.last") || document.querySelector(".person")).focus();
+}
+
+const changeProfile = () => showProfiles({ back: start });
+
+/** From here on, everything shown belongs to the person chosen. */
+function openProfile() {
+  homeCache = null;
+  surprise = null;
+  pendingPlay = null;
+  try {
+    sessionStorage.setItem(CHOSEN_KEY, "1");
+  } catch {
+    // private browsing: asked again after a reload
+  }
+  history.replaceState(null, "", "#/home");
+  start();
+}
+
+const alreadyChosen = () => {
+  try {
+    return sessionStorage.getItem(CHOSEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+};
+
+/** Name and picture as they are on the server now. */
+function refreshMe() {
+  const c = app.client;
+  app.admin = false;
+  c.me()
+    .then((u) => {
+      if (c !== app.client) return;
+      app.admin = !!u.Policy?.IsAdministrator;
+      const image = u.PrimaryImageTag || null;
+      if (u.Name === store.userName && image === (store.image || null)) return;
+      Object.assign(store, { userName: u.Name, image });
+      save();
+      document.querySelector(".nav.who")?.replaceChildren(avatar(store), h("span", store.userName));
+    })
+    .catch(() => {}); // the pages themselves say when the server does not answer
+}
+
+async function signOut() {
+  const c = app.client;
+  await c.logout().catch(() => {});
+  forget(store);
+  save();
+  homeCache = null;
+  surprise = null;
+  makeClient(); // late answers for the person who left are ignored
+  if (store.profiles.length) showProfiles();
+  else renderLogin("", { userName: store.userName });
+}
+
+/** Phone: accepts the code shown by a TV, for oneself or for somebody else. */
+async function connectTV() {
+  const c = app.client;
+  const code = readCode(await ask("Connecter une TV", "Tape le code affiché sur la TV.", { inputmode: "numeric", maxlength: "7", placeholder: "123 456" }));
+  if (!code) return;
+  const mine = store.profiles.filter((p) => p.token && p.serverUrl === store.serverUrl);
+  const all = app.admin ? await c.users().catch(() => []) : [];
+  const people = mine.map((p) => ({ id: p.userId, name: p.userName }));
+  for (const u of all) if (!u.Policy?.IsDisabled && !people.some((p) => p.id === u.Id)) people.push({ id: u.Id, name: u.Name });
+  let id = store.userId;
+  if (people.length > 1) {
+    id = await choose("Quel profil ouvrir sur la TV ?", people.map((p) => ({ label: p.name, value: p.id, checked: p.id === store.userId })));
+    if (!id) return;
+  }
+  const own = mine.find((p) => p.userId === id);
+  const by = own ? new JellyfinClient({ baseUrl: own.serverUrl, deviceId: own.deviceId, token: own.token, userId: own.userId }) : c;
+  try {
+    await by.approveCode(code, id);
+    toast("C'est fait : le profil s'ouvre sur la TV.");
+  } catch (e) {
+    toast(e instanceof NotFoundError ? "Ce code n'existe pas ou n'est plus valable." : e instanceof AuthError ? "Ce profil doit d'abord se reconnecter ici." : e.message);
+  }
 }
 
 // -- home --------------------------------------------------------------------------------
@@ -399,8 +601,9 @@ async function homeData() {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 10)
     .map(([g]) => g);
-  homeCache = { hero, genres: shuffle(popular).slice(0, 4) };
-  return homeCache;
+  const data = { hero, genres: shuffle(popular).slice(0, 4) };
+  if (c === app.client) homeCache = data; // not when somebody else watches by now
+  return data;
 }
 
 /** Rating, tomatoes, year, genres and age, separated by bars (banner and details). */
@@ -526,7 +729,7 @@ function heroBanner(items) {
         ].filter(Boolean),
       );
       // TV: the remote starts on « Reprendre », unless it is already somewhere.
-      if (native() && el.isConnected && document.activeElement === document.body) focusFirst(info);
+      if (native() && el.isConnected && document.activeElement === document.body && scrollY < 100) focusFirst(info);
     };
     text(p);
     draw(p);
@@ -609,10 +812,12 @@ function homeHeader() {
     const v = await choose(store.serverName || "JellyPlayer", [
       { label: "Surprends-moi", value: "surprise", note: "un film ou une série pas encore vu, au hasard" },
       { label: "Personnaliser l'accueil", value: "rows" },
+      { label: "Connecter une TV", value: "tv", note: "avec le code affiché sur la TV" },
       { label: "Actualiser", value: "refresh" },
     ]);
     if (v === "surprise") surpriseMe();
     else if (v === "rows") go("#/settings");
+    else if (v === "tv") connectTV();
     else if (v === "refresh") {
       homeCache = null;
       route();
@@ -620,7 +825,9 @@ function homeHeader() {
   };
   return h(
     "div.home-head",
-    h("a.glass.server-pill", { href: "#/settings" }, h("img", { src: "icons/icon-192.png", alt: "" }), name),
+    several(store)
+      ? h("button.glass.server-pill", { "aria-label": "Changer de profil", on: { click: changeProfile } }, avatar(store), h("span", store.userName))
+      : h("a.glass.server-pill", { href: "#/settings" }, h("img", { src: "icons/icon-192.png", alt: "" }), name),
     h("button.glass.round", { "aria-label": "Menu", on: { click: menu } }, icon),
   );
 }
@@ -1142,21 +1349,16 @@ function renderSettings() {
       h("h3", "Page d'accueil"),
       h("p.meta.small", "Choisis les rangées affichées et leur ordre."),
       homeEditor,
-      h("h3", "Compte"),
+      h("h3", "Profils"),
       h("p.meta", `${store.userName || ""} sur ${store.serverUrl}`),
-      h("div.buttons", h("button", {
-        on: {
-          click: async () => {
-            await app.client.logout().catch(() => {});
-            store.token = null;
-            save();
-            homeCache = null;
-            surprise = null;
-            setTint("");
-            renderLogin();
-          },
-        },
-      }, "Se déconnecter")),
+      h("p.meta.small", "Un profil par personne : chacun a ses reprises, ses épisodes vus et sa liste."),
+      h(
+        "div.buttons",
+        several(store) ? h("button", { on: { click: changeProfile } }, "Changer de profil") : null,
+        h("button", { on: { click: () => renderLogin("", { add: true, back: start }) } }, "Ajouter un profil"),
+        native() ? null : h("button", { on: { click: connectTV } }, "Connecter une TV"),
+        h("button", { on: { click: signOut } }, several(store) ? `Retirer ${store.userName} de cet appareil` : "Se déconnecter"),
+      ),
       native()?.versionCode ? updateLine() : null,
       h("p.meta.small", native() ? "Application TV · lecture directe du fichier original." : "Version web · ajoutez-la à l'écran d'accueil depuis le menu Partager."),
     ),
@@ -1224,6 +1426,7 @@ async function renderPlay(id) {
 // -- router --------------------------------------------------------------------------------
 
 async function route() {
+  const c = app.client;
   if (app.stopPlayback) {
     const stop = app.stopPlayback;
     app.stopPlayback = null;
@@ -1249,8 +1452,11 @@ async function route() {
     else if (name === "play") await renderPlay(arg);
     else await renderHome();
   } catch (e) {
+    // Left meanwhile for the sign-in or « Qui regarde ? », or somebody else watches by now.
+    if (c !== app.client || !page()) return;
     onError(e);
   }
+  if (c !== app.client || !page()) return;
   // On the TV's home page the banner takes the focus itself, once it is there.
   const waits = ["search", "play"].includes(name) || (native() && page().querySelector(".hero-slot"));
   if (!waits && !page().contains(document.activeElement)) focusFirst(page());
@@ -1259,8 +1465,10 @@ async function route() {
 const focusFirst = (box) => box.querySelector("button, a[href], input")?.focus({ preventScroll: true });
 
 function start() {
+  backHere = null;
   makeClient();
   shell();
+  refreshMe();
   // Back / forward (and an address typed by hand) come as popstate.
   window.onpopstate = route;
   if (!location.hash || location.hash === "#/") history.replaceState(null, "", "#/home");
@@ -1277,11 +1485,20 @@ if (native()) {
 // Android phones and tablets get the same one.
 const touchDevice = !native() && matchMedia("(pointer: coarse)").matches;
 if (isIOS() || touchDevice || new URLSearchParams(location.search).has("ios")) document.body.classList.add("ios");
+/** « Retour »; false when there is nothing to go back to. */
+function goBack() {
+  if (["login", "profiles"].includes(document.body.dataset.page)) {
+    if (!backHere) return false;
+    backHere();
+    return true;
+  }
+  return !!store.token && !!location.hash && location.hash !== "#/home" && app.back();
+}
 installNav({
   // The top bar is outside #page: the remote must reach it too.
   root: () => document.body,
   start: () => document.querySelector("#page"),
-  onBack: () => (store.token && location.hash !== "#/home" ? app.back() : false),
+  onBack: goBack,
 });
 // Android TV app: the remote's Back key comes from the native side.
 globalThis.jellyBack = () => {
@@ -1289,15 +1506,10 @@ globalThis.jellyBack = () => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     return true;
   }
-  if (location.hash && location.hash !== "#/home" && store.token) {
-    app.back();
-    return true;
-  }
-  return false;
+  return goBack();
 };
 
-if (store.serverUrl && store.token && store.userId) start();
-else {
-  makeClient();
-  renderLogin();
-}
+makeClient();
+if ((several(store) && (!store.token || !alreadyChosen())) || (store.profiles.length && !store.userId)) showProfiles();
+else if (store.serverUrl && store.token && store.userId) start();
+else renderLogin("", { userName: store.userName });

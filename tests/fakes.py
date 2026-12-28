@@ -63,6 +63,8 @@ class FakeClient:
         self.token = token
         self.user_id = user_id
         self.password = "secret"
+        self.user_name = "Sam"
+        self.user_image: str | None = None
         self.calls: list[tuple[str, Any]] = []
         self.fail_auth = False
         self.closed = False
@@ -171,6 +173,13 @@ class FakeClient:
             raise AuthError("Accès refusé (401) sur /Users/AuthenticateByName")
         self.token, self.user_id = "new-token", "u1"
         return self.token, self.user_id
+
+    def me(self) -> dict[str, Any]:
+        self._check()
+        return {"Id": self.user_id, "Name": self.user_name, "PrimaryImageTag": self.user_image}
+
+    def user_image_url(self, user_id: str, tag: str) -> str:
+        return f"{self.base_url}/UserImage?userId={user_id}&tag={tag}"
 
     def logout(self) -> None:
         self._log("logout")

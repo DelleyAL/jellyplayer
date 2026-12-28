@@ -5,6 +5,13 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- Profils (PC, téléphone, box TV 0.4.0) : un par personne, c'est-à-dire un compte Jellyfin, avec
+  ses reprises, ses vus, sa liste, sa langue et sa page d'accueil. « Qui regarde ? » s'affiche à
+  l'ouverture dès qu'il y en a deux ; le nom en haut permet de changer, sans mot de passe.
+- Connexion par code (Quick Connect) : la TV affiche un code, à taper sur un téléphone déjà
+  connecté dans ••• › Connecter une TV (ou Réglages).
+- Téléphone : la barre du bas reste petite ; toucher l'icône de la page en cours, à gauche, l'ouvre ;
+  la recherche, à droite, s'ouvre directement (masquée dans les réglages).
 - Box TV (0.3.0) : bouton « Mettre à jour » dans l'appli, quand le relais du Home Assistant
   annonce une version plus récente (fichier vérifié avant l'installation).
 - TV et téléphone : pendant le générique de fin, « Épisode suivant » lance l'épisode d'après et
@@ -61,6 +68,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   de piste audio.
 
 ### Corrigé
+- Box TV (0.4.1) : des appuis rapides sur ↑ ou ↓ ne font plus sauter la page en arrière ; un seul
+  mouvement continu suit la télécommande, et l'accueil demande beaucoup moins de travail à la box.
+- Box TV (0.4.0) : depuis la bannière, ↑ monte toujours à la barre du haut (parfois le curseur
+  passait sur le bouton voisin et y restait).
 - La piste « commentaires du réalisateur » n'est plus choisie quand le film a une autre piste
   (VF sur PC, web et TV), ni ses sous-titres.
 - PC : des réglages abîmés (`config.json` coupé) n'empêchent plus l'appli de s'ouvrir ; le

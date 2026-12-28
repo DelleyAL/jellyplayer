@@ -354,3 +354,13 @@ def test_discovery_params(client: api.JellyfinClient) -> None:
     assert client.similar("m1", limit=5) == [{"Id": "m2"}]
     assert similar.calls.last.request.url.params["limit"] == "5"
 
+
+
+@respx.mock
+def test_me_and_user_image_url() -> None:
+    respx.get("http://srv/Users/Me").mock(
+        return_value=httpx.Response(200, json={"Id": "u", "Name": "Noé"})
+    )
+    with api.JellyfinClient("http://srv", "d", "tok", "u") as c:
+        assert c.me()["Name"] == "Noé"
+        assert c.user_image_url("u", "a b") == "http://srv/UserImage?userId=u&tag=a+b"
