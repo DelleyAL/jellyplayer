@@ -274,7 +274,7 @@ class Shell(QWidget):
     def _on_views(self, views: list[Item]) -> None:
         self.views = video_libraries(views)
         for view in self.views:
-            b = self._nav_button(view.get("Name", ""))
+            b = self._nav_button(view.get("Name") or "")
             b.clicked.connect(lambda _c=False, v=view: self.open_library(v))
             b.setProperty("view_id", view.get("Id"))
         mine = self._nav_button("Ma liste")
@@ -378,7 +378,7 @@ class Shell(QWidget):
             self._show_footer("Une lecture est déjà en cours.", hide_after_ms=4000)
 
     def open_person(self, person: Item) -> None:
-        name = person.get("Name", "")
+        name = person.get("Name") or ""
         self.push(GridPage(self.session, f"Avec {name}", person_ids=[person["Id"]],
                            recursive=True, include_item_types=["Movie", "Series"]))
 
@@ -442,7 +442,7 @@ class Shell(QWidget):
 
     def open_library(self, view: Item) -> None:
         page = GridPage(
-            self.session, view.get("Name", ""), parent_id=view["Id"], **library_query(view)
+            self.session, view.get("Name") or "", parent_id=view["Id"], **library_query(view)
         )
         self._wire(page)
         self._show_root(page)
@@ -473,7 +473,7 @@ class Shell(QWidget):
             series = {"Id": item["SeriesId"], "Type": "Series", "Name": item.get("SeriesName")}
             self.push(SeriesPage(self.session, series, initial_season_id=item.get("Id")))
         elif kind in CONTAINER_TYPES:
-            self.push(GridPage(self.session, item.get("Name", ""), parent_id=item["Id"]))
+            self.push(GridPage(self.session, item.get("Name") or "", parent_id=item["Id"]))
         else:
             self.push(DetailsPage(self.session, item))
 

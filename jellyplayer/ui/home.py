@@ -237,7 +237,7 @@ class HomePage(QScrollArea):
         self.media.set_items(video_libraries(views))
         for view in video_libraries(views):
             section = self._add_section(
-                "latest", view.get("Name", ""), POSTER, with_see_all=True,
+                "latest", view.get("Name") or "", POSTER, with_see_all=True,
             )
             section.see_all.connect(lambda v=view: self.library_requested.emit(v))
             self.libraries.append((view, section))

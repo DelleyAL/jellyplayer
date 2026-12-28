@@ -45,15 +45,16 @@ def logo_ref(item: Item, max_width: int = LOGO_W * 2) -> ImageRef | None:
 
 def hero_title(item: Item) -> str:
     if item.get("Type") == "Episode":
-        return item.get("SeriesName") or item.get("Name", "")
-    return item.get("Name", "")
+        return item.get("SeriesName") or item.get("Name") or ""
+    return item.get("Name") or ""
 
 
 def hero_subtitle(item: Item) -> str:
     """Episode code and name, else the tagline."""
     if item.get("Type") == "Episode":
         code = episode_code(item)
-        return f"{code} · {item.get('Name', '')}" if code else item.get("Name", "")
+        name = item.get("Name") or ""
+        return f"{code} · {name}" if code else name
     return tagline(item)
 
 

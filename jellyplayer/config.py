@@ -7,6 +7,7 @@ The password is never stored.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import tempfile
 import uuid
@@ -15,6 +16,8 @@ from pathlib import Path
 from typing import Any
 
 from platformdirs import user_config_dir
+
+log = logging.getLogger(__name__)
 
 APP_NAME = "JellyPlayer"
 
@@ -76,9 +79,14 @@ def load(path: Path | None = None) -> Config:
         cfg = Config()
         cfg.save(path)
         return cfg
-    data = json.loads(path.read_text(encoding="utf-8"))
-    prefs = dict(DEFAULT_PREFS)
-    prefs.update(data.get("prefs") or {})
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        prefs = {**DEFAULT_PREFS, **(data.get("prefs") or {})}
+    except (ValueError, AttributeError, TypeError):
+        # Cut short (power failure) or edited by hand: start again rather than never opening.
+        log.warning("Réglages illisibles, mis de côté : %s", path)
+        os.replace(path, path.with_name(f"{path.stem}.damaged{path.suffix}"))
+        return load(path)
     cfg = Config(
         server_url=data.get("server_url", ""),
         user_id=data.get("user_id", ""),

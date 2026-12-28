@@ -299,7 +299,7 @@ class InfoPage(QScrollArea):
             code = episode_code(it)
             self.series_link.setText(f"{it['SeriesName']}" + (f" · {code}" if code else ""))
             self.series_link.setVisible(bool(it.get("SeriesId")))
-        self.title.setText(it.get("Name", ""))
+        self.title.setText(it.get("Name") or "")
         self.meta.setText(meta_line(it))
         self.tagline.setText(tagline(it))
         self.tagline.setVisible(bool(self.tagline.text()))
@@ -377,7 +377,8 @@ class InfoPage(QScrollArea):
     def _update_images(self) -> None:
         dpr = self.devicePixelRatioF() or 1.0
         pix = self.session.images.get(self._poster_ref())
-        self.poster.setPixmap(rounded_cover(pix, self.poster_size, dpr, self.item.get("Name", "")))
+        name = self.item.get("Name") or ""
+        self.poster.setPixmap(rounded_cover(pix, self.poster_size, dpr, name))
         self.body.set_pixmap(self.session.images.get(self._backdrop_ref()))
 
     def _on_image(self, key: str) -> None:
@@ -681,7 +682,7 @@ class SeriesPage(InfoPage):
             self.next_button.setText(f"▶  Reprendre {code} à {fmt_time(pos)}")
         else:
             self.next_button.setText(f"▶  Lire {code}" if code else "▶  Lire")
-        self.next_button.setToolTip(nxt.get("Name", ""))
+        self.next_button.setToolTip(nxt.get("Name") or "")
         self.next_button.show()
 
     # -- data -------------------------------------------------------------------------
