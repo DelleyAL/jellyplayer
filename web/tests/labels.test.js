@@ -164,15 +164,15 @@ const seg = (Type, start, end) => ({ Type, StartTicks: start * 1e7, EndTicks: en
 test("end credits: « Épisode suivant », up to the very end of the file", () => {
   // Breaking Bad S01E01: 58:05, credits up to the end
   const [intro, outro] = skipButtons([seg("Intro", 228, 241), seg("Outro", 3441, 3485)], 3486, true);
-  assert.deepEqual(intro, { label: "Passer le générique", start: 228, end: 241, next: false });
-  assert.deepEqual(outro, { label: "Épisode suivant", start: 3441, end: 3486, next: true });
+  assert.deepEqual(intro, { label: "Passer le générique", start: 228, end: 241, next: false, auto: false });
+  assert.deepEqual(outro, { label: "Épisode suivant", start: 3441, end: 3486, next: true, auto: false });
   // a short preview after the credits (Béryl: 20 s) is not a scene
   assert.equal(skipButtons([seg("Outro", 1300, 1399)], 1419, true)[0].next, true);
 });
 
 test("end credits: a scene after them is not missed", () => {
   const [b] = skipButtons([seg("Outro", 2100, 2308)], 2351, true); // Andor: 43 s left
-  assert.deepEqual(b, { label: "Passer le générique de fin", start: 2100, end: 2308, next: false });
+  assert.deepEqual(b, { label: "Passer le générique de fin", start: 2100, end: 2308, next: false, auto: false });
 });
 
 test("end credits: films, last episode, unknown length", () => {
@@ -181,4 +181,13 @@ test("end credits: films, last episode, unknown length", () => {
   assert.equal(skipButtons(credits, 0, true)[0].next, false);
   assert.deepEqual(skipButtons([seg("Commercial", 1, 2), seg("Preview", 3, 4)], 200, true), []);
   assert.deepEqual(skipButtons(null, 200, true), []);
+});
+
+test("opening at the very beginning: skipped by itself only after another episode", () => {
+  const auto = (list, skipIntro) => skipButtons(list, 1400, true, skipIntro).map((s) => s.auto);
+  assert.deepEqual(auto([seg("Intro", 0, 90)], true), [true]);
+  assert.deepEqual(auto([seg("Intro", 30, 120)], true), [true]);
+  assert.deepEqual(auto([seg("Intro", 31, 120)], true), [false], "a scene comes first");
+  assert.deepEqual(auto([seg("Intro", 0, 90)], false), [false], "started from its page, or resumed");
+  assert.deepEqual(auto([seg("Recap", 0, 60), seg("Outro", 5, 1399)], true), [false, false]);
 });

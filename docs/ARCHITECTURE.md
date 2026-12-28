@@ -103,6 +103,10 @@ un plugin comme Intro Skipper) ou, à défaut, les chapitres nommés « Credits 
 « Générique »… situés dans les derniers 20 % de l'épisode. Le lecteur signale l'entrée et la
 sortie de chaque zone depuis l'observateur `time-pos` de mpv.
 
+Épisode lancé depuis le précédent : une intro qui commence dans les 30 premières secondes est
+passée une fois, sans demander (`PlayRequest.skip_intro`). Sur le web et la TV, `skipButtons`
+(`web/js/labels.js`) marque ce segment `auto` et le lecteur, HTML ou natif, le passe.
+
 ## Fenêtre
 
 - La barre de l'application remplace celle de Windows (`ui/titlebar.py`) : fenêtre sans

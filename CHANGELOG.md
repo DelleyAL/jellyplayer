@@ -5,6 +5,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- PC, téléphone et TV (0.4.2) : en enchaînant deux épisodes, le générique d'ouverture placé au tout début
+  est passé tout seul (une fois ; revenir en arrière permet de le voir).
 - Profils (PC, téléphone, box TV 0.4.0) : un par personne, c'est-à-dire un compte Jellyfin, avec
   ses reprises, ses vus, sa liste, sa langue et sa page d'accueil. « Qui regarde ? » s'affiche à
   l'ouverture dès qu'il y en a deux ; le nom en haut permet de changer, sans mot de passe.

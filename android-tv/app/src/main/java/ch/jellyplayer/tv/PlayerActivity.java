@@ -660,6 +660,11 @@ public class PlayerActivity extends Activity {
 
     private void updateSkip() {
         JSONObject seg = choosing ? null : currentSegment();
+        if (seg != null && started && seg.optBoolean("auto")) {
+            seg.remove("auto"); // once: going back into the opening stays possible
+            skipSegment();
+            return;
+        }
         if (seg == null) {
             if (skip.getVisibility() == View.VISIBLE) {
                 boolean hadFocus = skip.hasFocus();

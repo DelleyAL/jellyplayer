@@ -22,7 +22,7 @@ from jellyplayer import player
 from jellyplayer.api import SUBTITLE_FORMATS, JellyfinClient, JellyfinError, ticks_to_seconds
 from jellyplayer.paths import vendor_dir, yt_dlp_name
 from jellyplayer.player import Event, ExternalSub, PlaybackState, PlayerHandle
-from jellyplayer.segments import Zone, ZoneKind, episode_zones
+from jellyplayer.segments import INTRO_AT_START, Zone, ZoneKind, episode_zones
 from jellyplayer.tracks import choose_streams, mpv_track_id, selected_jellyfin_index
 from jellyplayer.ui.labels import (
     audio_options,
@@ -62,6 +62,9 @@ class PlayRequest:
     # A YouTube trailer (`item` is then made by `trailer_request`): played through
     # yt-dlp, nothing is reported to the server.
     trailer_url: str | None = None
+    # Started from the previous episode (« Épisode suivant »): an intro at the very start
+    # of the episode is skipped without asking.
+    skip_intro: bool = False
 
 
 @dataclass
@@ -411,7 +414,7 @@ class PlaybackController(QObject):
                 handle,
                 self._play,
                 on_fullscreen=self.fullscreen_changed.emit,
-                on_zone=lambda zone: self._on_zone(req.item, zone),
+                on_zone=lambda zone: self._on_zone(req, zone),
                 on_property=self.property_changed.emit,
                 on_tracks=self._on_tracks,
             )
@@ -424,8 +427,19 @@ class PlaybackController(QObject):
             return
         self._done.emit(req.item, state)
 
-    def _on_zone(self, item: Item, zone: Zone | None) -> None:
+    def _on_zone(self, req: PlayRequest, zone: Zone | None) -> None:
         """mpv's thread: entering or leaving a zone."""
+        item = req.item
+        if (
+            zone is not None
+            and zone.kind is ZoneKind.INTRO
+            and req.skip_intro
+            and req.start == 0
+            and zone.start <= INTRO_AT_START
+        ):
+            req.skip_intro = False  # once: a later seek back into the intro stays free
+            self.skip(zone)
+            return
         if zone is not None and zone.kind is ZoneKind.CREDITS:
             self.skip_available.emit(None)
             self.credits_reached.emit(item)
@@ -504,7 +518,7 @@ class PlaybackController(QObject):
         self.failed.emit(item, message)
 
     def send_command(self, *args: str) -> None:
-        """Input for the running mpv (keys, mouse), from the UI thread, without waiting."""
+        """Input for the running mpv (keys, mouse, jumps), from any thread, without waiting."""
         if self._handle is not None:
             self._handle.command(*args)
 
