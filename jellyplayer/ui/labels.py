@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import math
 import re
 from datetime import datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from jellyplayer.api import ticks_to_seconds
@@ -73,6 +75,16 @@ LANGUAGES = {code: name for name, codes in _LANGS for code in codes}
 UNKNOWN_LANGS = {"", "und", "unk", "mis", "mul", "zxx", "none"}
 
 
+def half_up(value: float) -> int:
+    """Nearest integer, halves up as in the web app (Python's round() goes to the even one)."""
+    return math.floor(value + 0.5)
+
+
+def fmt_rating(rating: Any) -> str:
+    """'7.3' for 7.25, as in the web app."""
+    return str(Decimal(float(rating)).quantize(Decimal("0.1"), ROUND_HALF_UP))
+
+
 def fmt_time(seconds: float) -> str:
     """1:02:05 (hours always shown)."""
     s = int(seconds)
@@ -81,7 +93,7 @@ def fmt_time(seconds: float) -> str:
 
 def fmt_runtime(ticks: int | None) -> str:
     """'1 h 52 min', '47 min', '' when unknown."""
-    minutes = round(ticks_to_seconds(ticks) / 60)
+    minutes = half_up(ticks_to_seconds(ticks) / 60)
     if minutes <= 0:
         return ""
     h, m = divmod(minutes, 60)
@@ -114,13 +126,14 @@ def series_years(item: Item) -> str:
 
 def card_title(item: Item, context: str = "default") -> str:
     if item.get("Type") in PERSON_TYPES:
-        return item.get("Name", "")
+        return item.get("Name") or ""
     if item.get("Type") == "Episode":
         if context == "season":
             num = item.get("IndexNumber")
-            return f"{num}. {item.get('Name', '')}" if num is not None else item.get("Name", "")
-        return item.get("SeriesName") or item.get("Name", "")
-    return item.get("Name", "")
+            name = item.get("Name") or ""
+            return f"{num}. {name}" if num is not None else name
+        return item.get("SeriesName") or item.get("Name") or ""
+    return item.get("Name") or ""
 
 
 def card_subtitle(item: Item, context: str = "default") -> str:
@@ -131,11 +144,11 @@ def card_subtitle(item: Item, context: str = "default") -> str:
         if context == "season":
             return fmt_runtime(item.get("RunTimeTicks"))
         code = episode_code(item)
-        return f"{code} · {item.get('Name', '')}" if code else item.get("Name", "")
+        return f"{code} · {item.get('Name') or ''}" if code else (item.get("Name") or "")
     if kind == "Series":
         return series_years(item)
     if kind == "Season":
-        return item.get("SeriesName", "")
+        return item.get("SeriesName") or ""
     year = item.get("ProductionYear")
     return str(year) if year else ""
 
@@ -202,7 +215,7 @@ def clock_label(item: Item) -> str:
 
 def rating_badge(item: Item) -> str:
     rating = item.get("CommunityRating")
-    return f"{float(rating):.1f}" if rating else ""
+    return fmt_rating(rating) if rating else ""
 
 
 def ends_at(item: Item, from_seconds: float = 0.0, now: datetime | None = None) -> str:
@@ -267,7 +280,7 @@ def tint_color(rgb: Rgb) -> Rgb:
     soft = [grey + (c - grey) * 0.55 for c in rgb]
     peak = max(*soft, 1.0)
     target = min(64.0, max(44.0, peak * 0.5))
-    r, g, b = (round(c * target / peak) for c in soft)
+    r, g, b = (half_up(c * target / peak) for c in soft)
     return r, g, b
 
 
@@ -309,10 +322,10 @@ def ratings(item: Item) -> list[str]:
     out: list[str] = []
     rating = item.get("CommunityRating")
     if rating:
-        out.append(f"★ {float(rating):.1f}")
+        out.append(f"★ {fmt_rating(rating)}")
     critic = item.get("CriticRating")
     if critic is not None:
-        out.append(f"🍅 {round(float(critic))} %")
+        out.append(f"🍅 {half_up(float(critic))} %")
     return out
 
 
@@ -426,7 +439,7 @@ def _title(stream: Stream) -> str:
 def _has(text: str, words: tuple[str, ...]) -> bool:
     for w in words:
         if w in ("cc",):  # short word: whole word only
-            if w in text.replace("[", " ").replace("]", " ").replace("(", " ").split():
+            if w in re.sub(r"[\[\]()]", " ", text).split():
                 return True
         elif w in text:
             return True

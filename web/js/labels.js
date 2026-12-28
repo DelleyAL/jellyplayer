@@ -457,11 +457,11 @@ export function chooseAudio(streams, pref) {
   const audio = byType(streams, "Audio");
   if (!audio.length) return null;
   const original = audio.filter((s) => s.IsOriginal);
+  const main = audio.filter((s) => !isCommentary(s));
   let order;
   if (pref === "vf") {
-    order = [audio.filter((s) => FRENCH.has(lang(s))), audio.filter((s) => ENGLISH.has(lang(s))), original];
+    order = [main.filter((s) => FRENCH.has(lang(s))), main.filter((s) => ENGLISH.has(lang(s))), original];
   } else {
-    const main = audio.filter((s) => !isCommentary(s));
     order = [
       original,
       main.filter((s) => ASIAN_ORIGINALS.has(lang(s))),
@@ -469,7 +469,7 @@ export function chooseAudio(streams, pref) {
       main.filter((s) => !FRENCH.has(lang(s))),
     ];
   }
-  for (const c of [...order, audio]) {
+  for (const c of [...order, main, audio]) {
     const chosen = first(c);
     if (chosen) return chosen.Index;
   }
@@ -480,7 +480,7 @@ const isForced = (s) => !!s.IsForced || /forced|forcé/.test((s.Title || "").toL
 
 export function chooseSubtitle(streams, audioIndex) {
   const audio = streams.find((s) => s.Index === audioIndex);
-  const frenchSubs = byType(streams, "Subtitle").filter((s) => FRENCH.has(lang(s)));
+  const frenchSubs = byType(streams, "Subtitle").filter((s) => FRENCH.has(lang(s)) && !isCommentary(s));
   const forced = frenchSubs.filter(isForced);
   let chosen;
   if (!audio || FRENCH.has(lang(audio))) chosen = first(forced);
