@@ -9,7 +9,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   fiches, pistes et règles VF / VO ; la vidéo est copiée telle quelle par le serveur (HLS),
   seul le son est converti si besoin.
 - Appli Android TV pour la Swisscom TV box (`android-tv/`) : interface web, lecture native
-  libVLC du fichier original (Direct Play), télécommande.
+  du fichier original (Direct Play), télécommande.
+- Relais Jellyfin pour Home Assistant (`ha-addon/`) : une box TV sans Tailscale atteint un
+  serveur distant par le CM4 (`docs/swisscom-tv-pont-jellyfin.md`).
+- Box TV : menu « Image » pour choisir le lecteur vidéo ; journal de lecture (sans jeton)
+  envoyé au serveur Jellyfin.
 - Mac et Linux / Raspberry Pi CM4 : `scripts/install_unix.sh` ; sur Mac, vidéo dessinée par
   l'API de rendu de mpv (OpenGL).
 - Accueil « vivant » : bannière de titres non vus, « Parce que vous avez regardé… »,
@@ -33,6 +37,13 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   de piste audio.
 
 ### Corrigé
+- Box TV : lecture par ExoPlayer (libVLC en secours), écran noir et image figée corrigés ;
+  si aucune image n'arrive, l'appli passe seule au mode suivant et retient celui qui marche
+  par film ou par série.
+- Box TV : HEVC encodé avec 16 images B (animes) : en-tête corrigé à la volée, le décodeur de
+  la box Swisscom ne rendait aucune image.
+- Box TV : affiches visibles, page à la bonne taille, barre du haut accessible à la
+  télécommande, titre sélectionné mieux mis en évidence.
 - Double-clic sur la vidéo : passe de nouveau en plein écran.
 
 ## [0.1.0] - 2026-12-18

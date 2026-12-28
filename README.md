@@ -307,12 +307,15 @@ TV-Box 5 : Android TV 12 avec Google Play), et toute box Android TV ou Google TV
 
 - **Interface** : la version web ci-dessus, incluse dans l'appli et pilotée à la
   télécommande (flèches, OK, Retour).
-- **Lecture** : native, avec libVLC, qui lit **le fichier original** comme sur le PC : HEVC,
+- **Lecture** : native, avec ExoPlayer (et libVLC en secours), qui lit **le fichier original** comme sur le PC : HEVC,
   DTS, TrueHD, sous-titres PGS… décodés par la box, sans rien demander au serveur. Position,
   « vu » et reprise sont envoyés à Jellyfin (Direct Play), « Passer le générique » et
   l'épisode suivant fonctionnent aussi.
 - **Télécommande pendant la lecture** : OK = pause, ← / → = −10 s / +30 s, ↑ / ↓ = commandes
-  (Audio, Sous-titres), Retour = arrêter.
+  (Audio, Sous-titres, Image), Retour = arrêter. « Image » change de lecteur vidéo si un film
+  s'affiche mal ; l'appli le fait déjà seule quand aucune image n'arrive.
+- **Serveur sur un autre réseau** : relais par Home Assistant, voir
+  [docs/swisscom-tv-pont-jellyfin.md](docs/swisscom-tv-pont-jellyfin.md).
 
 **Construire l'APK** (Java 17+ et le SDK Android) :
 
