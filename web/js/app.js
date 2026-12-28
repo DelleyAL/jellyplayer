@@ -942,7 +942,7 @@ async function renderItem(id) {
   const actions = h("div.actions");
   if (playable || item.Type === "Series") {
     let fav = isFavorite(item);
-    const icon = h("span.action-icon", fav ? "♥" : "♡");
+    const icon = h("span.action-icon", fav ? "♥\uFE0E" : "♡\uFE0E");
     const btn = h("button.action", {
       class: fav ? "on" : undefined,
       on: {
@@ -953,7 +953,7 @@ async function renderItem(id) {
             return toast(e.message);
           }
           fav = !fav;
-          icon.textContent = fav ? "♥" : "♡";
+          icon.textContent = fav ? "♥\uFE0E" : "♡\uFE0E";
           btn.classList.toggle("on", fav);
           toast(fav ? "Ajouté à ma liste" : "Retiré de ma liste");
         },

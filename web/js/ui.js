@@ -110,7 +110,7 @@ export function card(item, kind, ctx, context = "default") {
     `div.art.art-${kind}`,
     h("span.placeholder", cardTitle(item, context).slice(0, 1).toUpperCase() || "?"),
     ref ? lazyImg(ctx.client.imageUrl(ref[0], ref[1], { tag: ref[2], maxHeight: k.h * 2 })) : null,
-    isFavorite(item) && kind !== "person" ? h("span.heart", { title: "Dans ma liste" }, "♥") : null,
+    isFavorite(item) && kind !== "person" ? h("span.heart", { title: "Dans ma liste" }, "♥\uFE0E") : null,
     isPlayed(item) ? h("span.badge.played", { title: "Vu" }, "✓") : null,
     unplayedCount(item) ? h("span.badge", String(unplayedCount(item))) : null,
     kind === "poster" && ratingBadge(item) ? h("span.rating", ratingBadge(item)) : null,

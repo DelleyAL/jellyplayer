@@ -8,7 +8,7 @@
     <color name="surface">#E6181B21</color>
     <color name="text">#e8eaed</color>
     <color name="muted">#9aa0a6</color>
-    <color name="accent">#00a4dc</color>
+    <color name="accent">#ffffff</color>
     <style name="PlayerButton">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">44dp</item>
