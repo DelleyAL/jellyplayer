@@ -32,6 +32,16 @@ export function isIOS() {
 
 const isIPhone = () => /iPhone|iPod/.test((globalThis.navigator || {}).userAgent || "");
 
+const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
+const speedLabel = (x) => (x === 1 ? "Normale" : `${String(x).replace(".", ",")}×`);
+const SLEEP_END = -1;
+const SLEEP_CHOICES = [0, SLEEP_END, 15, 30, 45, 60, 90];
+const sleepLabel = (x) => (x === 0 ? "Désactivé" : x === SLEEP_END ? "À la fin" : `${x} min`);
+
+// Outside of playItem: a timer started during an episode goes on during the next one.
+let sleepAt = 0; // minutes chosen, SLEEP_END for the end of the title
+let sleepDeadline = 0;
+
 /** Plays `item` (Movie / Episode). `opts`: {startSeconds, audioIndex, subtitleIndex,
  *  mediaSourceId}. `app`: {client, prefs, back(), openItem(item), replace(route)}. */
 export async function playItem(app, item, opts = {}) {
@@ -59,10 +69,11 @@ export async function playItem(app, item, opts = {}) {
   const audioBtn = h("button.pill", { on: { click: () => pickAudio() } }, "Audio");
   const subBtn = h("button.pill", { on: { click: () => pickSubtitle() } }, "Sous-titres");
   const backBtn = h("button.pill", { on: { click: () => app.back() } }, "‹ Retour");
+  const moreBtn = h("button.pill", { title: "Vitesse, minuteur", "aria-label": "Vitesse, minuteur", on: { click: () => pickMore() } }, "•••");
   const status = h("div.player-status");
   // iPhone / iPad: the system full-screen player (AirPlay, picture in picture).
   const fullBtn = h("button.pill", { title: "Plein écran", "aria-label": "Plein écran", on: { click: () => enterFull() } }, "⛶");
-  const bar = h("div.player-bar", backBtn, title, h("span.grow"), audioBtn, subBtn, isIOS() ? fullBtn : null);
+  const bar = h("div.player-bar", backBtn, title, h("span.grow"), audioBtn, subBtn, moreBtn, isIOS() ? fullBtn : null);
   const tapToPlay = h(
     "button.tap-play.hidden",
     {
@@ -93,6 +104,8 @@ export async function playItem(app, item, opts = {}) {
   const pickLabel = () => h("span.pick-value", "—");
   const audioValue = pickLabel();
   const subValue = pickLabel();
+  const speedValue = h("span.pick-value", "Normale");
+  const sleepValue = h("span.pick-value", "Désactivé");
   const info = h(
     "div.player-info",
     item.Type === "Episode" && item.SeriesName ? h("div.player-series", item.SeriesName) : null,
@@ -103,6 +116,8 @@ export async function playItem(app, item, opts = {}) {
       "div.track-picks",
       h("button.pick", { on: { click: () => pickAudio() } }, h("small", "Audio"), audioValue),
       h("button.pick", { on: { click: () => pickSubtitle() } }, h("small", "Sous-titres"), subValue),
+      h("button.pick", { on: { click: () => pickSpeed() } }, h("small", "Vitesse"), speedValue),
+      h("button.pick", { on: { click: () => pickSleep() } }, h("small", "Minuteur"), sleepValue),
     ),
     item.Overview ? h("p.overview", item.Overview) : null,
   );
@@ -260,6 +275,48 @@ export async function playItem(app, item, opts = {}) {
     }
   }
 
+  let speed = 1;
+  async function pickSpeed() {
+    const v = await choose("Vitesse de lecture", SPEEDS.map((x) => ({ label: speedLabel(x), value: x, checked: x === speed })));
+    if (!v) return;
+    speed = v;
+    video.defaultPlaybackRate = v; // kept when the stream is reloaded (other track)
+    video.playbackRate = v;
+    speedValue.textContent = speedLabel(v);
+  }
+
+  let sleepTimer = null;
+  function armSleep() {
+    clearTimeout(sleepTimer);
+    sleepValue.textContent = sleepLabel(sleepAt);
+    if (sleepAt <= 0) return;
+    sleepTimer = setTimeout(() => {
+      sleepAt = 0;
+      sleepValue.textContent = sleepLabel(0);
+      video.pause();
+      toast("Minuteur : lecture en pause. Bonne nuit !", 8000);
+    }, sleepDeadline - Date.now());
+  }
+  if (sleepAt === SLEEP_END || Date.now() >= sleepDeadline) sleepAt = 0; // from an earlier film
+  armSleep();
+  async function pickSleep() {
+    const v = await choose("Arrêter la lecture", SLEEP_CHOICES.map((x) => ({ label: sleepLabel(x), value: x, checked: x === sleepAt })));
+    if (v === undefined) return;
+    sleepAt = v;
+    sleepDeadline = Date.now() + v * 60_000;
+    armSleep();
+    if (v) toast(v === SLEEP_END ? "La lecture s'arrêtera à la fin." : `La lecture s'arrêtera dans ${v} min.`);
+  }
+
+  async function pickMore() {
+    const v = await choose("Options", [
+      { label: `Vitesse : ${speedLabel(speed)}`, value: "speed" },
+      { label: `Minuteur : ${sleepLabel(sleepAt)}`, value: "sleep" },
+    ]);
+    if (v === "speed") pickSpeed();
+    else if (v === "sleep") pickSleep();
+  }
+
   function currentSegment() {
     const t = position();
     return segments.find((s) => t >= s.start && t < s.end - 1);
@@ -280,6 +337,7 @@ export async function playItem(app, item, opts = {}) {
     if (stopped) return;
     stopped = true;
     clearInterval(timer);
+    clearTimeout(sleepTimer);
     window.removeEventListener("pagehide", stop);
     await report((b) => client.reportStopped(b));
     video.pause();
@@ -290,6 +348,7 @@ export async function playItem(app, item, opts = {}) {
 
   async function onEnded() {
     await stop();
+    if (sleepAt === SLEEP_END) return app.back();
     if (item.Type !== "Episode" || !item.SeriesId) return app.back();
     let next = null;
     try {

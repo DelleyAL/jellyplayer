@@ -35,6 +35,9 @@ interface Engine {
 
     void seekTo(long ms);
 
+    /** 1 = normal. The voices keep their pitch. */
+    void setSpeed(float speed);
+
     /** Selects the Jellyfin audio stream; false when it cannot be played. */
     boolean selectAudio(int index);
 

@@ -97,6 +97,116 @@ export const isPlayed = (item) => !!(item.UserData || {}).Played;
 export const unplayedCount = (item) => (item.UserData || {}).UnplayedItemCount || 0;
 export const resumeSeconds = (item) => ticksToSeconds((item.UserData || {}).PlaybackPositionTicks);
 
+export const isFavorite = (item) => !!(item.UserData || {}).IsFavorite;
+
+/** Short clock for the cards: 05:27, or 1:02:05 past one hour. */
+export function fmtClock(seconds) {
+  const s = Math.max(0, Math.floor(seconds || 0));
+  const h = Math.floor(s / 3600);
+  const rest = `${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`;
+  return h ? `${h}:${rest}` : rest;
+}
+
+/** « 05:27 / 23:49 » on a title already started, else "". */
+export function clockLabel(item) {
+  const at = resumeSeconds(item);
+  return at > 0 && item.RunTimeTicks ? `${fmtClock(at)} / ${fmtClock(ticksToSeconds(item.RunTimeTicks))}` : "";
+}
+
+/** « 7.6 » shown in the corner of a poster, "" when the server has no rating. */
+export const ratingBadge = (item) => (item.CommunityRating ? Number(item.CommunityRating).toFixed(1) : "");
+
+/** « Fin à 22:45 » when started now from `fromSeconds`. */
+export function endsAt(item, fromSeconds = 0, now = new Date()) {
+  const left = ticksToSeconds(item.RunTimeTicks) - fromSeconds;
+  if (!item.RunTimeTicks || left <= 0) return "";
+  const end = new Date(now.getTime() + left * 1000);
+  return `Fin à ${pad(end.getHours())}:${pad(end.getMinutes())}`;
+}
+
+/** What the file holds, in a few words: 4K, HDR, HEVC, Atmos, 5.1… */
+export function techChips(source) {
+  const streams = (source && source.MediaStreams) || [];
+  const v = streams.find((s) => s.Type === "Video");
+  const out = [];
+  if (v) {
+    const w = v.Width || 0;
+    const hgt = v.Height || 0;
+    if (w >= 3200 || hgt >= 2000) out.push("4K");
+    else if (w >= 1800 || hgt >= 1000) out.push("1080p");
+    else if (w >= 1200 || hgt >= 700) out.push("720p");
+    const range = String(v.VideoRangeType || v.VideoRange || "");
+    if (/^DOVI/i.test(range)) out.push("Dolby Vision");
+    else if (/HDR10Plus/i.test(range)) out.push("HDR10+");
+    else if (/HDR|HLG/i.test(range)) out.push("HDR");
+    const codec = { hevc: "HEVC", h264: "H.264", av1: "AV1", vp9: "VP9" }[(v.Codec || "").toLowerCase()];
+    if (codec) out.push(codec + (v.BitDepth === 10 ? " 10 bits" : ""));
+  }
+  const audio = streams.filter((s) => s.Type === "Audio");
+  if (audio.some((s) => /atmos/i.test(`${s.Profile || ""} ${s.DisplayTitle || ""}`))) out.push("Atmos");
+  const most = Math.max(0, ...audio.map((s) => s.Channels || 0));
+  if (most >= 8) out.push("7.1");
+  else if (most >= 6) out.push("5.1");
+  return out;
+}
+
+const B83 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;=?@[]^_{|}~";
+
+/** Average colour [r, g, b] of a picture, read in its BlurHash. */
+export function blurhashColor(hash) {
+  if (!hash || hash.length < 6) return null;
+  let v = 0;
+  for (const c of hash.slice(2, 6)) {
+    const d = B83.indexOf(c);
+    if (d < 0) return null;
+    v = v * 83 + d;
+  }
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+
+/** Page background from a picture's colour: same hue, softened and always dark enough
+ *  for white text. */
+export function tintColor(rgb) {
+  if (!rgb) return "";
+  const grey = (rgb[0] + rgb[1] + rgb[2]) / 3;
+  const soft = rgb.map((c) => grey + (c - grey) * 0.55);
+  const peak = Math.max(...soft, 1);
+  const target = Math.min(64, Math.max(44, peak * 0.5));
+  return `rgb(${soft.map((c) => Math.round((c * target) / peak)).join(", ")})`;
+}
+
+/** Tint of an item, from its backdrop or its poster. */
+export function itemTint(item) {
+  const all = item.ImageBlurHashes || {};
+  for (const type of ["Backdrop", "Primary", "Thumb"]) {
+    const rgb = blurhashColor(Object.values(all[type] || {})[0]);
+    if (rgb) return tintColor(rgb);
+  }
+  return "";
+}
+
+/** The rows of the home page, in their default order. */
+export const HOME_ROWS = [
+  ["resume", "Reprendre la lecture"],
+  ["nextup", "À suivre"],
+  ["media", "Mes médias"],
+  ["favorites", "Ma liste"],
+  ["latest", "Ajouts récents (films, séries)"],
+  ["because", "Parce que vous avez regardé…"],
+  ["genres", "Genres au hasard"],
+];
+
+/** Saved order and choices [{id, on}] completed with the rows added since. */
+export function homeRows(saved) {
+  const known = new Map(HOME_ROWS);
+  const rows = (Array.isArray(saved) ? saved : [])
+    .filter((r) => r && known.has(r.id))
+    .filter((r, i, all) => all.findIndex((x) => x.id === r.id) === i)
+    .map((r) => ({ id: r.id, on: r.on !== false }));
+  for (const [id] of HOME_ROWS) if (!rows.some((r) => r.id === id)) rows.push({ id, on: true });
+  return rows.map((r) => ({ ...r, label: known.get(r.id) }));
+}
+
 export function remainingLabel(item) {
   const pos = (item.UserData || {}).PlaybackPositionTicks || 0;
   const total = item.RunTimeTicks || 0;

@@ -201,6 +201,36 @@ export class JellyfinClient {
     });
   }
 
+  setFavorite(itemId, favorite) {
+    return this.request(favorite ? "POST" : "DELETE", `/UserFavoriteItems/${itemId}`, {
+      params: { userId: this.requireUser() },
+    });
+  }
+
+  /** Forgets the position: the title leaves « Reprendre la lecture », watched or not. */
+  clearResume(itemId) {
+    return this.request("POST", `/UserItems/${itemId}/UserData`, {
+      params: { userId: this.requireUser() },
+      json: { PlaybackPositionTicks: 0 },
+    });
+  }
+
+  async genres(parentId) {
+    const d = await this.request("GET", "/Genres", { params: { userId: this.requireUser(), parentId } });
+    return (d.Items || []).map((g) => g.Name);
+  }
+
+  /** Address of a poster without any text on it (TMDB, found by the server), or null. */
+  async cleanPoster(itemId) {
+    const d = await this.request("GET", `/Items/${itemId}/RemoteImages`, {
+      params: { type: "Primary", includeAllLanguages: "true", limit: 300 },
+    });
+    const clean = (d.Images || []).filter(
+      (i) => !i.Language && /^https:\/\/image\.tmdb\.org\//.test(i.Url || "") && (i.Height || 0) > (i.Width || 0),
+    );
+    return clean.length ? clean[0].Url.replace("/original/", "/w780/") : null;
+  }
+
   imageUrl(itemId, type = "Primary", { tag, maxHeight, maxWidth } = {}) {
     const url = this.url(`/Items/${itemId}/Images/${type}`, { quality: 90, tag, maxHeight, maxWidth });
     return this.imageBase ? this.imageBase + url.slice(this.baseUrl.length) : url;

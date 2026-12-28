@@ -79,6 +79,7 @@
             <Button android:id="@+id/fwd30" style="@style/PlayerButton" android:text="+30 s" />
             <Button android:id="@+id/audio" style="@style/PlayerButton" android:text="Audio" />
             <Button android:id="@+id/subs" style="@style/PlayerButton" android:text="Sous-titres" />
+            <Button android:id="@+id/options" style="@style/PlayerButton" android:text="Options" />
             <Button android:id="@+id/picture" style="@style/PlayerButton" android:text="Image" />
         </LinearLayout>
     </LinearLayout>

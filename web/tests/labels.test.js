@@ -5,6 +5,14 @@ import { test } from "node:test";
 
 import {
   audioOptions,
+  blurhashColor,
+  clockLabel,
+  endsAt,
+  homeRows,
+  HOME_ROWS,
+  ratingBadge,
+  techChips,
+  tintColor,
   chooseAudio,
   chooseStreams,
   episodeCode,
@@ -102,4 +110,39 @@ test("next episode skips specials", () => {
 test("trailers: VF first, duplicates removed", () => {
   const item = { RemoteTrailers: [{ Name: "Trailer", Url: "u1" }, { Name: "Bande-annonce VF", Url: "u2" }, { Url: "u1" }] };
   assert.deepEqual(trailers(item).map((t) => t.url), ["u2", "u1"]);
+});
+
+test("card labels: clock, rating, end time", () => {
+  const at = (s, total) => ({ RunTimeTicks: total * 1e7, UserData: { PlaybackPositionTicks: s * 1e7 } });
+  assert.equal(clockLabel(at(327, 1429)), "05:27 / 23:49");
+  assert.equal(clockLabel(at(3725, 7200)), "1:02:05 / 2:00:00");
+  assert.equal(clockLabel(at(0, 1429)), "");
+  assert.equal(ratingBadge({ CommunityRating: 7.16 }), "7.2");
+  assert.equal(ratingBadge({}), "");
+  assert.equal(endsAt({ RunTimeTicks: 5400 * 1e7 }, 1800, new Date(2026, 0, 1, 23, 30)), "Fin à 00:30");
+  assert.equal(endsAt({}), "");
+});
+
+test("file details in a few words", () => {
+  const video = { Type: "Video", Width: 3840, Height: 1600, Codec: "hevc", BitDepth: 10, VideoRangeType: "HDR10" };
+  assert.deepEqual(techChips({ MediaStreams: [video, a(1, "eng", { Channels: 8, Profile: "Dolby TrueHD + Dolby Atmos" })] }), ["4K", "HDR", "HEVC 10 bits", "Atmos", "7.1"]);
+  assert.deepEqual(techChips({ MediaStreams: [{ Type: "Video", Width: 1920, Height: 804, Codec: "h264", VideoRangeType: "SDR" }] }), ["1080p", "H.264"]);
+  assert.deepEqual(techChips(undefined), []);
+});
+
+test("page tint stays dark whatever the picture", () => {
+  assert.deepEqual(blurhashColor("L00000fQfQfQ"), [0, 0, 0]);
+  assert.equal(blurhashColor("L0"), null);
+  assert.equal(blurhashColor(undefined), null);
+  for (const rgb of [[255, 255, 255], [255, 0, 0], [0, 0, 0], [20, 90, 200]]) {
+    const parts = tintColor(rgb).match(/\d+/g).map(Number);
+    assert.ok(Math.max(...parts) <= 64, tintColor(rgb));
+  }
+});
+
+test("home rows: saved order kept, unknown dropped, new ones added", () => {
+  assert.deepEqual(homeRows(undefined).map((r) => r.id), HOME_ROWS.map(([id]) => id));
+  const rows = homeRows([{ id: "genres", on: true }, { id: "gone" }, { id: "resume", on: false }, { id: "genres" }]);
+  assert.deepEqual(rows.slice(0, 2).map((r) => [r.id, r.on]), [["genres", true], ["resume", false]]);
+  assert.equal(rows.length, HOME_ROWS.length);
 });

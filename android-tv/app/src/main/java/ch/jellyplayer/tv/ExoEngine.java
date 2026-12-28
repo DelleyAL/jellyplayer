@@ -232,6 +232,11 @@ final class ExoEngine implements Engine {
         player.seekTo(ms);
     }
 
+    @Override
+    public void setSpeed(float speed) {
+        player.setPlaybackSpeed(speed);
+    }
+
     private Group find(int type, String jellyfinType, int index) {
         List<Group> groups = new ArrayList<>();
         List<String> ids = new ArrayList<>();

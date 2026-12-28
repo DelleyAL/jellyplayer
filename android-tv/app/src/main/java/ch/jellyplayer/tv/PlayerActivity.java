@@ -85,6 +85,23 @@ public class PlayerActivity extends Activity {
     private long worksMs;
     private long sinceLogMs;
     private String modeKey = "";
+
+    private static final float[] SPEEDS = {0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
+    private static final String[] SPEED_LABELS = {"0,75×", "Normale", "1,25×", "1,5×", "1,75×", "2×"};
+    private static final int SLEEP_AT_END = -1;
+    private static final int[] SLEEP_MINUTES = {0, SLEEP_AT_END, 15, 30, 45, 60, 90};
+    private static final String[] SLEEP_LABELS =
+            {"Désactivé", "À la fin du film ou de l'épisode", "15 min", "30 min", "45 min", "1 h", "1 h 30"};
+    private int speedChoice = 1;
+    // Static: a timer started during an episode goes on during the next one.
+    private static int sleepChoice;
+    private static long sleepDeadline;
+    private final Runnable sleep = () -> {
+        sleepChoice = 0;
+        if (player != null && !player.isPaused()) player.pause();
+        Toast.makeText(this, "Minuteur : lecture en pause. Bonne nuit !", Toast.LENGTH_LONG).show();
+        showOverlay();
+    };
     private final PlayLog log = new PlayLog();
 
     private View overlay;
@@ -150,6 +167,7 @@ public class PlayerActivity extends Activity {
         playPause.setOnClickListener(v -> togglePause());
         findViewById(R.id.audio).setOnClickListener(v -> pickTrack(true));
         findViewById(R.id.subs).setOnClickListener(v -> pickTrack(false));
+        findViewById(R.id.options).setOnClickListener(v -> pickOption());
         findViewById(R.id.picture).setOnClickListener(v -> pickVideoMode());
         JSONArray all = req.optJSONArray("streams");
         for (int i = 0; all != null && i < all.length(); i++) {
@@ -164,6 +182,9 @@ public class PlayerActivity extends Activity {
         videoMode = Math.max(0, Math.min(VIDEO_SOFTWARE, getPreferences(MODE_PRIVATE).getInt(modeKey, VIDEO_EXO)));
         net.execute(log::addDevice);
         skip.setOnClickListener(v -> skipSegment());
+        long left = sleepDeadline - android.os.SystemClock.elapsedRealtime();
+        if (SLEEP_MINUTES[sleepChoice] <= 0 || left <= 0) sleepChoice = 0;
+        else ui.postDelayed(sleep, left);
 
         video = findViewById(R.id.video);
 
@@ -208,6 +229,7 @@ public class PlayerActivity extends Activity {
         }
         status.setText("Chargement…");
         player.open(start);
+        if (speedChoice != 1) player.setSpeed(SPEEDS[speedChoice]);
         showOverlay();
     }
 
@@ -266,6 +288,40 @@ public class PlayerActivity extends Activity {
                 .show();
     }
 
+    /** Speed and sleep timer. */
+    private void pickOption() {
+        menu("Options", new String[]{"Vitesse : " + SPEED_LABELS[speedChoice], "Minuteur : " + SLEEP_LABELS[sleepChoice]}, -1,
+                which -> {
+                    if (which == 0) {
+                        menu("Vitesse de lecture", SPEED_LABELS, speedChoice, v -> {
+                            speedChoice = v;
+                            if (player != null) player.setSpeed(SPEEDS[v]);
+                        });
+                    } else {
+                        menu("Arrêter la lecture", SLEEP_LABELS, sleepChoice, v -> {
+                            sleepChoice = v;
+                            ui.removeCallbacks(sleep);
+                            sleepDeadline = android.os.SystemClock.elapsedRealtime() + SLEEP_MINUTES[v] * 60_000L;
+                            if (SLEEP_MINUTES[v] > 0) ui.postDelayed(sleep, SLEEP_MINUTES[v] * 60_000L);
+                        });
+                    }
+                });
+    }
+
+    private void menu(String title, String[] labels, int checked, java.util.function.IntConsumer chosen) {
+        ui.removeCallbacks(hideOverlay);
+        AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(title)
+                .setOnDismissListener(d -> showOverlay());
+        android.content.DialogInterface.OnClickListener click = (d, which) -> {
+            d.dismiss();
+            chosen.accept(which);
+        };
+        if (checked < 0) b.setItems(labels, click);
+        else b.setSingleChoiceItems(labels, checked, click);
+        b.show();
+    }
+
     private Engine.Listener events() {
         return new Engine.Listener() {
             @Override
@@ -299,7 +355,8 @@ public class PlayerActivity extends Activity {
             @Override
             public void onEnded() {
                 ended = true;
-                finishWith(true);
+                // Timer « at the end »: do not chain with the next episode.
+                finishWith(SLEEP_MINUTES[sleepChoice] != SLEEP_AT_END);
             }
 
             @Override

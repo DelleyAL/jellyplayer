@@ -123,6 +123,11 @@ final class VlcEngine implements Engine {
         player.setTime(ms);
     }
 
+    @Override
+    public void setSpeed(float speed) {
+        player.setRate(speed);
+    }
+
     private static int[] ids(MediaPlayer.TrackDescription[] tracks) {
         if (tracks == null) return new int[0];
         int[] out = new int[tracks.length];

@@ -115,3 +115,27 @@ test("left / right stay on the same line", () => {
   assert.ok(sameLine(card, { left: 120, top: 310, width: 100, height: 150 }));
   assert.ok(!sameLine(card, { left: 900, top: 20, width: 40, height: 40 }));
 });
+
+test("favorites, forgotten position and text-free poster", async () => {
+  const calls = [];
+  const images = [
+    { Url: "https://image.tmdb.org/t/p/original/fr.jpg", Language: "fr", Height: 3000, Width: 2000 },
+    { Url: "https://elsewhere.test/x.jpg", Language: "", Height: 3000, Width: 2000 },
+    { Url: "https://image.tmdb.org/t/p/original/clean.jpg", Language: "", Height: 3000, Width: 2000 },
+  ];
+  const c = new JellyfinClient({
+    baseUrl: "http://srv", deviceId: "d", userId: "u",
+    fetchImpl: async (url, init) => {
+      calls.push([init.method, String(url), init.body]);
+      return new Response(JSON.stringify({ Images: images }));
+    },
+  });
+  await c.setFavorite("i", true);
+  await c.setFavorite("i", false);
+  await c.clearResume("i");
+  assert.deepEqual(calls.map((x) => x[0]), ["POST", "DELETE", "POST"]);
+  assert.equal(calls[0][1], "http://srv/UserFavoriteItems/i?userId=u");
+  assert.equal(calls[2][1], "http://srv/UserItems/i/UserData?userId=u");
+  assert.equal(calls[2][2], '{"PlaybackPositionTicks":0}');
+  assert.equal(await c.cleanPoster("i"), "https://image.tmdb.org/t/p/w780/clean.jpg");
+});
