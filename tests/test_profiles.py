@@ -7,10 +7,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtTest import QTest
 
 from jellyplayer import config
+from jellyplayer.ui import workers
 from jellyplayer.ui.main_window import MainWindow
 from jellyplayer.ui.playback import PlaybackController
 from jellyplayer.ui.profiles import initial
@@ -236,4 +237,22 @@ def test_remove_a_person(qapp, wait_until, tmp_path: Path, cfg_path: Path) -> No
     assert win.stack.currentWidget() is win.shell and cfg.user_id == "u1"
     win.logout()
     assert win.stack.currentWidget() is win.login and cfg.profiles == []
+    win.close()
+
+
+def test_changing_often_leaves_nothing_behind(
+    qapp, wait_until, tmp_path: Path, cfg_path: Path
+) -> None:
+    win = open_window(two_people(), Server(), tmp_path)
+
+    def widgets_after(changes: int) -> int:
+        for _ in range(changes):
+            win.open_profile("u1" if win.cfg.user_id == "u2" else "u2")
+            wait_until(lambda: workers.pending_count() == 0)
+        qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)  # done by itself in the app
+        return len(qapp.allWidgets())
+
+    win.open_profile("u2")
+    before = widgets_after(2)
+    assert widgets_after(4) <= before
     win.close()

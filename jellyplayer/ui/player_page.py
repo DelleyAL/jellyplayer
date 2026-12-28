@@ -578,6 +578,14 @@ class PlayerPage(QWidget):
 
     # -- the app's player controls ------------------------------------------------------
 
+    def dispose(self) -> None:
+        """The page is about to go: its bars are windows of their own and would stay."""
+        self._overlay_timer.stop()
+        for overlay, _wanted, _where in self._overlays():
+            if overlay is not None:
+                overlay.hide()
+                overlay.deleteLater()
+
     def _attach(self, overlay: QWidget) -> None:
         """Own the overlay by the main window (it stays above it, not in the taskbar)."""
         window = self.window()

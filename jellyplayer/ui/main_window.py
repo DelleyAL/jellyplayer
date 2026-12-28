@@ -280,6 +280,19 @@ class Shell(QWidget):
 
     # -- top bar ------------------------------------------------------------------------
 
+    def refresh_person(self) -> None:
+        """Name and picture as they are on the server now."""
+        self.session.run(self.session.client.me, self._on_me, owner=self)
+
+    def _on_me(self, user: dict[str, Any]) -> None:
+        cfg = self.session.cfg
+        name, image = user.get("Name") or "", user.get("PrimaryImageTag") or ""
+        if user.get("Id") != cfg.user_id or not name or (name, image) == (cfg.user_name, cfg.image):
+            return
+        cfg.user_name, cfg.image = name, image
+        cfg.save()
+        self.show_person()
+
     def show_person(self) -> None:
         """Name and picture of the person watching, when the PC has several."""
         cfg = self.session.cfg
@@ -921,17 +934,7 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.shell)
         self.stack.setCurrentWidget(self.shell)
         self.login_bar.hide()
-        self.session.run(client.me, self._on_me, owner=self.shell)
-
-    def _on_me(self, user: dict[str, Any]) -> None:
-        """Name and picture as they are on the server now."""
-        name, image = user.get("Name") or "", user.get("PrimaryImageTag") or ""
-        if user.get("Id") != self.cfg.user_id or not name or self.shell is None:
-            return
-        if (name, image) != (self.cfg.user_name, self.cfg.image):
-            self.cfg.user_name, self.cfg.image = name, image
-            self.cfg.save()
-            self.shell.show_person()
+        self.shell.refresh_person()
 
     def _end_session(self) -> JellyfinClient | None:
         if self.session is None:
@@ -939,6 +942,7 @@ class MainWindow(QMainWindow):
         client = self.session.client
         self.session.close()
         if self.shell is not None:
+            self.shell.player_page.dispose()
             self.stack.removeWidget(self.shell)
             self.shell.deleteLater()
         self.session, self.shell = None, None
