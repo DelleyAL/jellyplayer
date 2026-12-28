@@ -214,3 +214,14 @@ test("remote: every direction ignores what is behind", () => {
 test("languages: known in French, unknown codes kept, « und » hidden", () => {
   assert.deepEqual(["FRE", "jpn", "xyz", "und", "", null].map(L.languageName), ["Français", "Japonais", "xyz", "", "", ""]);
 });
+
+test("remote: up from the enlarged banner button reaches the bar, not its neighbour", () => {
+  const rect = (left, top, right, bottom) => ({ left, top, width: right - left, height: bottom - top });
+  const resume = rect(60, 335.3, 206, 384.2); // scaled 1.06: its middle is 0.2 px lower
+  const infos = rect(212, 337, 338, 382.6);
+  const bar = rect(173, -121, 257, -83);
+  assert.equal(directionalDistance(resume, infos, "up"), Infinity);
+  assert.equal(directionalDistance(resume, infos, "down"), Infinity);
+  assert.ok(directionalDistance(resume, bar, "up") < Infinity);
+  assert.ok(directionalDistance(resume, infos, "right") < Infinity);
+});

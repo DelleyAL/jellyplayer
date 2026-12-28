@@ -12,7 +12,9 @@ function candidates(root) {
   return [...root.querySelectorAll(FOCUSABLE)].filter(visible);
 }
 
-/** Distance from rect `a` to rect `b` going `dir`, Infinity if `b` is not that way. */
+/** Distance from rect `a` to rect `b` going `dir`, Infinity if `b` is not that way.
+ *  Up and down leave the line: a neighbour whose middle is within `a`'s height does not count
+ *  (the focused button is a little larger, so its middle is never exactly its neighbour's). */
 export function directionalDistance(a, b, dir) {
   const ac = { x: a.left + a.width / 2, y: a.top + a.height / 2 };
   const bc = { x: b.left + b.width / 2, y: b.top + b.height / 2 };
@@ -32,12 +34,12 @@ export function directionalDistance(a, b, dir) {
     case "up":
       main = a.top - (b.top + b.height);
       cross = Math.abs(ac.x - bc.x);
-      if (bc.y >= ac.y) return Infinity;
+      if (bc.y >= a.top) return Infinity;
       break;
     default:
       main = b.top - (a.top + a.height);
       cross = Math.abs(ac.x - bc.x);
-      if (bc.y <= ac.y) return Infinity;
+      if (bc.y <= a.top + a.height) return Infinity;
   }
   // Overlapping edges count as touching; sideways offset weighs more than distance so a
   // row's neighbour wins over a closer card in the next row.
