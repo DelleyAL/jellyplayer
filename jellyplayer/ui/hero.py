@@ -19,7 +19,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from jellyplayer.ui import theme
-from jellyplayer.ui.grid import draw_cover
+from jellyplayer.ui.cards import draw_cover
 from jellyplayer.ui.images import ImageRef, backdrop_ref
 from jellyplayer.ui.labels import episode_code, hero_meta, item_tint, resume_seconds, tagline
 

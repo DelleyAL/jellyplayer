@@ -13,7 +13,7 @@ from PySide6.QtGui import QColor, QPainter, QPaintEvent
 from PySide6.QtWidgets import QScrollArea, QVBoxLayout, QWidget
 
 from jellyplayer.ui import theme
-from jellyplayer.ui.grid import POSTER, THUMB, CardKind
+from jellyplayer.ui.cards import POSTER, THUMB, CardKind
 from jellyplayer.ui.hero import HeroBanner
 from jellyplayer.ui.labels import home_rows, is_played
 from jellyplayer.ui.sections import Section

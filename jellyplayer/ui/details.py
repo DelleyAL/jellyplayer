@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (
 from jellyplayer.api import JellyfinError
 from jellyplayer.tracks import choose_streams
 from jellyplayer.ui import theme
-from jellyplayer.ui.grid import (
+from jellyplayer.ui.cards import (
     PERSON,
     POSTER,
     THUMB,
