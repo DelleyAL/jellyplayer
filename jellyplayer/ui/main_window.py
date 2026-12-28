@@ -106,7 +106,7 @@ class TintBar(QFrame):
             self.color = color
             self.update()
 
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+    def paintEvent(self, event: QPaintEvent) -> None:
         QPainter(self).fillRect(event.rect(), self.color or QColor(theme.BG))
 
 
@@ -981,7 +981,7 @@ class MainWindow(QMainWindow):
             user_name=self.cfg.user_name,
         )
 
-    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if (
             event.type() == QEvent.Type.MouseButtonPress
             and isinstance(event, QMouseEvent)
@@ -1000,25 +1000,25 @@ class MainWindow(QMainWindow):
 
     # -- own title bar ----------------------------------------------------------------------
 
-    def nativeEvent(self, event_type: Any, message: Any) -> Any:  # noqa: N802
+    def nativeEvent(self, event_type: Any, message: Any) -> Any:
         if sys.platform == "win32" and bytes(event_type) == b"windows_generic_MSG":
             result = handle_native_event(self, int(message))
             if result is not None:
                 return True, result
         return super().nativeEvent(event_type, message)
 
-    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
+    def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
         apply_native_styles(self)
 
-    def changeEvent(self, event: QEvent) -> None:  # noqa: N802
+    def changeEvent(self, event: QEvent) -> None:
         super().changeEvent(event)
         if event.type() == QEvent.Type.WindowStateChange:
             apply_native_styles(self)  # Qt drops them when leaving fullscreen
             for controls in self.findChildren(WindowControls):
                 controls.sync()
 
-    def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+    def closeEvent(self, event: QCloseEvent) -> None:
         if self.session is not None:
             self.session.close()  # closes mpv and sends the final position
         super().closeEvent(event)

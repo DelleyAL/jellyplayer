@@ -174,7 +174,7 @@ class ItemsModel(QAbstractListModel):
 
     # -- Qt model API -------------------------------------------------------------------
 
-    def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008, N802
+    def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
         return 0 if parent.isValid() else len(self._items)
 
     def data(self, index: QModelIndex | QPersistentModelIndex, role: int = 0) -> Any:
@@ -361,7 +361,7 @@ class CardDelegate(QStyledItemDelegate):
         super().__init__(parent)
         self.kind = kind
 
-    def sizeHint(self, option: QStyleOptionViewItem, index: Any) -> QSize:  # noqa: N802
+    def sizeHint(self, option: QStyleOptionViewItem, index: Any) -> QSize:
         return self.kind.size
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: Any) -> None:
@@ -536,7 +536,7 @@ class CardView(QListView):
     def hover_amount(self, row: int) -> float:
         return self._hover.get(row, 0.0)
 
-    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
         index = self.indexAt(event.position().toPoint())
         self._set_hover_row(index.row() if index.isValid() else -1)
         super().mouseMoveEvent(event)
@@ -573,7 +573,7 @@ class CardView(QListView):
         if settled and not getattr(model, "fading", False):
             self._frame.stop()
 
-    def leaveEvent(self, event: QEvent) -> None:  # noqa: N802
+    def leaveEvent(self, event: QEvent) -> None:
         self._set_hover_row(-1)
         super().leaveEvent(event)
 
@@ -582,13 +582,13 @@ class CardView(QListView):
         if item:
             self.item_activated.emit(item)
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+    def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.currentIndex().isValid():
             self._emit_item(self.currentIndex())
             return
         super().keyPressEvent(event)
 
-    def contextMenuEvent(self, event: QContextMenuEvent) -> None:  # noqa: N802
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:
         """Right click: the menu is made by the first parent that knows how (the shell)."""
         item = self.indexAt(event.pos()).data(ITEM_ROLE)
         parent = self.parentWidget()
@@ -599,7 +599,7 @@ class CardView(QListView):
                 return
             parent = parent.parentWidget()
 
-    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802
+    def wheelEvent(self, event: QWheelEvent) -> None:
         if self.horizontal:
             # The vertical wheel always scrolls the page; a row only scrolls sideways with
             # a horizontal wheel / touchpad swipe, Shift+wheel or its ‹ › arrows.
@@ -679,7 +679,7 @@ class CardView(QListView):
         rows = math.ceil(self.model().rowCount() / self.columns()) if self.model() else 0
         self.setFixedHeight(max(1, rows) * self.gridSize().height() + 8)
 
-    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+    def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         if self.expanding:
             self._fit_height()

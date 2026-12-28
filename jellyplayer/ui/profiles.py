@@ -163,7 +163,7 @@ class ProfilesPage(QWidget):
         self.buttons.append(b)
         return b
 
-    def keyPressEvent(self, event: Any) -> None:  # noqa: N802
+    def keyPressEvent(self, event: Any) -> None:
         focused = self.focusWidget()
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and focused in self.buttons:
             focused.click()

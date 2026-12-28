@@ -31,10 +31,10 @@ def test_system_follows_color_scheme(qapp, monkeypatch):
     scheme = {"value": Qt.ColorScheme.Light}
 
     class Hints:
-        def colorScheme(self):  # noqa: N802
+        def colorScheme(self):
             return scheme["value"]
 
-        class colorSchemeChanged:  # noqa: N801
+        class colorSchemeChanged:
             @staticmethod
             def connect(_slot):
                 pass

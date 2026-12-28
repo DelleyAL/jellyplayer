@@ -109,7 +109,7 @@ def toggle_maximized(window: QWidget) -> None:
 class _CaptionFilter(QObject):
     """Drag the bar (or a label in it) to move the window; double-click to maximize."""
 
-    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         if not isinstance(event, QMouseEvent) or event.button() != Qt.MouseButton.LeftButton:
             return False
         widget = obj if isinstance(obj, QWidget) else None

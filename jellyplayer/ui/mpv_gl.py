@@ -134,7 +134,7 @@ class MpvGlCanvas(QOpenGLWidget):
         self._detached.set()
         self.update()
 
-    def paintGL(self) -> None:  # noqa: N802
+    def paintGL(self) -> None:
         ctx = self._ctx
         funcs = self.context().functions()
         if ctx is None:

@@ -21,16 +21,16 @@ class FakeUser32:
                  ) -> None:
         self.zoomed, self.dpi, self.origin = zoomed, dpi, origin
 
-    def IsZoomed(self, _hwnd: Any) -> bool:  # noqa: N802
+    def IsZoomed(self, _hwnd: Any) -> bool:
         return self.zoomed
 
-    def GetDpiForWindow(self, _hwnd: Any) -> int:  # noqa: N802
+    def GetDpiForWindow(self, _hwnd: Any) -> int:
         return self.dpi
 
-    def GetSystemMetricsForDpi(self, metric: int, _dpi: int) -> int:  # noqa: N802
+    def GetSystemMetricsForDpi(self, metric: int, _dpi: int) -> int:
         return {tb.SM_CXPADDEDBORDER: 4, tb.SM_CXSIZEFRAME: 3, tb.SM_CYSIZEFRAME: 5}[metric]
 
-    def GetWindowRect(self, _hwnd: Any, ref: Any) -> None:  # noqa: N802
+    def GetWindowRect(self, _hwnd: Any, ref: Any) -> None:
         x, y = self.origin
         rect = ref._obj
         rect.left, rect.top, rect.right, rect.bottom = x, y, x + 800, y + 600

@@ -242,25 +242,25 @@ class HeroBanner(QWidget):
         self.tint_changed.emit(self.tint)
         self.update()
 
-    def enterEvent(self, event: QEnterEvent) -> None:  # noqa: N802
+    def enterEvent(self, event: QEnterEvent) -> None:
         self._timer.stop()
         super().enterEvent(event)
 
-    def leaveEvent(self, event: Any) -> None:  # noqa: N802
+    def leaveEvent(self, event: Any) -> None:
         if len(self.items) > 1:
             self._timer.start()
         super().leaveEvent(event)
 
-    def hideEvent(self, event: Any) -> None:  # noqa: N802
+    def hideEvent(self, event: Any) -> None:
         self._timer.stop()  # no banner turning behind another page or the player
         super().hideEvent(event)
 
-    def showEvent(self, event: Any) -> None:  # noqa: N802
+    def showEvent(self, event: Any) -> None:
         if len(self.items) > 1 and not self.underMouse():
             self._timer.start()
         super().showEvent(event)
 
-    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+    def resizeEvent(self, event: QResizeEvent) -> None:
         # 16:9 backdrops: about 40 % of the width, but never taller than 560 px.
         self.setFixedHeight(max(360, min(560, int(event.size().width() * 0.42))))
         super().resizeEvent(event)
@@ -274,7 +274,7 @@ class HeroBanner(QWidget):
         y = self.height() - 48 - DOT
         return [QRectF(x + i * (DOT + DOT_GAP), y, DOT, DOT) for i in range(n)]
 
-    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+    def mousePressEvent(self, event: QMouseEvent) -> None:
         pos = event.position()
         for i, rect in enumerate(self._dot_rects()):
             if rect.adjusted(-5, -5, 5, 5).contains(pos):
@@ -287,7 +287,7 @@ class HeroBanner(QWidget):
     def _backdrop(self, index: int) -> QPixmap | None:
         return self.images.get(backdrop_ref(self.items[index], 1920))
 
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+    def paintEvent(self, event: QPaintEvent) -> None:
         p = QPainter(self)
         p.setRenderHints(
             QPainter.RenderHint.SmoothPixmapTransform | QPainter.RenderHint.Antialiasing

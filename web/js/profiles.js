@@ -9,9 +9,9 @@
 const DEVICE_PREFS = ["videoMode"];
 const DEFAULT_PREFS = { lang: "vf", subtitles: "auto", videoMode: -1 };
 const IDENTITY = ["userId", "userName", "token", "serverUrl", "deviceId", "image"];
-export const COLORS = ["#1e88c9", "#d9534f", "#3a9d5d", "#8e5bd0", "#d98a1f", "#c2478f", "#2aa3a3", "#6b7785"];
+const COLORS = ["#1e88c9", "#d9534f", "#3a9d5d", "#8e5bd0", "#d98a1f", "#c2478f", "#2aa3a3", "#6b7785"];
 
-export const newId = () =>
+const newId = () =>
   globalThis.crypto?.randomUUID ? crypto.randomUUID().replace(/-/g, "") : String(Math.random()).slice(2);
 
 const find = (s, userId) => s.profiles.find((p) => p.userId === userId);

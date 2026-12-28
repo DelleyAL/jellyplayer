@@ -24,7 +24,7 @@ line-length = 100
 extend-exclude = ["vendor", "docs"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "RUF100"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

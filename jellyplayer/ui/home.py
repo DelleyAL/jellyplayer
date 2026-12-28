@@ -136,7 +136,7 @@ class TintedBody(QWidget):
             self.color = color
             self.update()
 
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+    def paintEvent(self, event: QPaintEvent) -> None:
         QPainter(self).fillRect(event.rect(), self.color or QColor(theme.BG))
 
 

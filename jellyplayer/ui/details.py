@@ -101,7 +101,7 @@ class Backdrop(QWidget):
         self._pix = pix
         self.update()
 
-    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+    def paintEvent(self, event: QPaintEvent) -> None:
         p = QPainter(self)
         bg = theme.page_color(self.tint)
         p.fillRect(self.rect(), bg)
@@ -334,7 +334,7 @@ class InfoPage(QScrollArea):
             if label.isVisibleTo(self) and label.width() > 0:
                 label.setMinimumHeight(label.heightForWidth(label.width()))
 
-    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+    def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         QTimer.singleShot(0, self._fit_labels)  # once the labels have their new width
 
