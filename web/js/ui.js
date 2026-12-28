@@ -208,3 +208,35 @@ export function choose(title, options) {
     (overlay.querySelector(".menu-item.checked") || overlay.querySelector(".menu-item"))?.focus();
   });
 }
+
+/** A modal question with one line to type; resolves with the text, or undefined. */
+export function ask(title, text, attrs = {}) {
+  return new Promise((resolve) => {
+    const prev = document.activeElement;
+    const close = (v) => {
+      overlay.remove();
+      document.removeEventListener("keydown", onKey, true);
+      prev?.focus?.();
+      resolve(v);
+    };
+    const onKey = (ev) => {
+      if (ev.key !== "Escape" && ev.key !== "GoBack") return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      close(undefined);
+    };
+    const input = h("input", { type: "text", autocomplete: "off", ...attrs });
+    const form = h(
+      "form.menu.ask",
+      { novalidate: true, on: { submit: (ev) => { ev.preventDefault(); if (input.value.trim()) close(input.value); } } },
+      h("h3", title),
+      h("p", text),
+      input,
+      h("div.buttons", h("button.primary", { type: "submit" }, "Valider"), h("button", { type: "button", on: { click: () => close(undefined) } }, "Annuler")),
+    );
+    const overlay = h("div.modal", { on: { click: (ev) => ev.target === overlay && close(undefined) } }, form);
+    document.addEventListener("keydown", onKey, true);
+    document.body.append(overlay);
+    input.focus();
+  });
+}

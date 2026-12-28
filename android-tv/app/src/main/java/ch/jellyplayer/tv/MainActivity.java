@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
     private static final int INSTALL_PERMISSION_REQUEST = 2;
 
     private static final String IMAGES = "/jf";
-    private static final Pattern IMAGE_PATH = Pattern.compile("/Items/[^/]+/Images/[A-Za-z]+");
+    private static final Pattern IMAGE_PATH = Pattern.compile("/Items/[^/]+/Images/[A-Za-z]+|/UserImage");
     private static final long IMAGE_CACHE_BYTES = 200L * 1024 * 1024;
 
     private WebView web;

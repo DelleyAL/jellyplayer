@@ -36,8 +36,37 @@ test("login stores token and user, never the password", async () => {
   const f = fakeFetch([{ status: 200, body: { AccessToken: "T", User: { Id: "U", Name: "alr" } } }]);
   const c = new JellyfinClient({ baseUrl: "http://srv", deviceId: "d", fetchImpl: f });
   const r = await c.authenticate("alr", "pw");
-  assert.deepEqual(r, { token: "T", userId: "U", userName: "alr" });
+  assert.deepEqual(r, { token: "T", userId: "U", userName: "alr", image: null });
   assert.deepEqual(JSON.parse(f.calls[0].init.body), { Username: "alr", Pw: "pw" });
+});
+
+test("quick connect: a code here, approved elsewhere", async () => {
+  const f = fakeFetch([
+    { status: 200, body: { Code: "123456", Secret: "S" } },
+    { status: 200, body: { Authenticated: false } },
+    { status: 200, body: { AccessToken: "T", User: { Id: "U", Name: "Noé", PrimaryImageTag: "p" } } },
+    { status: 200, body: true },
+  ]);
+  const c = new JellyfinClient({ baseUrl: "http://srv", deviceId: "d", fetchImpl: f });
+  assert.equal((await c.startCode()).Code, "123456");
+  assert.equal(await c.codeApproved("S"), false);
+  assert.deepEqual(await c.authenticateWithCode("S"), { token: "T", userId: "U", userName: "Noé", image: "p" });
+  assert.equal(c.token, "T");
+  await c.approveCode("654321", "V");
+  assert.deepEqual(f.calls.map((x) => [x.init.method, x.url.replace("http://srv", "")]), [
+    ["POST", "/QuickConnect/Initiate"],
+    ["GET", "/QuickConnect/Connect?secret=S"],
+    ["POST", "/Users/AuthenticateWithQuickConnect"],
+    ["POST", "/QuickConnect/Authorize?code=654321&userId=V"],
+  ]);
+  assert.deepEqual(JSON.parse(f.calls[2].init.body), { Secret: "S" });
+});
+
+test("profile picture: through the app on TV, never with a token", () => {
+  const c = new JellyfinClient({ baseUrl: "http://srv", deviceId: "d", token: "secret" });
+  assert.equal(c.userImageUrl("U", "p"), "http://srv/UserImage?userId=U&tag=p");
+  c.imageBase = "https://app/img";
+  assert.equal(c.userImageUrl("U", "p"), "https://app/img/UserImage?userId=U&tag=p");
 });
 
 test("401 raises AuthError", async () => {
