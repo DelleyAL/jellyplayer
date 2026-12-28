@@ -36,6 +36,7 @@ import java.util.concurrent.Executors;
 public class PlayerActivity extends Activity {
     static final String EXTRA_REQUEST = "request";
     static final String EXTRA_ENDED = "ended";
+    static final String EXTRA_NEXT = "next";
     static final String EXTRA_ITEM_ID = "itemId";
 
     private static final long PROGRESS_EVERY_MS = 10_000;
@@ -88,6 +89,7 @@ public class PlayerActivity extends Activity {
     private boolean started;
     private boolean ended;
     private boolean stopped;
+    private boolean watched; // left during the end credits
     private int videoMode;
     private int chosenMode = VIDEO_AUTO; // in the app's settings
     private boolean firstOverlay = true;
@@ -436,8 +438,10 @@ public class PlayerActivity extends Activity {
 
     private void report(String path) {
         if (playSessionId == null || stopped && !path.endsWith("Stopped")) return;
+        // The end of the film: Jellyfin marks it as watched, as the PC app does.
+        long position = watched && player != null ? player.durationMs() : positionMs();
         JSONObject body = Jellyfin.body(itemId, mediaSourceId, playSessionId,
-                positionMs() * (Jellyfin.TICKS_PER_SECOND / 1000), player != null && player.isPaused(),
+                position * (Jellyfin.TICKS_PER_SECOND / 1000), player != null && player.isPaused(),
                 audioIndex, subtitleIndex);
         net.execute(() -> jf.report(path, body));
     }
@@ -642,7 +646,7 @@ public class PlayerActivity extends Activity {
                 .show();
     }
 
-    // -- « Passer le générique » (Intro Skipper segments, sent by the page) ----------------
+    // -- « Passer le générique », « Épisode suivant » (Intro Skipper segments, sent by the page) --
 
     private JSONObject currentSegment() {
         JSONArray segs = req.optJSONArray("segments");
@@ -674,6 +678,11 @@ public class PlayerActivity extends Activity {
     private void skipSegment() {
         JSONObject seg = currentSegment();
         if (seg == null) return;
+        if (seg.optBoolean("next")) {
+            watched = true;
+            finishWith(true);
+            return;
+        }
         player.seekTo((long) (seg.optDouble("end") * 1000));
         report("/Sessions/Playing/Progress");
     }
@@ -772,6 +781,7 @@ public class PlayerActivity extends Activity {
         stopped = true;
         Intent data = new Intent();
         data.putExtra(EXTRA_ENDED, reachedEnd);
+        data.putExtra(EXTRA_NEXT, watched);
         data.putExtra(EXTRA_ITEM_ID, itemId);
         setResult(RESULT_OK, data);
         finish();

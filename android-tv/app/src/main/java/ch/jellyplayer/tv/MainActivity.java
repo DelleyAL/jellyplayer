@@ -2,11 +2,14 @@ package ch.jellyplayer.tv;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.net.Uri;
 import android.net.http.HttpResponseCache;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.view.KeyEvent;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
@@ -19,6 +22,7 @@ import android.webkit.WebViewClient;
 import androidx.webkit.WebViewAssetLoader;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayInputStream;
@@ -38,6 +42,7 @@ import java.util.regex.Pattern;
 public class MainActivity extends Activity {
     static final String ORIGIN = "https://appassets.androidplatform.net";
     private static final int PLAY_REQUEST = 1;
+    private static final int INSTALL_PERMISSION_REQUEST = 2;
 
     private static final String IMAGES = "/jf";
     private static final Pattern IMAGE_PATH = Pattern.compile("/Items/[^/]+/Images/[A-Za-z]+");
@@ -45,6 +50,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private volatile String server = "";
+    private String[] update; // {address, checksum} waiting for the permission to install
 
     @SuppressLint({"SetJavaScriptEnabled", "JavascriptInterface"})
     @Override
@@ -152,17 +158,60 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == INSTALL_PERMISSION_REQUEST && update != null) {
+            if (mayInstall()) download();
+            else tellUpdate(Updater.FAILED, 0, "Il faut autoriser JellyPlayer à installer des applis.");
+        }
         if (requestCode != PLAY_REQUEST) return;
         boolean ended = data != null && data.getBooleanExtra(PlayerActivity.EXTRA_ENDED, false);
         String itemId = data != null ? data.getStringExtra(PlayerActivity.EXTRA_ITEM_ID) : null;
         JSONObject result = new JSONObject();
         try {
             result.put("ended", ended);
+            result.put("next", data != null && data.getBooleanExtra(PlayerActivity.EXTRA_NEXT, false));
             result.put("itemId", itemId);
         } catch (Exception ignored) {
             // cannot happen with these values
         }
         web.evaluateJavascript("window.jellyNativeDone && jellyNativeDone(" + result + ")", null);
+    }
+
+    // -- « Mettre à jour » -----------------------------------------------------------------------
+
+    private boolean mayInstall() {
+        return Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls();
+    }
+
+    private void startUpdate() {
+        if (mayInstall()) {
+            download();
+            return;
+        }
+        tellUpdate("permission", 0, "");
+        try {
+            startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName())), INSTALL_PERMISSION_REQUEST);
+        } catch (ActivityNotFoundException e) {
+            tellUpdate(Updater.FAILED, 0, "Dans les réglages de la box, autorise JellyPlayer à installer des applis inconnues.");
+        }
+    }
+
+    private void download() {
+        String[] u = update;
+        update = null;
+        new Thread(() -> Updater.run(getApplicationContext(), u[0], u[1],
+                (state, percent, message) -> runOnUiThread(() -> tellUpdate(state, percent, message))), "update").start();
+    }
+
+    private void tellUpdate(String state, int percent, String message) {
+        if (isDestroyed()) return;
+        JSONObject step = new JSONObject();
+        try {
+            step.put("state", state).put("percent", percent).put("message", message);
+        } catch (JSONException ignored) {
+            // cannot happen with these values
+        }
+        web.evaluateJavascript("window.jellyUpdate && jellyUpdate(" + step + ")", null);
     }
 
     @Override
@@ -185,6 +234,25 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setServer(String url) {
             server = url == null ? "" : url.replaceAll("/+$", "");
+        }
+
+        @JavascriptInterface
+        public int versionCode() {
+            return BuildConfig.VERSION_CODE;
+        }
+
+        @JavascriptInterface
+        public String versionName() {
+            return BuildConfig.VERSION_NAME;
+        }
+
+        /** Steps come back through {@code jellyUpdate(...)}. */
+        @JavascriptInterface
+        public void installUpdate(String address, String sha256) {
+            runOnUiThread(() -> {
+                update = new String[]{address, sha256};
+                startUpdate();
+            });
         }
 
         /** Names of the video players, for the settings page. */

@@ -9,10 +9,13 @@ import {
   chooseStreams,
   episodeCode,
   isImageSubtitle,
+  isPlayed,
   metaLine,
   nextEpisode,
   playbackTitle,
   previewPictures,
+  resumeSeconds,
+  skipButtons,
   subtitleOptions,
 } from "./labels.js";
 import { buildProfile, playMethod, probeCodecs } from "./profile.js";
@@ -20,7 +23,6 @@ import { choose, h, setTitle, toast } from "./ui.js";
 
 const PROGRESS_EVERY_MS = 10_000;
 const NEXT_COUNTDOWN_S = 10;
-const SKIP_TYPES = { Intro: "Passer le générique", Recap: "Passer le récap", Outro: "Passer le générique de fin" };
 
 export const native = () => globalThis.JellyNative || null;
 
@@ -64,6 +66,7 @@ export async function playItem(app, item, opts = {}) {
   let timer = null;
   let stopped = false;
   let segments = [];
+  let nextUp = null; // the episode after this one
 
   const title = h("div.player-title", playbackTitle(item));
   const skipBtn = h("button.skip.hidden", { on: { click: () => skip() } });
@@ -325,22 +328,30 @@ export async function playItem(app, item, opts = {}) {
 
   function skip() {
     const seg = currentSegment();
-    if (seg) video.currentTime = seg.end;
+    if (seg?.next) playNext();
+    else if (seg) video.currentTime = seg.end;
   }
 
   function updateSkip() {
     const seg = currentSegment();
     skipBtn.classList.toggle("hidden", !seg);
-    if (seg) skipBtn.textContent = SKIP_TYPES[seg.type] + " ›";
+    if (seg) skipBtn.textContent = seg.label + " ›";
   }
 
-  async function stop() {
+  /** From the end credits: this episode counts as watched, as on the PC. */
+  async function playNext() {
+    const next = nextUp;
+    await stop({ watched: true });
+    goNext(app, next);
+  }
+
+  async function stop({ watched } = {}) {
     if (stopped) return;
     stopped = true;
     clearInterval(timer);
     clearTimeout(sleepTimer);
     window.removeEventListener("pagehide", stop);
-    await report((b) => client.reportStopped(b));
+    await report((b) => client.reportStopped(watched ? { ...b, positionTicks: item.RunTimeTicks || b.positionTicks } : b));
     video.pause();
     video.removeAttribute("src");
     video.load();
@@ -350,13 +361,7 @@ export async function playItem(app, item, opts = {}) {
   async function onEnded() {
     await stop();
     if (sleepAt === SLEEP_END) return app.back();
-    if (item.Type !== "Episode" || !item.SeriesId) return app.back();
-    let next = null;
-    try {
-      next = nextEpisode(await client.episodes(item.SeriesId), item.Id);
-    } catch {
-      /* no next episode */
-    }
+    const next = nextUp || (await findNext(client, item));
     if (!next) return app.back();
     offerNext(app, next, root);
   }
@@ -400,26 +405,32 @@ export async function playItem(app, item, opts = {}) {
     report((b) => client.reportStart(b));
     timer = setInterval(() => report((b) => client.reportProgress(b)), PROGRESS_EVERY_MS);
     video.focus();
-    client
-      .mediaSegments(item.Id)
-      .then((list) => {
-        segments = list
-          .filter((s) => SKIP_TYPES[s.Type])
-          .map((s) => ({ type: s.Type, start: ticksToSeconds(s.StartTicks), end: ticksToSeconds(s.EndTicks) }));
-      })
-      .catch(() => {});
+    Promise.all([client.mediaSegments(item.Id).catch(() => []), findNext(client, item)]).then(([list, next]) => {
+      nextUp = next;
+      segments = skipButtons(list, ticksToSeconds(item.RunTimeTicks), !!next);
+    });
   } catch (e) {
     status.textContent = e.message;
   }
   return stop;
 }
 
+/** The episode after this one; null for a film, the last episode or without an answer. */
+async function findNext(client, item) {
+  if (item.Type !== "Episode" || !item.SeriesId) return null;
+  return nextEpisode(await client.episodes(item.SeriesId).catch(() => []), item.Id);
+}
+
+/** Where it was left, or from the start when it was already watched (as on the PC). */
+const goNext = (app, next) =>
+  app.replace(`#/play/${next.Id}`, { startSeconds: isPlayed(next) ? 0 : resumeSeconds(next) });
+
 function offerNext(app, next, root) {
   let left = NEXT_COUNTDOWN_S;
   const label = h("span", `Épisode suivant dans ${left} s`);
   const go = () => {
     clearInterval(t);
-    app.replace(`#/play/${next.Id}`);
+    goNext(app, next);
   };
   const cancel = () => {
     clearInterval(t);
@@ -449,7 +460,7 @@ async function playNative(app, item, opts) {
   if (opts.audioIndex !== undefined) audioIndex = opts.audioIndex;
   if (opts.subtitleIndex !== undefined) subtitleIndex = opts.subtitleIndex;
   const mediaSourceId = opts.mediaSourceId || full.MediaSources?.[0]?.Id;
-  const segments = await client.mediaSegments(item.Id).catch(() => []);
+  const [segments, next] = await Promise.all([client.mediaSegments(item.Id).catch(() => []), findNext(client, full)]);
   native().play(
     JSON.stringify({
       server: client.baseUrl,
@@ -469,16 +480,14 @@ async function playNative(app, item, opts) {
       // French track names for the native menus (same as the PC app)
       audio: audioOptions(full.MediaSources?.[0] || {}),
       subtitles: subtitleOptions(full.MediaSources?.[0] || {}),
-      segments: segments
-        .filter((s) => SKIP_TYPES[s.Type])
-        .map((s) => ({ label: SKIP_TYPES[s.Type], start: ticksToSeconds(s.StartTicks), end: ticksToSeconds(s.EndTicks) })),
+      segments: skipButtons(segments, ticksToSeconds(full.RunTimeTicks), !!next),
     }),
   );
-  // The native player calls window.jellyNativeDone({itemId, ended}) when it closes.
+  // The native player calls window.jellyNativeDone({itemId, ended, next}) when it closes;
+  // `next`: « Épisode suivant » was pressed, no countdown needed.
   globalThis.jellyNativeDone = async (result) => {
-    if (!result || !result.ended || full.Type !== "Episode" || !full.SeriesId) return app.back();
-    const next = nextEpisode(await client.episodes(full.SeriesId).catch(() => []), full.Id);
-    if (!next) return app.back();
+    if (!result || !result.ended || !next) return app.back();
+    if (result.next) return goNext(app, next);
     offerNext(app, next, document.querySelector("#page"));
   };
   return () => {};

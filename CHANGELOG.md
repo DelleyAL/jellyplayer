@@ -5,6 +5,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- Box TV (0.3.0) : bouton « Mettre à jour » dans l'appli, quand le relais du Home Assistant
+  annonce une version plus récente (fichier vérifié avant l'installation).
+- TV et téléphone : pendant le générique de fin, « Épisode suivant » lance l'épisode d'après et
+  marque celui-ci comme vu ; « Passer le générique de fin » reste quand une scène suit.
+- Appli téléphone hébergée par le module « Jellyfin Relay » du Home Assistant (1.1.0) ;
+  `scripts/publish_home.py` envoie l'appli téléphone et l'appli TV.
 - Nouvelle présentation sur toutes les applis (téléphone, iPad, TV, PC), inspirée de VidHub :
   fond teinté par la couleur du film, bannière, « Reprendre la lecture » avec le temps et un
   bouton lecture, « Mes médias », notes sur les affiches ; barre flottante sur téléphone.

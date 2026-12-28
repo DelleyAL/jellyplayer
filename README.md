@@ -296,7 +296,16 @@ réencoder la vidéo : l'appli ne les choisit jamais d'elle-même et prévient a
 **Affiches sans texte.** Sur téléphone, la bannière utilise les affiches sans titre de TMDB :
 l'appareil les télécharge directement depuis `image.tmdb.org`.
 
-**Héberger la page** (une fois, sur le serveur, à côté de Jellyfin) :
+**Fin d'un épisode.** Pendant le générique, le bouton devient « Épisode suivant » (téléphone et TV) ;
+l'épisode quitté compte comme vu. S'il reste plus de 30 s après le générique, il y a une scène à
+voir : le bouton reste « Passer le générique de fin ». Dans le plein écran de l'iPhone, c'est le
+lecteur d'Apple : aucun bouton de l'appli ne peut s'y afficher.
+
+**Héberger la page avec Home Assistant** (module `ha-addon/jellyfin-relay`, voir
+[docs/swisscom-tv-pont-jellyfin.md](docs/swisscom-tv-pont-jellyfin.md)) : elle est à
+`http://<adresse du Home Assistant>:8096/jellyplayer/`, avec l'adresse du serveur déjà remplie.
+
+**Ou sur le serveur**, à côté de Jellyfin :
 
 ```sh
 docker build -t jellyplayer-web web/
@@ -330,6 +339,9 @@ TV-Box 5 : Android TV 12 avec Google Play), et toute box Android TV ou Google TV
   chaque nuit pour les nouveaux titres. Sans elles, seule l'heure s'affiche.
 - **Lecteur vidéo** : l'appli trouve seule celui qui marche et le retient pour chaque film ou série.
   Pour en imposer un : Réglages > Lecteur vidéo.
+- **Mettre à jour** : le bouton apparaît en haut de l'accueil et dans Réglages quand le relais du
+  Home Assistant annonce une version plus récente. La première fois, Android demande d'autoriser
+  JellyPlayer à installer des applis. L'appli se ferme à la fin : la rouvrir.
 - **Serveur sur un autre réseau** : relais par Home Assistant, voir
   [docs/swisscom-tv-pont-jellyfin.md](docs/swisscom-tv-pont-jellyfin.md).
 
@@ -340,6 +352,9 @@ cd android-tv
 ./gradlew assembleRelease     # app/build/outputs/apk/release/app-release.apk
 ./gradlew test                # tests du mapping des pistes
 ```
+
+**Publier chez soi** : `python scripts/publish_home.py root@<Home Assistant> --web --tv "Nouveautés"`
+envoie l'appli téléphone et `dist/JellyPlayer-TV.apk` sur le Home Assistant.
 
 **Installer sur la box** : l'appli n'est pas sur Google Play. Activer les options pour
 développeurs de la box (Paramètres → Système → À propos → cliquer 7 fois sur « Build »),

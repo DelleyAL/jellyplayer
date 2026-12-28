@@ -13,8 +13,8 @@ android {
         applicationId = "ch.jellyplayer.tv"
         minSdk = 24
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.2.2"
+        versionCode = 9
+        versionName = "0.3.0"
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64") }
     }
 

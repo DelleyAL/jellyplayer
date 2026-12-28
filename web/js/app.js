@@ -30,11 +30,14 @@ import {
 } from "./labels.js";
 import { installNav } from "./nav.js";
 import { isIOS, native, playItem } from "./player.js";
+import { findUpdate, offerUpdate } from "./update.js";
 import { card, choose, h, imageRef, lazyImg, row, setTitle, toast } from "./ui.js";
 
 const STORE_KEY = "jellyplayer";
 const FIELDS = "PrimaryImageAspectRatio,Overview,Genres,CommunityRating,CriticRating,OfficialRating,Taglines";
 const PAGE_SIZE = 60;
+// Opened from the relay of the server (ha-addon/jellyfin-relay): Jellyfin has the same address.
+const OWN_SERVER = location.pathname.startsWith("/jellyplayer/") ? location.origin : "";
 const HERO_EVERY_MS = 8000;
 
 // -- persisted state (localStorage): url, ids, token — never the password ---------------
@@ -64,8 +67,8 @@ const app = {
     else go("#/home");
     return true;
   },
-  replace(route) {
-    if (route.startsWith("#/play/")) pendingPlay = pendingPlay || {};
+  replace(route, opts) {
+    if (route.startsWith("#/play/")) pendingPlay = opts || pendingPlay || {};
     go(route, { replace: true });
   },
   open(item) {
@@ -215,6 +218,9 @@ function shell() {
   );
   document.body.replaceChildren(nav, h("main#page"), h("div.status-blur"), tabs);
   foldTabs(tabs);
+  findUpdate(store.serverUrl).then((u) => {
+    if (u) nav.querySelector(".surprise").before(h("button.nav.update-pill", { on: { click: () => offerUpdate(u) } }, "⬇ Mettre à jour"));
+  });
   app.client
     .userViews()
     .then((views) => {
@@ -297,7 +303,7 @@ function renderLogin(message = "") {
   const url = h("input", {
     type: "text",
     inputmode: "url",
-    value: store.serverUrl || "http://jellyfin.local",
+    value: store.serverUrl || OWN_SERVER || "http://jellyfin.local",
     autocapitalize: "off",
     autocorrect: "off",
     spellcheck: "false",
@@ -1144,9 +1150,28 @@ function renderSettings() {
           },
         },
       }, "Se déconnecter")),
+      native()?.versionCode ? updateLine() : null,
       h("p.meta.small", native() ? "Application TV · lecture directe du fichier original." : "Version web · ajoutez-la à l'écran d'accueil depuis le menu Partager."),
     ),
   );
+}
+
+/** TV app: its version, and the button when the server has a newer one. */
+function updateLine() {
+  const text = h("p.meta", `Version ${native().versionName()}`);
+  const buttons = h("div.buttons");
+  const look = async () => {
+    text.textContent = `Version ${native().versionName()} · recherche…`;
+    const u = await findUpdate(store.serverUrl);
+    text.textContent = `Version ${native().versionName()} · ${
+      u ? `la ${u.versionName} est disponible` : u === null ? "c'est la dernière" : "le serveur ne dit pas s'il y en a une plus récente"}`;
+    buttons.replaceChildren(
+      u ? h("button.primary", { on: { click: () => offerUpdate(u) } }, "Mettre à jour")
+        : h("button", { on: { click: async () => { await look(); buttons.querySelector("button")?.focus(); } } }, "Rechercher une mise à jour"),
+    );
+  };
+  look();
+  return [h("h3", "Mise à jour"), text, buttons];
 }
 
 // -- playback route ------------------------------------------------------------------------
