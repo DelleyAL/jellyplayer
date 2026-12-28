@@ -559,11 +559,6 @@ def _labels(streams: list[Stream]) -> dict[int, str]:
     return labels
 
 
-def stream_label(stream: Stream) -> str:
-    """French name of one stream on its own (see `audio_options` for a whole list)."""
-    return _base_label(stream, show_region=True, show_full=False)
-
-
 def _streams(source: dict[str, Any], kind: str) -> list[Stream]:
     return [s for s in source.get("MediaStreams") or [] if s.get("Type") == kind]
 

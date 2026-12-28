@@ -1,1 +1,1 @@
-"""PySide6 user interface (phase 3)."""
+"""PySide6 user interface."""

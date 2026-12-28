@@ -15,8 +15,9 @@ from jellyplayer import config
 from jellyplayer.api import JellyfinError
 from jellyplayer.player import PlaybackState
 from jellyplayer.ui import theme
+from jellyplayer.ui.cards import PERSON, POSTER, THUMB, CardView, ItemsModel
 from jellyplayer.ui.details import DetailsPage
-from jellyplayer.ui.grid import FILTERS, PERSON, POSTER, THUMB, CardView, GridPage, ItemsModel
+from jellyplayer.ui.grid import FILTERS, GridPage
 from jellyplayer.ui.item_menu import build_item_menu
 from jellyplayer.ui.player_controls import SLEEP_AT_END, SLEEPS, SPEEDS
 from tests.fakes import FakeClient

@@ -9,7 +9,7 @@ import pytest
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
 
-from jellyplayer.ui.grid import POSTER, CardView, ItemsModel
+from jellyplayer.ui.cards import POSTER, CardView, ItemsModel
 from jellyplayer.ui.images import ImageCache
 from jellyplayer.ui.playback import PlaybackController, PlayRequest
 from tests.fakes import FakeClient

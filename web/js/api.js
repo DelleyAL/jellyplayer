@@ -3,10 +3,10 @@
 // Exception: a <video> element cannot send headers, so media URLs carry `ApiKey=`
 // (the server's own TranscodingUrl does the same).
 
-export const TICKS_PER_SECOND = 10_000_000;
-export const CLIENT_NAME = "JellyPlayer";
-export const VERSION = "0.1.0";
-export const REQUEST_TIMEOUT_MS = 15_000;
+const TICKS_PER_SECOND = 10_000_000;
+const CLIENT_NAME = "JellyPlayer";
+const VERSION = "0.1.0";
+const REQUEST_TIMEOUT_MS = 15_000;
 
 export const ticksToSeconds = (t) => (t || 0) / TICKS_PER_SECOND;
 export const secondsToTicks = (s) => Math.round((s || 0) * TICKS_PER_SECOND);
@@ -23,7 +23,7 @@ export function normalizeUrl(url) {
 
 const quote = (v) => String(v).replace(/[\\",]/g, (c) => (c === "," ? " " : ""));
 
-export function deviceName() {
+function deviceName() {
   const ua = (globalThis.navigator && navigator.userAgent) || "";
   if (/iPad/.test(ua) || (/Macintosh/.test(ua) && globalThis.navigator?.maxTouchPoints > 1)) return "iPad";
   if (/iPhone/.test(ua)) return "iPhone";
@@ -79,7 +79,7 @@ export class JellyfinClient {
         keepalive,
         signal: abort ? abort.signal : undefined,
       });
-    } catch (e) {
+    } catch {
       const late = abort && abort.signal.aborted;
       throw new JellyfinError(
         late ? `Le serveur ne répond pas (${this.baseUrl})` : `Serveur injoignable (${this.baseUrl})`,

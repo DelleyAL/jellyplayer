@@ -1,6 +1,9 @@
-# JellyPlayer — lecteur Jellyfin pour PC (Windows)
+# JellyPlayer — lecteur Jellyfin pour PC, téléphone et TV
 
-## Objectif
+## Trois applis
+PC (`jellyplayer/`), téléphone et tablette (`web/`), box Android TV (`android-tv/`, dont les pages sont `web/`). **Une demande vaut par défaut pour les trois**, avec le même comportement et les mêmes textes, sauf si elle en nomme une seule. Le détail de chacune est dans `docs/ARCHITECTURE.md` ; la suite de ce fichier décrit surtout l'appli PC.
+
+## Objectif (PC)
 Client Jellyfin desktop qui lit TOUT en **Direct Play via libmpv** : le fichier original est streamé, le serveur ne transcode jamais.
 Pourquoi : le lecteur web Jellyfin fait transcoder le serveur dès que le navigateur ne gère pas un codec (HEVC, DTS, TrueHD, sous-titres PGS…). Le serveur est un vieux PC, donc ça saccade. VidHub (téléphone) lit le fichier original et marche parfaitement : on reproduit ce comportement.
 
@@ -26,7 +29,12 @@ jellyplayer/
   api.py          # client HTTP Jellyfin, AUCUNE dépendance Qt
   player.py       # wrapper libmpv + reporting de lecture
   tracks.py       # mapping pistes mpv <-> MediaStreams Jellyfin
-  ui/             # main_window.py, login.py, grid.py, details.py, theme.py
+  ui/             # main_window.py (fenêtre), shell.py (appli connectée), une page par fichier, cards.py, theme.py
+web/              # version web (iPhone, iPad), aussi l'interface de l'appli TV
+android-tv/       # appli Android TV (box Swisscom), lecteur natif
+ha-addon/         # relais Jellyfin pour Home Assistant
+scripts/          # libmpv, exécutable, icône, mise en ligne (publish_home.py)
+docs/ARCHITECTURE.md  # rôle de chaque partie, à tenir à jour
 tests/
 vendor/           # libmpv-2.dll (non commité)
 docs/openapi.json # spec du serveur (non commitée)
@@ -88,3 +96,12 @@ docs/openapi.json # spec du serveur (non commitée)
   - tests : `.venv\Scripts\pytest -q`
   - lint : `.venv\Scripts\ruff check .`
 - Petits commits, un par étape logique.
+
+## Pull requests — à chaque fois, avant de l'ouvrir
+Le projet doit être propre et complet après chaque PR, pas seulement après un grand ménage.
+1. **Ménage du dossier** : pas de code, de style ni de fichier devenu inutile ; pas de fichier temporaire ni de capture dans le commit ; pas de fichier fourre-tout (un rôle par fichier) ; dossiers de construction vidés. Demander avant de supprimer un fichier personnel ou une branche.
+2. **Documentation à jour** : `README.md` (ce que voit l'utilisateur), `docs/ARCHITECTURE.md` (modules et choix techniques), `CHANGELOG.md` (« Non publié »), et l'arborescence ci-dessus.
+3. **Complet** : la fonction marche sur les trois applis (PC, web, TV), ou la PR dit laquelle manque et pourquoi ; tests ajoutés ; rien laissé à moitié.
+4. **Vérifié** : `ruff`, `pytest`, `node --test web/tests/*.test.js` et, si `android-tv/` ou `web/` change, `gradlew testDebugUnitTest assembleDebug`.
+
+La liste à cocher est dans `.github/pull_request_template.md`.

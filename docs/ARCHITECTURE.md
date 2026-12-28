@@ -1,6 +1,21 @@
 # Fonctionnement interne
 
-## Vue d'ensemble
+## Trois applis, les mêmes règles
+
+| Appli | Code | Lecture |
+| --- | --- | --- |
+| PC (Windows, Mac, Linux) | `jellyplayer/`, Python et PySide6 | libmpv, fichier original |
+| Téléphone, tablette, navigateur | `web/`, JavaScript sans dépendance ni étape de construction | lecteur du navigateur ; MKV : vidéo copiée en HLS par le serveur |
+| Box Android TV | `android-tv/`, Java ; son interface est `web/`, copiée dans l'appli | ExoPlayer, libVLC en secours, fichier original |
+
+Les noms de pistes et le choix VF / VO existent en Python (`ui/labels.py`, `tracks.py`) et en
+JavaScript (`web/js/labels.js`) : `tests/test_web_parity.py` vérifie que les deux donnent le
+même résultat. Une règle modifiée d'un côté doit l'être de l'autre.
+
+Les sections suivantes décrivent l'appli PC ; [la version web](#version-web) et
+[l'appli TV](#appli-tv) sont plus bas.
+
+## Vue d'ensemble (PC)
 
 ```
 UI (PySide6, thread principal)
@@ -9,6 +24,11 @@ UI (PySide6, thread principal)
        └─ player.py   libmpv (python-mpv) ; ses callbacks tournent dans le thread de mpv
 api.py                client HTTP Jellyfin (httpx), sans dépendance Qt
 ```
+
+Dans `ui/` : `main_window.py` est la fenêtre (connexion, « Qui regarde ? », ou l'appli),
+`shell.py` l'appli une fois connecté (barre du haut, historique des pages, lecture), puis un
+fichier par page (`home.py`, `grid.py`, `details.py`, `player_page.py`, `settings.py`…).
+`cards.py` dessine les affiches, partout les mêmes.
 
 Règle : les callbacks de mpv ne touchent jamais Qt ; ils poussent des évènements dans une
 file que la boucle de `player.play()` vide, ou émettent des `Signal`. Aucun appel réseau
@@ -23,6 +43,13 @@ dans le thread de l'interface. Fermer l'application ferme mpv et envoie la posit
 - `httpx` efface la query string d'une URL dès qu'on lui passe `params=` (même vide) :
   `_request` ne passe `params` que s'il y en a.
 - Les erreurs de connexion (DNS, refus) sont réessayées deux fois : rien n'a été envoyé.
+
+## Profils
+
+Un profil est un compte Jellyfin. `config.py` garde pour chacun son jeton et ses réglages
+(langue, accueil…) ; il n'y a jamais de mot de passe. Changer de profil ferme la session et
+sa fenêtre (`MainWindow._end_session`), puis en ouvre une autre. La version web fait de même
+(`profiles.js`, `login.js`).
 
 ## Lecture
 
@@ -93,12 +120,55 @@ PyInstaller en mode dossier (`JellyPlayer.spec`, `scripts/build.ps1`) avec
 depuis le dossier `_internal` de l'exécutable. Avant `import mpv`, le dossier `vendor` est
 ajouté aux dossiers de DLL et en tête du `PATH`.
 
+## Version web
+
+Des modules JavaScript chargés tels quels par le navigateur, à partir de `web/js/app.js` :
+
+| Fichier | Rôle |
+| --- | --- |
+| `app.js` | démarrage, page à afficher selon l'adresse (`#/home`, `#/item/<id>`…) |
+| `state.js` | ce que les pages partagent : réglages gardés sur l'appareil, client, page en cours |
+| `shell.js` | barre du haut, barre du bas (téléphone), « Médias » |
+| `login.js`, `home.js`, `hero.js`, `grids.js`, `details.js`, `settings.js` | les pages |
+| `player.js`, `profile.js` | lecture, et ce que le navigateur sait lire |
+| `actions.js` | lire un titre, menu rapide d'une affiche, « Surprends-moi » |
+| `ui.js` | affiches, rangées, menus, messages |
+| `nav.js` | télécommande et clavier : curseur et défilement |
+| `api.js`, `labels.js`, `profiles.js`, `update.js` | client Jellyfin, textes et pistes, profils, mise à jour TV |
+
+- `state.js` n'importe aucune page : pas de dépendance circulaire. Les pages appellent
+  `app.route()` et `app.start()`, que `app.js` remplit au démarrage.
+- On change de page avec `history.pushState`, jamais avec `location.hash` : dans l'appli de
+  l'écran d'accueil (iOS 27), un changement de `hash` recharge toute la page.
+- `css/app.css` sert aux trois écrans : `body.tv` pour la box, `body.ios` pour téléphone et
+  tablette. L'ordre compte : une règle plus bas remplace une règle semblable plus haut.
+
+## Appli TV
+
+- `MainActivity` affiche `web/` dans une WebView et lui donne `window.JellyNative`
+  (lancer la lecture, mettre à jour…). Les images passent par elle : la page est en `https`,
+  le serveur en `http`.
+- `PlayerActivity` lit le film. `Engine` a deux versions : `ExoEngine` (par défaut) et
+  `VlcEngine`. Si aucune image n'arrive, l'appli passe au mode suivant et retient celui qui
+  marche, par film ou par série.
+- `HevcHeaders` corrige à la volée l'en-tête des vidéos HEVC à 16 images B : le décodeur de la
+  box Swisscom ne rend sinon aucune image.
+- `Scrub` et `Previews` : déplacement dans le film avec la télécommande et petites images.
+- `Updater` télécharge la version annoncée par `tv.json` et vérifie sa somme SHA-256.
+
+## Où tournent les applis
+
+`scripts/publish_home.py` envoie l'appli téléphone sur le serveur Jellyfin et l'appli TV sur
+le Home Assistant, qui sert aussi de relais à la box
+([docs/swisscom-tv-pont-jellyfin.md](swisscom-tv-pont-jellyfin.md)).
+
 ## Tests
 
 - `tests/fakes.py` : faux client Jellyfin en mémoire (films, séries, épisodes).
 - `tests/fakes_mpv.py` : faux module python-mpv qui rejoue un scénario d'évènements.
 - `respx` simule le serveur pour `api.py`.
 - Qt en mode `offscreen` (`tests/conftest.py`).
+- `web/tests/` : `node --test`. `android-tv/app/src/test/` : `gradlew testDebugUnitTest`.
 
 ## Le dépôt est en SHA-256
 
