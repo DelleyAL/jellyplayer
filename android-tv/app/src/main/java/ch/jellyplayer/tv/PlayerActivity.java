@@ -47,16 +47,16 @@ public class PlayerActivity extends Activity {
     private static final int VIDEO_EXO = 0;
     private static final int VIDEO_EXO_STRONG = 1;
     private static final int VIDEO_EXO_ASYNC = 2;
-    private static final int VIDEO_EXO_TUNNEL = 3;
-    private static final int VIDEO_VLC = 4;
-    private static final int VIDEO_SOFTWARE = 5;
+    static final int VIDEO_EXO_TUNNEL = 3;
+    static final int VIDEO_VLC = 4;
+    static final int VIDEO_SOFTWARE = 5;
     /**
      * The mode tried after each one. Tunnel and VLC with the box decoder are only chosen by hand:
      * their picture counters cannot be trusted (VLC counts pictures while the screen is frozen).
      */
-    private static final int[] NEXT_MODE = {VIDEO_EXO_STRONG, VIDEO_EXO_ASYNC, VIDEO_SOFTWARE, VIDEO_SOFTWARE,
+    static final int[] NEXT_MODE = {VIDEO_EXO_STRONG, VIDEO_EXO_ASYNC, VIDEO_SOFTWARE, VIDEO_SOFTWARE,
             VIDEO_SOFTWARE, -1};
-    private static final String[] VIDEO_LABELS = {
+    static final String[] VIDEO_LABELS = {
             "Android (normal)", "Android, en-têtes simplifiés", "Android, mode asynchrone", "Android, mode tunnel", "VLC",
             "VLC sans le décodeur de la box (lent)"};
     private static final String PREF_VIDEO_MODE = "mode3:"; // + film or series
@@ -86,11 +86,11 @@ public class PlayerActivity extends Activity {
     private long sinceLogMs;
     private String modeKey = "";
 
-    private static final float[] SPEEDS = {0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
-    private static final String[] SPEED_LABELS = {"0,75×", "Normale", "1,25×", "1,5×", "1,75×", "2×"};
-    private static final int SLEEP_AT_END = -1;
-    private static final int[] SLEEP_MINUTES = {0, SLEEP_AT_END, 15, 30, 45, 60, 90};
-    private static final String[] SLEEP_LABELS =
+    static final float[] SPEEDS = {0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
+    static final String[] SPEED_LABELS = {"0,75×", "Normale", "1,25×", "1,5×", "1,75×", "2×"};
+    static final int SLEEP_AT_END = -1;
+    static final int[] SLEEP_MINUTES = {0, SLEEP_AT_END, 15, 30, 45, 60, 90};
+    static final String[] SLEEP_LABELS =
             {"Désactivé", "À la fin du film ou de l'épisode", "15 min", "30 min", "45 min", "1 h", "1 h 30"};
     private int speedChoice = 1;
     // Static: a timer started during an episode goes on during the next one.
