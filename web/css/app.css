@@ -403,11 +403,13 @@ body.ios.playing .tabbar { display: none; }
 .tab-item.active { background: rgba(28, 32, 33, .62); }
 .tab-icon svg { width: 27px; height: 27px; fill: currentColor; display: block; }
 /* folded: two round buttons, the current tab and the search */
-body.ios .tabbar.mini { pointer-events: none; }
+body.ios .tabbar.mini { pointer-events: none; justify-content: flex-start; }
 body.ios .tabbar.mini::before { opacity: 0; }
-body.ios .tabbar.mini .tab-item { flex: 0 0 0; opacity: 0; }
+/* The hidden tabs take no room: the current one is always at the left, the search at the right. */
+body.ios .tabbar.mini .tab-item { flex: 0 0 0; opacity: 0; border-width: 0; }
+body.ios .tabbar.mini [data-route="search"] { margin-left: auto; }
 body.ios .tabbar.mini .tab-item.keep {
-  flex: 0 0 58px; height: 58px; opacity: 1; pointer-events: auto;
+  flex: 0 0 58px; height: 58px; opacity: 1; pointer-events: auto; border-width: 1px;
   background: var(--glass); border-color: var(--glass-edge); box-shadow: 0 6px 20px rgba(0,0,0,.35);
   backdrop-filter: saturate(170%) blur(22px); -webkit-backdrop-filter: saturate(170%) blur(22px);
 }

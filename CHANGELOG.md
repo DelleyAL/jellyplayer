@@ -10,8 +10,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   l'ouverture dès qu'il y en a deux ; le nom en haut permet de changer, sans mot de passe.
 - Connexion par code (Quick Connect) : la TV affiche un code, à taper sur un téléphone déjà
   connecté dans ••• › Connecter une TV (ou Réglages).
-- Téléphone : la barre du bas reste petite (page en cours et recherche) ; toucher une des deux
-  icônes l'ouvre.
+- Téléphone : la barre du bas reste petite ; toucher l'icône de la page en cours, à gauche, l'ouvre ;
+  la recherche, à droite, s'ouvre directement (masquée dans les réglages).
 - Box TV (0.3.0) : bouton « Mettre à jour » dans l'appli, quand le relais du Home Assistant
   annonce une version plus récente (fichier vérifié avant l'installation).
 - TV et téléphone : pendant le générique de fin, « Épisode suivant » lance l'épisode d'après et

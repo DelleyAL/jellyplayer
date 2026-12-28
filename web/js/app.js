@@ -174,7 +174,8 @@ document.addEventListener(
     if (!a || ev.defaultPrevented || ev.button > 0 || ev.metaKey || ev.ctrlKey) return;
     ev.preventDefault();
     const mini = a.closest(".tabbar.mini");
-    if (mini) return openTabs(mini); // the choice comes with the next press
+    // Small bar: the search opens at once, the other icon shows all the tabs.
+    if (mini && (a.dataset.route !== "search" || location.hash === "#/search")) return openTabs(mini);
     go(a.getAttribute("href"));
   },
   true,
@@ -241,8 +242,8 @@ const videoViews = (views) => views.filter((v) => !["music", "books", "photos", 
 const TABS_OPEN_MS = 5000;
 let foldTabs = () => {};
 
-/** Phone: the tab bar rests as two round buttons, the current tab and the search. A press on
- *  either opens it; a choice, a press elsewhere, a scroll or a few seconds fold it again. */
+/** Phone: the tab bar rests as two round buttons, the current tab and the search. A press on the
+ *  first opens it; a choice, a press elsewhere, a scroll or a few seconds fold it again. */
 function openTabs(tabs) {
   foldTabs();
   const from = scrollY;
@@ -271,10 +272,10 @@ function markNav() {
     if (r === "home") on ||= route === "" || /^item\//.test(route);
     a.classList.toggle("active", on);
   }
-  // Folded bar: the current tab and the search stay.
+  // Small bar: the current tab and the search stay; in the settings, only the tab.
   const tabs = [...document.querySelectorAll(".tabbar .tab-item")];
   const current = tabs.find((a) => a.classList.contains("active") && a.dataset.route !== "search") || tabs[0];
-  for (const a of tabs) a.classList.toggle("keep", a === current || a.dataset.route === "search");
+  for (const a of tabs) a.classList.toggle("keep", a === current || (a.dataset.route === "search" && route !== "settings"));
 }
 
 async function renderLibraries() {
