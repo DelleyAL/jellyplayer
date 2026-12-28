@@ -324,7 +324,8 @@ TV-Box 5 : Android TV 12 avec Google Play), et toute box Android TV ou Google TV
 - **Télécommande pendant la lecture**, comme sur Netflix : OK = pause ; ← / → = −10 s / +30 s,
   les appuis s'additionnent (3 fois → = +1:30) ; touche maintenue = la barre avance de plus en
   plus vite. Le film saute quand on s'arrête, ou tout de suite avec OK ; Retour annule. ↓ = boutons
-  (audio, sous-titres, options), ↑ = retour à la barre, Retour = quitter.
+  (audio, sous-titres, options), ↑ = retour à la barre, Retour = quitter. « Image » change de
+  lecteur vidéo si un film s'affiche mal ; l'appli le fait déjà seule quand aucune image n'arrive.
 - **Serveur sur un autre réseau** : relais par Home Assistant, voir
   [docs/swisscom-tv-pont-jellyfin.md](docs/swisscom-tv-pont-jellyfin.md).
 
