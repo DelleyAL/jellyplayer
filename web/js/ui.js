@@ -234,7 +234,7 @@ export function ask(title, text, attrs = {}) {
       input,
       h("div.buttons", h("button.primary", { type: "submit" }, "Valider"), h("button", { type: "button", on: { click: () => close(undefined) } }, "Annuler")),
     );
-    const overlay = h("div.modal", { on: { click: (ev) => ev.target === overlay && close(undefined) } }, form);
+    const overlay = h("div.modal.typing", { on: { click: (ev) => ev.target === overlay && close(undefined) } }, form);
     document.addEventListener("keydown", onKey, true);
     document.body.append(overlay);
     input.focus();
