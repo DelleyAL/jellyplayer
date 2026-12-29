@@ -134,7 +134,7 @@ Des modules JavaScript chargés tels quels par le navigateur, à partir de `web/
 | `state.js` | ce que les pages partagent : réglages gardés sur l'appareil, client, page en cours |
 | `shell.js` | barre du haut, barre du bas (téléphone), « Médias » |
 | `login.js`, `home.js`, `hero.js`, `grids.js`, `details.js`, `settings.js` | les pages |
-| `player.js`, `profile.js` | lecture, et ce que le navigateur sait lire |
+| `player.js`, `profile.js` | lecture, et ce que le navigateur sait lire | ; une autre piste audio que celle du fichier passe par le flux du serveur (son converti, vidéo copiée)
 | `actions.js` | lire un titre, menu rapide d'une affiche, « Surprends-moi » |
 | `ui.js` | affiches, rangées, menus, messages |
 | `nav.js` | télécommande et clavier : curseur et défilement |

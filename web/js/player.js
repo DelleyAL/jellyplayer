@@ -145,15 +145,26 @@ export async function playItem(app, item, opts = {}) {
 
   async function load({ startSeconds, audioIndex, subtitleIndex, mediaSourceId }) {
     status.textContent = "Chargement…";
-    const info = await client.playbackInfo(item.Id, {
-      profile,
-      mediaSourceId,
-      audioIndex,
-      subtitleIndex: subtitleIndex ?? -1,
-      startTicks: secondsToTicks(startSeconds),
-    });
+    const ask = (directPlay) =>
+      client.playbackInfo(item.Id, {
+        profile,
+        mediaSourceId,
+        audioIndex,
+        subtitleIndex: subtitleIndex ?? -1,
+        startTicks: secondsToTicks(startSeconds),
+        directPlay,
+      });
+    const pick = (i) => (i.MediaSources || []).find((s) => !mediaSourceId || s.Id === mediaSourceId) || i.MediaSources?.[0];
+    let info = await ask(true);
     if (stopped) return;
-    source = (info.MediaSources || []).find((s) => !mediaSourceId || s.Id === mediaSourceId) || info.MediaSources?.[0];
+    source = pick(info);
+    // A <video> on the original file plays the file's default audio: another audio track
+    // needs the server's stream (video copied, only the audio converted).
+    if (source && !source.TranscodingUrl && audioIndex != null && audioIndex !== source.DefaultAudioStreamIndex) {
+      info = await ask(false);
+      if (stopped) return;
+      source = pick(info);
+    }
     if (!source) throw new Error("Aucune source média pour cet élément");
     const method = playMethod(source);
     const url = source.TranscodingUrl ? client.absolute(source.TranscodingUrl) : client.streamUrl(item.Id, source.Id);
