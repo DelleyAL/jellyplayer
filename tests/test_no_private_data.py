@@ -54,5 +54,5 @@ def test_only_noreply_emails() -> None:
 
 
 def test_the_check_sees_home_addresses() -> None:
-    assert is_home_address("192.0.2.99") and is_home_address("100.101.102.103")
+    assert is_home_address("10.1.2.3") and is_home_address("100.101.102.103")
     assert not is_home_address("192.0.2.10") and not is_home_address("127.0.0.1")
