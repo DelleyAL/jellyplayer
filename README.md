@@ -431,7 +431,9 @@ Le workflow `claude-issues.yml` confie les issues à Claude (secret de dépôt
   travail avec ces consignes.
 
 Une demande est faite par défaut sur les trois applis (PC, téléphone, TV) ; le champ « Applis »
-du formulaire permet d'en choisir une seule. La CI lance les tests des trois.
+du formulaire permet d'en choisir une seule. La CI lance les tests des trois. La correction
+tourne avec le modèle Claude Opus ; sa pull request contient « Fixes #N », qui ferme l'issue
+à la fusion.
 
 Claude ne pousse jamais sur `main` et ne fusionne rien : chaque pull request attend une
 relecture.

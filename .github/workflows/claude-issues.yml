@@ -183,7 +183,10 @@ jobs:
               finds it, check it out and continue it; otherwise create it from main.
             - Do it on the three apps by default, with the same behaviour and the same French
               words, unless the issue names one app (its field « Applis »). A bug: look for it
-              in the three apps and fix it wherever it exists. If an app is left out because it
+              in the three apps and fix it wherever it exists. Before you say an app does not
+              have the bug, read the code that does the same job there, including what happens
+              when a step fails (a track the player cannot play, a request that fails, nothing
+              found): the same symptom often comes from a failure path. If an app is left out because it
               makes no sense there or is not possible, say which one and why in the pull
               request. Doing the three apps is not in itself a "large" change.
             - Within that, make the smallest correct change, and add or update tests: tests/ for
@@ -197,13 +200,16 @@ jobs:
               "Fixes #${{ github.event.issue.number }}", then `git push origin ${{ env.BRANCH }}`.
             - If no pull request exists for the branch, open one to main with `gh pr create`
               (in French; the description fills in .github/pull_request_template.md: tick only
-              what you really did, and say how to test on each app).
+              what you really did, and say how to test on each app). Its description must
+              contain the line "Fixes #${{ github.event.issue.number }}", in English: GitHub
+              closes the issue at the merge only with English words (« Corrige » does nothing).
             - Never push to main, never merge, never change .github/, requirements.txt,
               scripts/ or anything about secrets or credentials.
             - If the issue is unclear, or the right fix would be large or risky, change
               nothing: comment on the issue with your questions instead.
             Finish with a short comment on the issue in French linking the pull request.
           claude_args: |
+            --model claude-opus-5-5
             --allowedTools "Read,Edit,Write,Grep,Glob,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git fetch:*),Bash(git checkout:*),Bash(git switch:*),Bash(git add:*),Bash(git commit:*),Bash(git push origin claude/*),Bash(gh issue view:*),Bash(gh issue comment:*),Bash(gh pr create:*),Bash(gh pr list:*),Bash(gh pr view:*),Bash(ruff check:*)${{ env.TRUSTED == 'true' && ',Bash(pytest:*),Bash(python -m pytest:*),Bash(node --test:*),Bash(android-tv/gradlew -p android-tv:*)' || '' }}"
 
       - name: Start the CI on Claude's branch

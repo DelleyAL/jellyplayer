@@ -57,6 +57,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ### Modifié
 - Issues corrigées par Claude : faites par défaut sur le PC, le téléphone et la TV ; les tests de
   l'appli TV tournent aussi dans la CI.
+- Issues corrigées par Claude : modèle Opus, vérification des cas d'échec sur les autres applis
+  avant de les dire non touchées, et « Fixes #N » dans la pull request pour fermer l'issue.
 - Grand ménage, sans changement visible : code inutilisé retiré, un fichier par page dans la
   version web et l'appli PC, documentation à jour.
 - Box TV (0.2.2) : déplacer la barre met le film en pause et montre une petite image de l'endroit
