@@ -34,6 +34,8 @@ web/              # version web (iPhone, iPad), aussi l'interface de l'appli TV
 android-tv/       # appli Android TV (box Swisscom), lecteur natif
 scripts/          # libmpv, exécutable, icône, mise en ligne (publish_home.py)
 docs/ARCHITECTURE.md  # rôle de chaque partie, à tenir à jour
+docs/mise-a-jour-auto.md  # mise à jour automatique de l'appli téléphone sur le serveur
+docs/mise-en-public.md    # rendre le dépôt public, puis protéger main
 tests/
 vendor/           # libmpv-2.dll (non commité)
 docs/openapi.json # spec du serveur (non commitée)

@@ -42,6 +42,13 @@ moitié fait. Le détail est dans [`CLAUDE.md`](CLAUDE.md), la liste à cocher d
 pull request. `tests/test_docs.py` vérifie que les liens de la documentation marchent et que
 chaque fichier de `web/js/` est décrit dans `docs/ARCHITECTURE.md`.
 
+## Le dépôt est privé
+
+`main` n'est pas encore protégé : GitHub ne le permet pas pour un dépôt privé sur un compte
+gratuit. Le jour où le dépôt devient public, poser la règle décrite dans
+[`docs/mise-en-public.md`](docs/mise-en-public.md) (pull request obligatoire, CI verte, pas de
+force-push).
+
 ## Publier une version
 
 1. Mettre à jour `version` dans `pyproject.toml` et `jellyplayer/__init__.py`, et
