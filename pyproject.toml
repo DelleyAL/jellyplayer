@@ -16,7 +16,7 @@ classifiers = [
 ]
 
 [project.urls]
-Repository = "https://github.com/DelleyAL/media-player"
+Repository = "https://github.com/DelleyAL/jellyplayer"
 
 [tool.ruff]
 target-version = "py312"

@@ -35,19 +35,7 @@ jobs:
     outputs:
       verdict: ${{ fromJSON(steps.judge.outputs.structured_output || '{}').verdict }}
     steps:
-      - name: Checkout (SHA-256 repository, which actions/checkout cannot fetch)
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          git init -q --object-format=sha256 .
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          for attempt in 1 2 3; do  # the runner's network sometimes stalls
-            timeout 120 git -c http.extraheader="Authorization: basic $auth" fetch -q --depth=1 origin "$GITHUB_SHA" && break
-            [ "$attempt" = 3 ] && exit 1
-            sleep 10
-          done
-          git checkout -q FETCH_HEAD
+      - uses: actions/checkout@v5
 
       - name: Claude judges the issue
         id: judge
@@ -123,20 +111,11 @@ jobs:
       # Claude may then run the tests, which runs code from the repository.
       TRUSTED: ${{ needs.triage.outputs.verdict != 'legit' }}
     steps:
-      - name: Checkout (SHA-256 repository), with push access for Claude
-        env:
-          TOKEN: ${{ github.token }}
+      - uses: actions/checkout@v5  # its token lets Claude push claude/* branches
+        with:
+          ref: main
+      - name: Git identity for Claude
         run: |
-          git init -q --object-format=sha256 .
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          git config http.https://github.com/.extraheader "Authorization: basic $auth"
-          for attempt in 1 2 3; do  # the runner's network sometimes stalls
-            timeout 120 git fetch -q origin main && break
-            [ "$attempt" = 3 ] && exit 1
-            sleep 10
-          done
-          git checkout -q -b main FETCH_HEAD
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 

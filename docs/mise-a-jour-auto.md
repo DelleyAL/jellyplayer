@@ -25,7 +25,7 @@ toutes les 5 minutes.
 ## 1. Vérifier le serveur
 
 ```sh
-git --version            # 2.29 ou plus : le dépôt est au format SHA-256
+git --version
 docker ps --format '{{.Names}}  {{.Image}}'
 docker inspect <conteneur de l'appli> --format '{{json .Mounts}}'
 ```
@@ -55,7 +55,7 @@ Montrer la ligne `ssh-ed25519 …` au propriétaire et **attendre** qu'il l'ait 
 ## 3. Le propriétaire ajoute la clé (sur le PC)
 
 ```sh
-gh repo deploy-key add jellyplayer_deploy.pub --repo DelleyAL/media-player --title "serveur Jellyfin (lecture)"
+gh repo deploy-key add jellyplayer_deploy.pub --repo DelleyAL/jellyplayer --title "serveur Jellyfin (lecture)"
 ```
 
 Ou sur GitHub : Settings › Deploy keys › Add deploy key, **sans** cocher « Allow write access ».
@@ -65,7 +65,7 @@ Ou sur GitHub : Settings › Deploy keys › Add deploy key, **sans** cocher « 
 ```sh
 ssh -o StrictHostKeyChecking=accept-new -T github-jellyplayer   # attendu : « successfully authenticated »
 mkdir -p ~/.cache/jellyplayer
-git clone --bare git@github-jellyplayer:DelleyAL/media-player.git ~/.cache/jellyplayer/repo.git
+git clone --bare git@github-jellyplayer:DelleyAL/jellyplayer.git ~/.cache/jellyplayer/repo.git
 ```
 
 ## 5. Installer le script et le minuteur

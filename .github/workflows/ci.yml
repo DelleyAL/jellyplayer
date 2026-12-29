@@ -18,20 +18,7 @@ jobs:
     name: Lint (ruff)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout (SHA-256 repository, which actions/checkout cannot fetch)
-        shell: bash
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          git init -q --object-format=sha256 .
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          for attempt in 1 2 3; do  # the runner's network sometimes stalls
-            timeout 120 git -c http.extraheader="Authorization: basic $auth" fetch -q --depth=1 origin "$GITHUB_SHA" && break
-            [ "$attempt" = 3 ] && exit 1
-            sleep 10
-          done
-          git checkout -q FETCH_HEAD
+      - uses: actions/checkout@v5
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -43,20 +30,7 @@ jobs:
     name: Web app tests (node --test)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout (SHA-256 repository, which actions/checkout cannot fetch)
-        shell: bash
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          git init -q --object-format=sha256 .
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          for attempt in 1 2 3; do  # the runner's network sometimes stalls
-            timeout 120 git -c http.extraheader="Authorization: basic $auth" fetch -q --depth=1 origin "$GITHUB_SHA" && break
-            [ "$attempt" = 3 ] && exit 1
-            sleep 10
-          done
-          git checkout -q FETCH_HEAD
+      - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
@@ -67,20 +41,7 @@ jobs:
     runs-on: ubuntu-latest  # comes with Java and the Android SDK
     timeout-minutes: 20
     steps:
-      - name: Checkout (SHA-256 repository, which actions/checkout cannot fetch)
-        shell: bash
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          git init -q --object-format=sha256 .
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          for attempt in 1 2 3; do  # the runner's network sometimes stalls
-            timeout 120 git -c http.extraheader="Authorization: basic $auth" fetch -q --depth=1 origin "$GITHUB_SHA" && break
-            [ "$attempt" = 3 ] && exit 1
-            sleep 10
-          done
-          git checkout -q FETCH_HEAD
+      - uses: actions/checkout@v5
       - run: android-tv/gradlew -p android-tv --no-daemon testDebugUnitTest
 
   test:
@@ -90,20 +51,7 @@ jobs:
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
-      - name: Checkout (SHA-256 repository, which actions/checkout cannot fetch)
-        shell: bash
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          git init -q --object-format=sha256 .
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          for attempt in 1 2 3; do  # the runner's network sometimes stalls
-            timeout 120 git -c http.extraheader="Authorization: basic $auth" fetch -q --depth=1 origin "$GITHUB_SHA" && break
-            [ "$attempt" = 3 ] && exit 1
-            sleep 10
-          done
-          git checkout -q FETCH_HEAD
+      - uses: actions/checkout@v5
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -131,20 +79,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - name: Checkout (SHA-256 repository, which actions/checkout cannot fetch)
-        shell: bash
-        env:
-          TOKEN: ${{ github.token }}
-        run: |
-          git init -q --object-format=sha256 .
-          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
-          for attempt in 1 2 3; do  # the runner's network sometimes stalls
-            timeout 120 git -c http.extraheader="Authorization: basic $auth" fetch -q --depth=1 origin "$GITHUB_SHA" && break
-            [ "$attempt" = 3 ] && exit 1
-            sleep 10
-          done
-          git checkout -q FETCH_HEAD
+      - uses: actions/checkout@v5
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"

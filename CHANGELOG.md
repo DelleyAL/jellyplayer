@@ -60,6 +60,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Licence MIT.
 
 ### Modifié
+- Nouveau dépôt `DelleyAL/jellyplayer`, historique nettoyé, au format git habituel (SHA-1) : les
+  workflows utilisent `actions/checkout`.
 - Issues corrigées par Claude : faites par défaut sur le PC, le téléphone et la TV ; les tests de
   l'appli TV tournent aussi dans la CI.
 - Issues corrigées par Claude : modèle Opus, vérification des cas d'échec sur les autres applis

@@ -1,6 +1,6 @@
 # JellyPlayer
 
-[![CI](https://github.com/DelleyAL/media-player/actions/workflows/ci.yml/badge.svg)](https://github.com/DelleyAL/media-player/actions/workflows/ci.yml)
+[![CI](https://github.com/DelleyAL/jellyplayer/actions/workflows/ci.yml/badge.svg)](https://github.com/DelleyAL/jellyplayer/actions/workflows/ci.yml)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
 ![Windows · Mac · Linux · Web · Android TV](https://img.shields.io/badge/plateformes-Windows%20·%20Mac%20·%20Linux%20·%20Web%20·%20Android%20TV-0078d4.svg)
@@ -92,7 +92,7 @@ Il faut Windows 10 ou 11 (64 bits) et un serveur Jellyfin accessible depuis le P
 ### Version prête à l'emploi
 
 Quand une version est publiée, récupérer `JellyPlayer-vX.Y.Z-windows-x64.zip` dans les
-[releases](https://github.com/DelleyAL/media-player/releases), le décompresser où l'on veut
+[releases](https://github.com/DelleyAL/jellyplayer/releases), le décompresser où l'on veut
 et lancer `JellyPlayer.exe`. Python n'est pas nécessaire. Chaque build de la CI est aussi
 téléchargeable 7 jours depuis l'onglet Actions.
 
@@ -282,7 +282,7 @@ La même appli que sur Windows tourne sur macOS et sur Linux, Raspberry Pi 4 / C
 Module 4 compris, toujours en Direct Play avec libmpv.
 
 ```sh
-git clone https://github.com/DelleyAL/media-player.git && cd media-player
+git clone https://github.com/DelleyAL/jellyplayer.git && cd jellyplayer
 sh scripts/install_unix.sh
 ```
 

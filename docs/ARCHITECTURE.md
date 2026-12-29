@@ -176,9 +176,3 @@ seule à chaque changement de `main` ([docs/mise-a-jour-auto.md](mise-a-jour-aut
 - `respx` simule le serveur pour `api.py`.
 - Qt en mode `offscreen` (`tests/conftest.py`).
 - `web/tests/` : `node --test`. `android-tv/app/src/test/` : `gradlew testDebugUnitTest`.
-
-## Le dépôt est en SHA-256
-
-Le dépôt git utilise le format d'objets SHA-256, que `actions/checkout` ne sait pas
-récupérer : les workflows font un `git init --object-format=sha256` puis un `git fetch`
-du commit avec le jeton du job.
