@@ -112,7 +112,7 @@ test("circle and code", () => {
   const s = family();
   assert.notEqual(colorOf(s, "id-Sam"), colorOf(s, "id-Noé"));
   assert.ok(colorOf(s, "nobody"));
-  assert.deepEqual(["noé", " émile", "", null, "🐱 chat"].map(initial), ["L", "É", "?", "?", "🐱"]);
+  assert.deepEqual(["noé", " émile", "", null, "🐱 chat"].map(initial), ["N", "É", "?", "?", "🐱"]);
   assert.equal(showCode("123456"), "123 456");
   assert.equal(showCode("1234"), "1234");
   assert.equal(readCode(" 123 456 "), "123456");
