@@ -428,8 +428,25 @@ public class PlayerActivity extends Activity {
         if (tracksApplied || player == null) return;
         if (player instanceof VlcEngine && !((VlcEngine) player).hasAudioTracks()) return;
         tracksApplied = true;
-        if (audioIndex != null) player.selectAudio(audioIndex);
+        if (audioIndex != null && !player.selectAudio(audioIndex)) {
+            // The box cannot play the chosen language: show and report the one really heard.
+            Integer wanted = audioIndex;
+            audioIndex = player.playingAudio();
+            log.add("audio " + wanted + " not playable, playing " + audioIndex);
+            String label = trackLabel(req.optJSONArray("audio"), audioIndex);
+            Toast.makeText(this, "Langue choisie non lisible sur la box"
+                    + (label != null ? ", lecture en : " + label : ""), Toast.LENGTH_LONG).show();
+        }
         player.selectSubtitle(subtitleIndex);
+    }
+
+    /** French name the page gave to the stream {@code index}, or null. */
+    private static String trackLabel(JSONArray opts, Integer index) {
+        for (int i = 0; index != null && opts != null && i < opts.length(); i++) {
+            JSONObject o = opts.optJSONObject(i);
+            if (o != null && !o.isNull("index") && o.optInt("index") == index) return o.optString("label");
+        }
+        return null;
     }
 
     private long positionMs() {

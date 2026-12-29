@@ -41,6 +41,9 @@ interface Engine {
     /** Selects the Jellyfin audio stream; false when it cannot be played. */
     boolean selectAudio(int index);
 
+    /** Jellyfin index of the audio stream really playing, null if unknown. */
+    Integer playingAudio();
+
     /** Selects the Jellyfin subtitle stream, null for none; false when not found. */
     boolean selectSubtitle(Integer index);
 

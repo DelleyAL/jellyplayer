@@ -57,6 +57,16 @@ public class TracksTest {
     }
 
     @Test
+    public void exoPlayingTrackBackToJellyfin() {
+        List<String> audioIds = Arrays.asList("0:3", "0:2");
+        assertEquals(Integer.valueOf(3), Tracks.fromExoPosition(streams, "Audio", audioIds, 0));
+        assertEquals(Integer.valueOf(2), Tracks.fromExoPosition(streams, "Audio", audioIds, 1));
+        assertEquals(Integer.valueOf(0), Tracks.fromExoPosition(streams, "Subtitle", Arrays.asList("1:0", "0:5", "0:4"), 0));
+        assertNull("nothing selected", Tracks.fromExoPosition(streams, "Audio", audioIds, -1));
+        assertNull(Tracks.fromExoPosition(streams, "Audio", audioIds, 5));
+    }
+
+    @Test
     public void exoWithMissingTrack() {
         // Subtitle #4 (track 4 in the file) is unknown to ExoPlayer.
         List<String> ids = Arrays.asList("0:5", "1:0");
