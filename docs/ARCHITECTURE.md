@@ -162,9 +162,9 @@ Des modules JavaScript chargés tels quels par le navigateur, à partir de `web/
 
 ## Où tournent les applis
 
-`scripts/publish_home.py` envoie l'appli téléphone sur le serveur Jellyfin et l'appli TV sur
-le Home Assistant, qui sert aussi de relais à la box
-([docs/swisscom-tv-pont-jellyfin.md](swisscom-tv-pont-jellyfin.md)).
+`scripts/publish_home.py` envoie par SSH l'appli téléphone sur le serveur Jellyfin et l'appli TV
+(avec `tv.json`, lu par « Mettre à jour ») là où la box la trouve. Les adresses et dossiers sont
+dans `scripts/home.local.json`, propre à chacun et jamais commité.
 
 ## Tests
 

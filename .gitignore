@@ -14,3 +14,4 @@ __pycache__/
 coverage.xml
 junit.xml
 htmlcov/
+scripts/home.local.json
