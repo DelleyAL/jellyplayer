@@ -411,6 +411,7 @@ scripts/        libmpv, exécutable, icône, mise en ligne (publish_home.py)
 - Fonctionnement interne : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Règles et conventions : [CONTRIBUTING.md](CONTRIBUTING.md)
 - Historique des versions : [CHANGELOG.md](CHANGELOG.md)
+- Rendre le dépôt public (et protéger `main`) : [docs/mise-en-public.md](docs/mise-en-public.md)
 
 GitHub Actions lance le lint et les tests à chaque push et pull request, puis construit
 l'exécutable sur `main`. Pousser un tag `vX.Y.Z` publie une release avec le zip.

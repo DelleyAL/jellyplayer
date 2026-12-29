@@ -60,6 +60,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - Licence MIT.
 
 ### Modifié
+- `docs/mise-en-public.md` : quoi faire le jour où le dépôt devient public, dont la règle qui
+  protège `main`.
 - Nouveau dépôt `DelleyAL/jellyplayer`, historique nettoyé, au format git habituel (SHA-1) : les
   workflows utilisent `actions/checkout`.
 - Issues corrigées par Claude : faites par défaut sur le PC, le téléphone et la TV ; les tests de
