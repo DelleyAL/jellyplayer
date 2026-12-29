@@ -168,3 +168,22 @@ test("favorites, forgotten position and text-free poster", async () => {
   assert.equal(calls[2][2], '{"PlaybackPositionTicks":0}');
   assert.equal(await c.cleanPoster("i"), "https://image.tmdb.org/t/p/w780/clean.jpg");
 });
+
+test("playbackInfo: direct play can be refused to get another audio track", async () => {
+  const bodies = [];
+  const c = new JellyfinClient({
+    baseUrl: "http://srv",
+    deviceId: "d",
+    userId: "u",
+    token: "tok",
+    fetchImpl: async (_url, init) => {
+      bodies.push(JSON.parse(init.body));
+      return new Response("{}", { status: 200 });
+    },
+  });
+  await c.playbackInfo("i", { audioIndex: 2 });
+  await c.playbackInfo("i", { audioIndex: 2, directPlay: false });
+  assert.equal(bodies[0].EnableDirectPlay, true);
+  assert.equal(bodies[1].EnableDirectPlay, false);
+  assert.equal(bodies[1].AudioStreamIndex, 2);
+});

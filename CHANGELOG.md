@@ -74,6 +74,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   de piste audio.
 
 ### Corrigé
+- Téléphone : choisir une autre langue audio (avant la lecture ou dans le lecteur) joue bien cette
+  langue, au lieu de la piste par défaut du fichier ; le serveur ne convertit que le son.
 - Box TV (0.4.1) : des appuis rapides sur ↑ ou ↓ ne font plus sauter la page en arrière ; un seul
   mouvement continu suit la télécommande, et l'accueil demande beaucoup moins de travail à la box.
 - Box TV (0.4.0) : depuis la bannière, ↑ monte toujours à la barre du haut (parfois le curseur
