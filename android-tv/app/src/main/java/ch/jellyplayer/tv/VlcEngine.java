@@ -142,6 +142,11 @@ final class VlcEngine implements Engine {
     }
 
     @Override
+    public Integer playingAudio() {
+        return Tracks.toJellyfin(streams, "Audio", ids(player.getAudioTracks()), player.getAudioTrack());
+    }
+
+    @Override
     public boolean selectSubtitle(Integer index) {
         Integer id = index == null ? null : Tracks.toVlc(streams, "Subtitle", ids(player.getSpuTracks()), index);
         player.setSpuTrack(id != null ? id : -1);

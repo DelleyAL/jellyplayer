@@ -88,6 +88,14 @@ final class Tracks {
         return -1;
     }
 
+    /** Jellyfin index of the ExoPlayer group at {@code pos} in {@code ids}, or null. */
+    static Integer fromExoPosition(List<Stream> streams, String type, List<String> ids, int pos) {
+        if (pos < 0) return null;
+        for (Stream s : streams)
+            if (type.equals(s.type) && exoPosition(streams, type, ids, s.index) == pos) return s.index;
+        return null;
+    }
+
     private static int number(String s) {
         try {
             return Integer.parseInt(s);

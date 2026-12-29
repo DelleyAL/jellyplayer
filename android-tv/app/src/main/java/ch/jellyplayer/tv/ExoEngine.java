@@ -259,6 +259,18 @@ final class ExoEngine implements Engine {
     }
 
     @Override
+    public Integer playingAudio() {
+        List<String> ids = new ArrayList<>();
+        int playing = -1;
+        for (Group g : player.getCurrentTracks().getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            if (g.isSelected()) playing = ids.size();
+            ids.add(g.getTrackFormat(0).id);
+        }
+        return Tracks.fromExoPosition(streams, "Audio", ids, playing);
+    }
+
+    @Override
     public boolean selectSubtitle(Integer index) {
         Group g = index == null ? null : find(C.TRACK_TYPE_TEXT, "Subtitle", index);
         boolean found = g != null && g.isTrackSupported(0);

@@ -154,7 +154,8 @@ Des modules JavaScript chargés tels quels par le navigateur, à partir de `web/
   le serveur en `http`.
 - `PlayerActivity` lit le film. `Engine` a deux versions : `ExoEngine` (par défaut) et
   `VlcEngine`. Si aucune image n'arrive, l'appli passe au mode suivant et retient celui qui
-  marche, par film ou par série.
+  marche, par film ou par série. Si la piste audio choisie n'est pas lisible, `playingAudio()`
+  donne celle que le lecteur joue vraiment : c'est elle que le menu affiche et que Jellyfin reçoit.
 - `HevcHeaders` corrige à la volée l'en-tête des vidéos HEVC à 16 images B : le décodeur de la
   box Swisscom ne rend sinon aucune image.
 - `Scrub` et `Previews` : déplacement dans le film avec la télécommande et petites images.
