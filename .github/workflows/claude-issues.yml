@@ -35,7 +35,7 @@ jobs:
     outputs:
       verdict: ${{ fromJSON(steps.judge.outputs.structured_output || '{}').verdict }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Claude judges the issue
         id: judge
@@ -111,7 +111,7 @@ jobs:
       # Claude may then run the tests, which runs code from the repository.
       TRUSTED: ${{ needs.triage.outputs.verdict != 'legit' }}
     steps:
-      - uses: actions/checkout@v5  # its token lets Claude push claude/* branches
+      - uses: actions/checkout@v7  # its token lets Claude push claude/* branches
         with:
           ref: main
       - name: Git identity for Claude
