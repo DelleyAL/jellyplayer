@@ -165,6 +165,8 @@ Des modules JavaScript chargés tels quels par le navigateur, à partir de `web/
 `scripts/publish_home.py` envoie par SSH l'appli téléphone sur le serveur Jellyfin et l'appli TV
 (avec `tv.json`, lu par « Mettre à jour ») là où la box la trouve. Les adresses et dossiers sont
 dans `scripts/home.local.json`, propre à chacun et jamais commité.
+Sur le serveur, `scripts/web_autoupdate.sh` peut aussi mettre l'appli téléphone à jour toute
+seule à chaque changement de `main` ([docs/mise-a-jour-auto.md](mise-a-jour-auto.md)).
 
 ## Tests
 

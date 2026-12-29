@@ -19,7 +19,7 @@ def tracked_texts() -> list[tuple[str, str]]:
     out = []
     for name in filter(None, names):
         path = ROOT / name
-        if not path.is_file():
+        if not path.is_file() or path == Path(__file__).resolve():  # its own examples
             continue
         try:
             out.append((name, path.read_text(encoding="utf-8")))

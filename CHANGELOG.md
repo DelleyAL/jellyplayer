@@ -10,6 +10,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   adresse proposée par défaut : `http://jellyfin.local`.
 
 ### Ajouté
+- Téléphone : mise à jour automatique possible sur le serveur, au plus 5 minutes après chaque
+  changement de `main` (`scripts/web_autoupdate.sh`, marche à suivre dans `docs/mise-a-jour-auto.md`).
 - PC, téléphone et TV (0.4.2) : en enchaînant deux épisodes, le générique d'ouverture placé au tout début
   est passé tout seul (une fois ; revenir en arrière permet de le voir).
 - Profils (PC, téléphone, box TV 0.4.0) : un par personne, c'est-à-dire un compte Jellyfin, avec
