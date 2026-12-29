@@ -7,7 +7,7 @@ import { app, makeClient, save, session, setTint, store } from "./state.js";
 import { ask, choose, h, setTitle, toast } from "./ui.js";
 
 const CHOSEN_KEY = "jellyplayer.chosen"; // someone was chosen since the app opened
-// Opened from the relay of the server (ha-addon/jellyfin-relay): Jellyfin has the same address.
+// Opened under /jellyplayer/ (served next to Jellyfin by a relay): Jellyfin has the same address.
 const OWN_SERVER = location.pathname.startsWith("/jellyplayer/") ? location.origin : "";
 
 /** A whole screen, without the bars. */

@@ -91,7 +91,7 @@ def test_tokens_never_in_repr() -> None:
 
 
 def test_initial() -> None:
-    assert [initial(n) for n in ("noé", "", None, " tom")] == ["L", "?", "?", "T"]
+    assert [initial(n) for n in ("noé", "", None, " tom")] == ["N", "?", "?", "T"]
 
 
 # -- screens ----------------------------------------------------------------------------

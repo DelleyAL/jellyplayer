@@ -4,7 +4,14 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## [Non publié]
 
+### Retiré
+- Plus aucune adresse ni donnée personnelle dans le dépôt : `publish_home.py` lit les siennes
+  dans `scripts/home.local.json` (non commité) ; le relais pour la box TV n'est plus fourni ;
+  adresse proposée par défaut : `http://jellyfin.local`.
+
 ### Ajouté
+- Téléphone : mise à jour automatique possible sur le serveur, au plus 5 minutes après chaque
+  changement de `main` (`scripts/web_autoupdate.sh`, marche à suivre dans `docs/mise-a-jour-auto.md`).
 - PC, téléphone et TV (0.4.2) : en enchaînant deux épisodes, le générique d'ouverture placé au tout début
   est passé tout seul (une fois ; revenir en arrière permet de le voir).
 - Profils (PC, téléphone, box TV 0.4.0) : un par personne, c'est-à-dire un compte Jellyfin, avec
@@ -14,11 +21,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   connecté dans ••• › Connecter une TV (ou Réglages).
 - Téléphone : la barre du bas reste petite ; toucher l'icône de la page en cours, à gauche, l'ouvre ;
   la recherche, à droite, s'ouvre directement (masquée dans les réglages).
-- Box TV (0.3.0) : bouton « Mettre à jour » dans l'appli, quand le relais du Home Assistant
+- Box TV (0.3.0) : bouton « Mettre à jour » dans l'appli, quand le serveur
   annonce une version plus récente (fichier vérifié avant l'installation).
 - TV et téléphone : pendant le générique de fin, « Épisode suivant » lance l'épisode d'après et
   marque celui-ci comme vu ; « Passer le générique de fin » reste quand une scène suit.
-- Appli téléphone sur le serveur Jellyfin (`http://jellyplayer.local`) ;
+- Appli téléphone sur le serveur Jellyfin ;
   `scripts/publish_home.py` envoie l'appli téléphone et l'appli TV.
 - Box TV (0.3.1) : à l'ouverture, le curseur est sur « Reprendre » ; seul le bouton où il se trouve
   est blanc (bouton principal, réglages choisis, saison ouverte).
@@ -36,8 +43,6 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   seul le son est converti si besoin.
 - Appli Android TV pour la Swisscom TV box (`android-tv/`) : interface web, lecture native
   du fichier original (Direct Play), télécommande.
-- Relais Jellyfin pour Home Assistant (`ha-addon/`) : une box TV sans Tailscale atteint un
-  serveur distant par le CM4 (`docs/swisscom-tv-pont-jellyfin.md`).
 - Box TV : menu « Image » pour choisir le lecteur vidéo ; journal de lecture (sans jeton)
   envoyé au serveur Jellyfin.
 - Mac et Linux / Raspberry Pi CM4 : `scripts/install_unix.sh` ; sur Mac, vidéo dessinée par

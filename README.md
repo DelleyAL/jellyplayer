@@ -123,7 +123,7 @@ relancer le script après chaque modification du code.
 ### Se connecter
 
 Au premier lancement, indiquer l'adresse du serveur (par exemple
-`http://jellyfin.local` ou `http://192.0.2.11:8096`), le nom d'utilisateur et le mot de
+`http://jellyfin.local` ou `http://192.0.2.10:8096`), le nom d'utilisateur et le mot de
 passe. Seul un jeton de connexion est enregistré, jamais le mot de passe.
 
 ### Profils
@@ -322,10 +322,10 @@ l'épisode quitté compte comme vu. S'il reste plus de 30 s après le génériqu
 voir : le bouton reste « Passer le générique de fin ». Dans le plein écran de l'iPhone, c'est le
 lecteur d'Apple : aucun bouton de l'appli ne peut s'y afficher.
 
-**Chez nous**, la page est sur le serveur Jellyfin (`serveur`), à `http://jellyplayer.local` : un
-conteneur `nginx:alpine` derrière Nginx Proxy Manager, décrit dans `/srv/nas`. L'adresse du serveur
-est déjà remplie. Hors de la maison, il faut Tailscale. Mise à jour :
-`python scripts/publish_home.py --web utilisateur@192.0.2.20`.
+**Sur son propre serveur** : `python scripts/publish_home.py --web` envoie la page par SSH ; les
+adresses et dossiers viennent de `scripts/home.local.json`, fichier personnel jamais commité
+(modèle dans `scripts/publish_home.py`). Mise à jour automatique à chaque changement de `main` :
+[docs/mise-a-jour-auto.md](docs/mise-a-jour-auto.md).
 
 **Ailleurs**, à côté de Jellyfin :
 
@@ -361,11 +361,11 @@ TV-Box 5 : Android TV 12 avec Google Play), et toute box Android TV ou Google TV
   chaque nuit pour les nouveaux titres. Sans elles, seule l'heure s'affiche.
 - **Lecteur vidéo** : l'appli trouve seule celui qui marche et le retient pour chaque film ou série.
   Pour en imposer un : Réglages > Lecteur vidéo.
-- **Mettre à jour** : le bouton apparaît en haut de l'accueil et dans Réglages quand le relais du
-  Home Assistant annonce une version plus récente. La première fois, Android demande d'autoriser
+- **Mettre à jour** : le bouton apparaît en haut de l'accueil et dans Réglages quand le serveur
+  annonce une version plus récente (`/jellyplayer/tv.json`). La première fois, Android demande d'autoriser
   JellyPlayer à installer des applis. L'appli se ferme à la fin : la rouvrir.
-- **Serveur sur un autre réseau** : relais par Home Assistant, voir
-  [docs/swisscom-tv-pont-jellyfin.md](docs/swisscom-tv-pont-jellyfin.md).
+- **Serveur sur un autre réseau** : la box doit pouvoir l'atteindre ; sinon il faut un relais
+  (un nginx sur le réseau de la box qui transmet à Jellyfin), à installer soi-même.
 
 **Construire l'APK** (Java 17+ et le SDK Android) :
 
@@ -375,8 +375,8 @@ cd android-tv
 ./gradlew test                # tests du mapping des pistes
 ```
 
-**Publier chez soi** : `python scripts/publish_home.py --tv root@<Home Assistant> --notes "Nouveautés"`
-envoie `dist/JellyPlayer-TV.apk` et annonce la version à l'appli TV (« Mettre à jour »).
+**Publier chez soi** : `python scripts/publish_home.py --tv --notes "Nouveautés"`
+envoie `dist/JellyPlayer-TV.apk` sur le serveur qui sert `/jellyplayer/tv.json` et annonce la version à l'appli TV (« Mettre à jour »).
 
 **Installer sur la box** : l'appli n'est pas sur Google Play. Activer les options pour
 développeurs de la box (Paramètres → Système → À propos → cliquer 7 fois sur « Build »),
@@ -404,7 +404,6 @@ jellyplayer/
   ui/           interface PySide6 (fenêtre, pages, lecteur, contrôles)
 web/            version web (iPhone, iPad), aussi l'interface de l'appli TV
 android-tv/     appli Android TV : lecteur natif
-ha-addon/       relais Jellyfin pour Home Assistant
 tests/          tests pytest de l'appli PC et des scripts
 scripts/        libmpv, exécutable, icône, mise en ligne (publish_home.py)
 ```

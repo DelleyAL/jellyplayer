@@ -1,11 +1,20 @@
-"""Puts the phone app on the Jellyfin server and the TV app on the Home Assistant (over SSH).
+"""Puts the phone app and the TV app on your own servers, over SSH.
 
-    python scripts/publish_home.py --web utilisateur@192.0.2.20
-    python scripts/publish_home.py --tv root@192.0.2.10 --notes "What is new"
+    python scripts/publish_home.py --web
+    python scripts/publish_home.py --tv --notes "What is new"
 
---web: the phone app, at http://jellyplayer.local (container « jellyplayer »)
---tv:  dist/JellyPlayer-TV.apk, always at the same address (:8123/local/tv.apk), then
-       tv.json, which makes « Mettre à jour » appear in the TV app.
+Addresses and folders come from scripts/home.local.json, personal and never committed
+(.gitignore). Example:
+
+    {
+      "web": {"host": "<user>@<jellyfin server>", "site": "<folder served as the phone app>"},
+      "tv": {"host": "<user>@<tv server>", "www": "<folder of tv.apk>",
+             "site": "<folder of tv.json>", "apk_url": "http://<tv server>/<path>/tv.apk"}
+    }
+
+--web: the phone app, in <site>/app (the previous one stays in <site>/app.old).
+--tv:  dist/JellyPlayer-TV.apk, always at the same address (apk_url), then tv.json, served as
+       /jellyplayer/tv.json, which makes « Mettre à jour » appear in the TV app.
 """
 
 from __future__ import annotations
@@ -20,12 +29,23 @@ import tarfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-WEB_SITE = "/srv/nas/jellyplayer"
-SITE = "/app_configs/local_jellyfin_relay"
-WWW = "/config/www"
-APK_URL = "http://192.0.2.10:8123/local/tv.apk"
+SETTINGS = ROOT / "scripts" / "home.local.json"
 SSH = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
 WEB_FILES = ("index.html", "manifest.webmanifest", "css", "js", "icons")
+
+
+def settings(path: Path = SETTINGS) -> dict[str, dict[str, str]]:
+    """The personal addresses and folders (scripts/home.local.json)."""
+    if not path.exists():
+        raise SystemExit(f"{path.name} manquant : le créer d'après l'exemple en tête de ce script")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def needed(part: dict[str, str], *keys: str) -> list[str]:
+    missing = [k for k in keys if not part.get(k)]
+    if missing:
+        raise SystemExit(f"{SETTINGS.name} : il manque {', '.join(missing)}")
+    return [part[k] for k in keys]
 
 
 def web_archive() -> bytes:
@@ -45,7 +65,7 @@ def _readable(info: tarfile.TarInfo) -> tarfile.TarInfo:
     return info
 
 
-def tv_manifest(gradle: str, apk: bytes, notes: str) -> dict[str, object]:
+def tv_manifest(gradle: str, apk: bytes, notes: str, url: str) -> dict[str, object]:
     code = re.search(r"versionCode = (\d+)", gradle)
     name = re.search(r'versionName = "([^"]+)"', gradle)
     if not code or not name:
@@ -53,7 +73,7 @@ def tv_manifest(gradle: str, apk: bytes, notes: str) -> dict[str, object]:
     return {
         "versionCode": int(code[1]),
         "versionName": name[1],
-        "url": APK_URL,
+        "url": url,
         "sha256": hashlib.sha256(apk).hexdigest(),
         "notes": notes,
     }
@@ -63,8 +83,9 @@ def ssh(host: str, command: str, data: bytes | None = None) -> None:
     subprocess.run(["ssh", *SSH, host, command], input=data, check=True)
 
 
-def publish_web(host: str) -> None:
-    new, app = f"{WEB_SITE}/app.new", f"{WEB_SITE}/app"
+def publish_web(web: dict[str, str]) -> None:
+    host, site = needed(web, "host", "site")
+    new, app = f"{site}/app.new", f"{site}/app"
     ssh(
         host,
         f"rm -rf {new} && mkdir -p {new} && tar xzf - -C {new} && test -s {new}/index.html"
@@ -73,18 +94,19 @@ def publish_web(host: str) -> None:
     )
 
 
-def publish_tv(host: str, notes: str) -> None:
+def publish_tv(tv: dict[str, str], notes: str) -> None:
+    host, www, site, url = needed(tv, "host", "www", "site", "apk_url")
     path = ROOT / "dist" / "JellyPlayer-TV.apk"
     gradle = (ROOT / "android-tv" / "app" / "build.gradle.kts").read_text(encoding="utf-8")
-    manifest = tv_manifest(gradle, path.read_bytes(), notes)
-    subprocess.run(["scp", "-q", *SSH, str(path), f"{host}:{WWW}/tv.new"], check=True)
+    manifest = tv_manifest(gradle, path.read_bytes(), notes, url)
+    subprocess.run(["scp", "-q", *SSH, str(path), f"{host}:{www}/tv.new"], check=True)
     # The announcement comes last: never a version whose file is not there yet.
     ssh(
         host,
-        f'[ "$(sha256sum {WWW}/tv.new | cut -d" " -f1)" = {manifest["sha256"]} ]'
-        f" && chmod 644 {WWW}/tv.new && mv {WWW}/tv.new {WWW}/tv.apk"
-        f" && mkdir -p {SITE} && cat > {SITE}/tv.json.new && chmod 644 {SITE}/tv.json.new"
-        f" && mv {SITE}/tv.json.new {SITE}/tv.json",
+        f'[ "$(sha256sum {www}/tv.new | cut -d" " -f1)" = {manifest["sha256"]} ]'
+        f" && chmod 644 {www}/tv.new && mv {www}/tv.new {www}/tv.apk"
+        f" && mkdir -p {site} && cat > {site}/tv.json.new && chmod 644 {site}/tv.json.new"
+        f" && mv {site}/tv.json.new {site}/tv.json",
         json.dumps(manifest, ensure_ascii=False, indent=1).encode(),
     )
 
@@ -92,17 +114,18 @@ def publish_tv(host: str, notes: str) -> None:
 def main() -> None:
     raw = argparse.RawDescriptionHelpFormatter
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=raw)
-    parser.add_argument("--web", metavar="HOST", help="utilisateur@<serveur Jellyfin>")
-    parser.add_argument("--tv", metavar="HOST", help="root@<Home Assistant>")
+    parser.add_argument("--web", action="store_true", help="appli téléphone")
+    parser.add_argument("--tv", action="store_true", help="appli TV (dist/JellyPlayer-TV.apk)")
     parser.add_argument("--notes", default="", help="nouveautés affichées par l'appli TV")
     args = parser.parse_args()
     if not (args.web or args.tv):
         parser.error("indiquer --web, --tv ou les deux")
+    home = settings()
     if args.web:
-        publish_web(args.web)
+        publish_web(home.get("web", {}))
         print("Appli téléphone en ligne.")
     if args.tv:
-        publish_tv(args.tv, args.notes)
+        publish_tv(home.get("tv", {}), args.notes)
         print("Appli TV en ligne.")
 
 

@@ -32,7 +32,6 @@ jellyplayer/
   ui/             # main_window.py (fenêtre), shell.py (appli connectée), une page par fichier, cards.py, theme.py
 web/              # version web (iPhone, iPad), aussi l'interface de l'appli TV
 android-tv/       # appli Android TV (box Swisscom), lecteur natif
-ha-addon/         # relais Jellyfin pour Home Assistant
 scripts/          # libmpv, exécutable, icône, mise en ligne (publish_home.py)
 docs/ARCHITECTURE.md  # rôle de chaque partie, à tenir à jour
 tests/
