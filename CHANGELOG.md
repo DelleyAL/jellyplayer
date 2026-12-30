@@ -85,6 +85,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   de piste audio.
 
 ### Corrigé
+- Téléphone : la langue audio choisie sur la fiche (par exemple le japonais) est bien celle
+  entendue, plus seulement celle affichée dans le menu : la piste du fichier est comparée à celle
+  que le navigateur lit, et non à celle que renvoie le serveur. Si elle reste illisible, un message
+  le dit et le menu montre la langue réellement jouée (PC et TV n'avaient pas le problème).
 - Téléphone : choisir une autre langue audio (avant la lecture ou dans le lecteur) joue bien cette
   langue, au lieu de la piste par défaut du fichier ; le serveur ne convertit que le son.
 - Box TV : si la langue audio choisie n'est pas lisible par la box, un message le dit et le menu

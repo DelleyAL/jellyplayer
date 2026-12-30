@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { AuthError, JellyfinClient, normalizeUrl } from "../js/api.js";
 import { directionalDistance, sameLine } from "../js/nav.js";
-import { buildProfile, playMethod } from "../js/profile.js";
+import { buildProfile, fileAudioIndex, playMethod } from "../js/profile.js";
 
 function fakeFetch(responses) {
   const calls = [];
@@ -186,4 +186,19 @@ test("playbackInfo: direct play can be refused to get another audio track", asyn
   assert.equal(bodies[0].EnableDirectPlay, true);
   assert.equal(bodies[1].EnableDirectPlay, false);
   assert.equal(bodies[1].AudioStreamIndex, 2);
+});
+
+test("fileAudioIndex: the audio a <video> plays from the original file", () => {
+  const streams = [
+    { Type: "Subtitle", Index: 0, IsExternal: true },
+    { Type: "Video", Index: 1 },
+    { Type: "Audio", Index: 3, Language: "jpn" },
+    { Type: "Audio", Index: 2, Language: "eng" },
+  ];
+  // The first audio of the file, whatever DefaultAudioStreamIndex the server returned
+  // (it echoes the track asked for: issue #4).
+  assert.equal(fileAudioIndex(streams), 2);
+  assert.equal(fileAudioIndex([...streams.slice(0, 3), { Type: "Audio", Index: 2, IsDefault: false }, { Type: "Audio", Index: 4, IsDefault: true }]), 4);
+  assert.equal(fileAudioIndex([{ Type: "Video", Index: 0 }]), null);
+  assert.equal(fileAudioIndex(undefined), null);
 });

@@ -18,7 +18,7 @@ import {
   skipButtons,
   subtitleOptions,
 } from "./labels.js";
-import { buildProfile, playMethod, probeCodecs } from "./profile.js";
+import { buildProfile, fileAudioIndex, playMethod, probeCodecs } from "./profile.js";
 import { choose, h, setTitle, toast } from "./ui.js";
 
 const PROGRESS_EVERY_MS = 10_000;
@@ -160,12 +160,20 @@ export async function playItem(app, item, opts = {}) {
     source = pick(info);
     // A <video> on the original file plays the file's default audio: another audio track
     // needs the server's stream (video copied, only the audio converted).
-    if (source && !source.TranscodingUrl && audioIndex != null && audioIndex !== source.DefaultAudioStreamIndex) {
+    const heard = (s) => fileAudioIndex(s.MediaStreams);
+    if (source && !source.TranscodingUrl && audioIndex != null && audioIndex !== heard(source)) {
       info = await ask(false);
       if (stopped) return;
       source = pick(info);
     }
     if (!source) throw new Error("Aucune source média pour cet élément");
+    // Still the original file: the menu shows (and the server hears of) the track really played.
+    let audio = audioIndex ?? (source.TranscodingUrl ? source.DefaultAudioStreamIndex : heard(source));
+    if (!source.TranscodingUrl && audio !== heard(source)) {
+      audio = heard(source);
+      const label = audioOptions(source).find((o) => o.index === audio)?.label;
+      toast(`Langue choisie non lisible ici${label ? `, lecture en : ${label}` : ""}`, 6000);
+    }
     const method = playMethod(source);
     const url = source.TranscodingUrl ? client.absolute(source.TranscodingUrl) : client.streamUrl(item.Id, source.Id);
     if (source.TranscodingUrl && !profile.TranscodingProfiles.length) throw new Error("Format non lisible ici");
@@ -174,7 +182,7 @@ export async function playItem(app, item, opts = {}) {
       mediaSourceId: source.Id,
       playSessionId: info.PlaySessionId,
       playMethod: method,
-      audioIndex: audioIndex ?? source.DefaultAudioStreamIndex,
+      audioIndex: audio,
       subtitleIndex: subtitleIndex ?? null,
     };
     if (method === "Transcode") {
