@@ -180,6 +180,20 @@ def choose_audio(streams: list[Stream], pref: str) -> int | None:
     return None
 
 
+def same_language_audio(streams: list[Stream], like: Stream | None) -> int | None:
+    """Jellyfin Index of the audio in the language of `like`, a track chosen in another
+    episode: the one with the same title (« VFQ ») if there is one, never another commentary.
+    None when this file does not have that language."""
+    lang = _lang(like or {})
+    if like is None or not lang:
+        return None
+    known = next((names for names in (FRENCH, ENGLISH) if lang in names), {lang})
+    same = [s for s in _by_type(streams, "Audio") if _lang(s) in known]
+    title = [s for s in same if (s.get("Title") or "") == (like.get("Title") or "")]
+    chosen = _first(title) or _first([s for s in same if not _is_commentary(s)])
+    return int(chosen["Index"]) if chosen is not None else None
+
+
 def _is_forced(s: Stream) -> bool:
     title = (s.get("Title") or "").lower()
     return bool(s.get("IsForced")) or "forced" in title or "forcé" in title
@@ -207,14 +221,17 @@ def choose_subtitle(streams: list[Stream], audio_index: int | None) -> int | Non
 
 
 def choose_streams(
-    streams: list[Stream], pref: str, subtitles: str = "auto"
+    streams: list[Stream], pref: str, subtitles: str = "auto", like: Stream | None = None
 ) -> tuple[int | None, int | None]:
     """(audio, subtitle) Jellyfin indexes for the language preference "vf" or "vo".
 
     `subtitles="none"` never selects subtitles (they stay available in the details page
-    and in mpv with the j key).
+    and in mpv with the j key). `like`: audio track chosen by hand in the previous episode,
+    its language comes before the preference.
     """
-    audio = choose_audio(streams, pref)
+    audio = same_language_audio(streams, like)
+    if audio is None:
+        audio = choose_audio(streams, pref)
     if subtitles == "none":
         return audio, None
     return audio, choose_subtitle(streams, audio)

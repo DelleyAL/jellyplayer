@@ -23,7 +23,12 @@ from jellyplayer.api import SUBTITLE_FORMATS, JellyfinClient, JellyfinError, tic
 from jellyplayer.paths import vendor_dir, yt_dlp_name
 from jellyplayer.player import Event, ExternalSub, PlaybackState, PlayerHandle
 from jellyplayer.segments import INTRO_AT_START, Zone, ZoneKind, episode_zones
-from jellyplayer.tracks import choose_streams, mpv_track_id, selected_jellyfin_index
+from jellyplayer.tracks import (
+    choose_audio,
+    choose_streams,
+    mpv_track_id,
+    selected_jellyfin_index,
+)
 from jellyplayer.ui.labels import (
     audio_options,
     playback_title,
@@ -52,6 +57,9 @@ class PlayRequest:
     # source is known (« Lire » without the details page, next episode).
     auto_tracks: bool = False
     lang: str = "vo"  # "vo" or "vf"
+    # Audio track chosen by hand, in this episode or an earlier one: `auto_tracks` looks for
+    # its language first. Kept up to date during playback, for the next episode.
+    audio_like: dict[str, Any] | None = None
     subtitles: str = "none"  # "none" or "auto"
     hwdec: str = "auto-safe"
     # Native window to draw the video in (set by the controller); None = own mpv window.
@@ -187,6 +195,10 @@ def find_zones(client: JellyfinClient, item: Item) -> list[Zone]:
     return episode_zones(duration, chapters=full.get("Chapters"), segments=segments)
 
 
+def _stream(streams: list[dict[str, Any]], index: int | None) -> dict[str, Any] | None:
+    return next((s for s in streams if s.get("Index") == index), None)
+
+
 def run_playback(
     client: JellyfinClient,
     req: PlayRequest,
@@ -214,7 +226,11 @@ def run_playback(
     streams: list[dict[str, Any]] = src.get("MediaStreams") or []
     audio_index, subtitle_index = req.audio_index, req.subtitle_index
     if req.auto_tracks:
-        audio_index, subtitle_index = choose_streams(streams, req.lang, req.subtitles)
+        audio_index, subtitle_index = choose_streams(
+            streams, req.lang, req.subtitles, req.audio_like
+        )
+    elif audio_index != choose_audio(streams, req.lang):
+        req.audio_like = _stream(streams, audio_index)
 
     external_subs: list[ExternalSub] = []
     external: dict[str, int] = {}
@@ -255,8 +271,13 @@ def run_playback(
         reporter(event, st)
         if event is Event.LOADED and prefetch is not None:
             prefetch.start()
-        if on_tracks is not None and event in (Event.LOADED, Event.TRACK):
-            menu.audio_index = selected_jellyfin_index(streams, st.tracks, "audio", external)
+        if event not in (Event.LOADED, Event.TRACK):
+            return
+        audio = selected_jellyfin_index(streams, st.tracks, "audio", external)
+        if event is Event.TRACK and audio is not None and audio != menu.audio_index:
+            req.audio_like = _stream(streams, audio)  # from our menu or mpv's own keys
+        menu.audio_index = audio
+        if on_tracks is not None:
             menu.subtitle_index = selected_jellyfin_index(streams, st.tracks, "sub", external)
             on_tracks(
                 TrackMenu(
@@ -375,6 +396,7 @@ class PlaybackController(QObject):
         self._play = play
         self._thread: threading.Thread | None = None
         self._handle: PlayerHandle | None = None
+        self._request: PlayRequest | None = None  # the last one, kept once it is over
         self.current: Item | None = None
         self._switch: TrackSwitch | None = None
         # Returns the native window id to embed the video in (UI thread), or None.
@@ -387,6 +409,11 @@ class PlaybackController(QObject):
     def is_playing(self) -> bool:
         return self._thread is not None
 
+    @property
+    def audio_like(self) -> dict[str, Any] | None:
+        """Audio track chosen by hand in the last playback, for the next episode."""
+        return self._request.audio_like if self._request is not None else None
+
     def play(self, req: PlayRequest) -> bool:
         """Start playback; False if something is already playing."""
         if self._thread is not None:
@@ -398,6 +425,7 @@ class PlaybackController(QObject):
             else:
                 req.render_host = target
         self._handle = PlayerHandle()
+        self._request = req
         self.current = req.item
         self._thread = threading.Thread(
             target=self._run, args=(req, self._handle), name="jellyplayer-mpv"
