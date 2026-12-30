@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
 )
 
 from jellyplayer.seerr import (
-    SeerrClient,
     Title,
     asked_by,
     asked_for,
@@ -33,46 +32,14 @@ from jellyplayer.seerr import (
 from jellyplayer.ui import theme
 from jellyplayer.ui.cards import POSTER, STATE_COLORS, CardView, ItemsModel
 from jellyplayer.ui.details import POSTER_SIZE, Backdrop, rounded_cover
+from jellyplayer.ui.discover import DiscoverRows
 from jellyplayer.ui.images import TMDB, ImageRef, poster_ref
+from jellyplayer.ui.request_cards import request_card
 from jellyplayer.ui.sections import Section
 
 Item = dict[str, Any]
 SMALL_POSTER = QSize(54, 81)
 SEARCH_DELAY_MS = 400
-ROW_SIZE = 20
-
-# -- cards (worker threads: no Qt) ---------------------------------------------------------
-
-
-def request_card(title: Title, *, who: bool = False, quick: bool = False) -> Item:
-    """A card for the poster views. `who`: say who asked; `quick`: ✓ and ✕ on the poster."""
-    request = title.get("request") or {}
-    kind = "Série" if title["mediaType"] == "tv" else "Film"
-    return {
-        "Id": f"{title['mediaType']}/{title['id']}",
-        "Type": "Request",
-        "Name": name_of(title) or "Titre inconnu",
-        "Subtitle": f"Par {asked_by(request)}" if who and request.get("requestedBy")
-        else " · ".join(filter(None, (kind, year_of(title)))),
-        "Poster": title.get("posterPath"),
-        "State": state_of(title.get("mediaInfo")),
-        "Quick": quick,
-        "Seerr": title,
-    }
-
-
-def home_cards(seerr: SeerrClient) -> list[Item]:
-    """The last requests: everybody's for those who decide, else one's own."""
-    everybody = seerr.decides
-    return [request_card(t, who=everybody, quick=everybody and is_waiting(t["request"]))
-            for t in seerr.recent()]
-
-
-def missing_cards(seerr: SeerrClient, term: str) -> list[Item]:
-    """In the search of the library: what could be requested."""
-    cards = [request_card(t) for t in seerr.search(term)]
-    return [c for c in cards if (c["State"] or {}).get("key") != "available"][:ROW_SIZE]
-
 
 # -- decisions -----------------------------------------------------------------------------
 
@@ -84,6 +51,10 @@ def decide(owner: QWidget, session: Any, request: Item, accept: bool, failed: An
     def done(_result: object) -> None:
         session.notice.emit("Demande acceptée." if accept else "Demande refusée.")
         session.requests_changed.emit()
+        media = request["media"]
+        kind = request.get("type") or media["mediaType"]
+        session.run(lambda: seerr.title(kind, media["tmdbId"]), session.title_changed.emit,
+                    lambda _e: None, owner=session)
 
     def error(exc: Exception) -> None:
         session.notice.emit(str(exc))
@@ -187,7 +158,7 @@ class Decision(QFrame):
 
 
 class RequestsPage(QScrollArea):
-    """Search in everything that exists, what waits, one's requests, what is popular."""
+    """Search in everything that exists, what waits, one's requests, what Seerr suggests."""
 
     item_activated = Signal(object)
 
@@ -232,14 +203,13 @@ class RequestsPage(QScrollArea):
         self.decisions: list[Decision] = []
         self.waiting.hide()
         rows.addWidget(self.waiting)
-        self.mine, self.films, self.series = (
-            Section(session, name, POSTER, hide_when_empty=True)
-            for name in ("Mes demandes", "Films du moment", "Séries du moment")
-        )
-        for section in (self.mine, self.films, self.series):
-            section.hide()
-            section.item_activated.connect(self.item_activated)
-            rows.addWidget(section)
+        self.mine = Section(session, "Mes demandes", POSTER, hide_when_empty=True)
+        self.mine.hide()
+        self.discover = DiscoverRows(session)
+        self.discover.hide()  # until what comes above it is there
+        for part in (self.mine, self.discover):
+            part.item_activated.connect(self.item_activated)
+            rows.addWidget(part)
         lay.addWidget(self.rows)
 
         self.model = ItemsModel(session.images, POSTER, parent=self)
@@ -274,16 +244,14 @@ class RequestsPage(QScrollArea):
             self._tell("Les demandes sont désactivées dans les réglages.")
             return
 
-        def work() -> tuple[list[Title], list[Item], list[Item]]:
-            return (seerr.waiting(), [request_card(t) for t in seerr.requested(mine=True)],
-                    [request_card(t) for t in seerr.trending()])
+        def work() -> tuple[list[Title], list[Item]]:
+            return seerr.waiting(), [request_card(t) for t in seerr.requested(mine=True)]
 
-        def done(found: tuple[list[Title], list[Item], list[Item]]) -> None:
-            waiting, mine, trending = found
+        def done(found: tuple[list[Title], list[Item]]) -> None:
+            waiting, mine = found
             self._set_waiting(waiting)
             self.mine.set_items(mine)
-            self.films.set_items([c for c in trending if c["Id"].startswith("movie/")])
-            self.series.set_items([c for c in trending if c["Id"].startswith("tv/")])
+            self.discover.show()
             if not self._term():
                 self._tell("")
 
@@ -379,6 +347,7 @@ class RequestPage(QScrollArea):
         def done(found: tuple[Title, bool]) -> None:
             self.title, self.decides = found
             self._render(complete=True)
+            self.session.title_changed.emit(self.title)
 
         self.session.run(lambda: (seerr.title(self.kind, self.tmdb_id), seerr.decides), done,
                          lambda exc: self.session.notice.emit(str(exc)), owner=self)

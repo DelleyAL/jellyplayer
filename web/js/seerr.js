@@ -1,8 +1,13 @@
 // Client of Seerr, where films and series that are not in the library can be requested.
 // Every endpoint was checked against seerr-api.yml of Seerr 3.5.2.
 
+import { NETWORKS, STUDIOS } from "./catalogue.js";
+
 const TIMEOUT_MS = 20_000;
 const PICTURES = "https://image.tmdb.org/t/p";
+
+const WHITE = "_filter(duotone,ffffff,bababa)"; // of TMDB, for the logos: readable on a dark card
+const LAST_PAGE = 500; // TMDB gives no more
 
 /** MediaInfo.status */
 const PENDING = 2;
@@ -49,6 +54,7 @@ export class SeerrClient {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
     this.jellyfin = null; // whoever signed in, to sign in again when the session ends
     this.sessions = 0; // how many times
+    this.genres = {};
     this._fetch = fetchImpl || ((...a) => fetch(...a));
   }
 
@@ -137,8 +143,25 @@ export class SeerrClient {
     return titles(r.results);
   }
 
-  async trending() {
-    return titles((await this.request("GET", "/discover/trending", { params: { language: "fr" } })).results);
+  /** One page of a category: {titles, more, name}. `key`: one of ROWS (catalogue.js), or of `tiles`. */
+  async discover(key, page = 1) {
+    const kind = key.startsWith("trending/") ? key.slice(9) : "";
+    const params = { page };
+    if (key !== "movies" && key !== "tv") params.language = "fr"; // there, it would keep only French productions
+    if (kind) params.mediaType = kind;
+    const r = await this.request("GET", `/discover/${kind ? "trending" : key}`, { params });
+    return {
+      titles: titles(r.results).filter((t) => !kind || t.mediaType === kind),
+      more: page < Math.min(r.totalPages || 1, LAST_PAGE),
+      name: categoryName(r, key),
+    };
+  }
+
+  /** The categories in a list of pictures (`isTiles`): genres, studios or networks. */
+  async tiles(key) {
+    if (key === "studios" || key === "networks") return companyTiles(key);
+    this.genres[key] ||= genreTiles(key, await this.request("GET", `/discover/${key}`, { params: { language: "fr" } }));
+    return this.genres[key];
   }
 
   /** A film or a series (`kind`: "movie" or "tv"), with its seasons and its state. */
@@ -191,6 +214,32 @@ export const decides = (me) => ((me?.permissions || 0) & (ADMIN | MANAGE_REQUEST
 export const isWaiting = (request) => request.status === WAITING;
 
 const titles = (list) => (list || []).filter((t) => t.mediaType === "movie" || t.mediaType === "tv");
+
+/** Does this category hold others, shown as pictures? */
+export const isTiles = (key) => key === "studios" || key === "networks" || key.startsWith("genreslider/");
+
+/** Each genre with a picture that no genre before it has: they often share their titles. */
+export function genreTiles(key, genres) {
+  const path = key.endsWith("/tv") ? "tv" : "movies";
+  const used = new Set();
+  return genres.map((g) => {
+    const pictures = g.backdrops || [];
+    const picture = pictures.find((p) => !used.has(p)) || pictures[0] || null;
+    used.add(picture);
+    return { key: `${path}/genre/${g.id}`, name: g.name, picture, logo: false };
+  });
+}
+
+export function companyTiles(key) {
+  const [path, companies] = key === "studios" ? ["movies/studio", STUDIOS] : ["tv/network", NETWORKS];
+  return companies.map(([number, name, logo]) => ({ key: `${path}/${number}`, name, picture: WHITE + logo, logo: true }));
+}
+
+/** Title of the page of a genre, a studio or a network. */
+export function categoryName(answer, key) {
+  if (answer.genre?.name) return `${key.startsWith("tv/") ? "Séries" : "Films"} · ${answer.genre.name}`;
+  return (answer.studio || answer.network)?.name || "";
+}
 
 export const picture = (path, width = "w342") => (path ? `${PICTURES}/${width}${path}` : null);
 export const nameOf = (t) => t.title || t.name || "";

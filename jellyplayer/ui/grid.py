@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 
 from jellyplayer.api import JellyfinError
 from jellyplayer.ui.cards import POSTER, CardView, ItemsModel
-from jellyplayer.ui.requests import missing_cards
+from jellyplayer.ui.request_cards import missing_cards
 from jellyplayer.ui.sections import Section
 
 Item = dict[str, Any]

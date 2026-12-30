@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from jellyplayer import seerr, tracks
+from jellyplayer import catalogue, seerr, tracks
 from jellyplayer.ui import labels
 
 NODE = shutil.which("node")
@@ -323,3 +323,23 @@ def test_commentary_is_never_chosen_when_the_film_has_another_track(pref: str) -
     english = [{"Index": 0, "Type": "Audio", "Language": "eng"}, *streams[2:]]
     assert tracks.choose_streams(english, pref) == (0, 4)
     assert js([("chooseStreams", [english, pref])]) == [[0, 4]]
+
+
+def test_categories_are_the_same() -> None:
+    names = ["ROWS", "STUDIOS", "NETWORKS"]
+    lists = json.loads(json.dumps([getattr(catalogue, n) for n in names]))
+    assert lists == js([("catalogue", [n]) for n in names])
+    keys = [key for key, _ in catalogue.ROWS]
+    assert [seerr.is_tiles(k) for k in keys] == js([("isTiles", [k]) for k in keys])
+    genres = [{"id": 1, "name": "A", "backdrops": ["/1", "/2"]}, {"id": 2, "name": "B"},
+              {"id": 3, "name": "C", "backdrops": ["/1", "/2"]},
+              {"id": 4, "name": "D", "backdrops": ["/1"]}]
+    for key in ("genreslider/movie", "genreslider/tv"):
+        assert [seerr.genre_tiles(key, genres)] == js([("genreTiles", [key, genres])])
+    for key in ("studios", "networks"):
+        assert [seerr.company_tiles(key)] == js([("companyTiles", [key])])
+    answers = [{}, {"genre": {"name": "Drame"}}, {"studio": {"name": "Pixar"}},
+               {"network": {"name": "HBO"}}, {"genre": None, "studio": None}]
+    pairs = [(a, k) for a in answers for k in ("movies/genre/1", "tv/genre/1")]
+    names = [seerr.category_name(a, k) for a, k in pairs]
+    assert names == js([("categoryName", [a, k]) for a, k in pairs])

@@ -49,6 +49,7 @@ from jellyplayer.player import PlaybackState
 from jellyplayer.segments import Zone
 from jellyplayer.ui import theme
 from jellyplayer.ui.details import DetailsPage, SeriesPage
+from jellyplayer.ui.discover import CategoryPage
 from jellyplayer.ui.grid import GridPage, library_query
 from jellyplayer.ui.home import HomePage, surprise, video_libraries
 from jellyplayer.ui.item_menu import build_item_menu
@@ -596,6 +597,8 @@ class Shell(QWidget):
             self.open_person(item)
         elif kind == "Request":
             self.push(RequestPage(self.session, item["Seerr"]))
+        elif kind == "Category":
+            self.push(CategoryPage(self.session, item))
         elif kind == "Series":
             self.push(SeriesPage(self.session, item))
         elif kind == "Season" and item.get("SeriesId"):

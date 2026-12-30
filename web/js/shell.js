@@ -111,7 +111,7 @@ export function markNav() {
     const r = a.dataset.route;
     let on = route === r || route.startsWith(r + "/");
     if (r === "libraries") on ||= /^(library|genre|person)\//.test(route);
-    if (r === "requests") on ||= /^request\//.test(route);
+    if (r === "requests") on ||= /^(request|discover)\//.test(route);
     if (r === "home") on ||= route === "" || /^item\//.test(route);
     a.classList.toggle("active", on);
   }

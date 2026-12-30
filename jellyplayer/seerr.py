@@ -10,6 +10,8 @@ import logging
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from functools import cache
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Any
 from urllib.parse import quote, urlsplit
@@ -17,12 +19,15 @@ from urllib.parse import quote, urlsplit
 import httpx
 
 from jellyplayer.api import normalize_url
+from jellyplayer.catalogue import NETWORKS, STUDIOS
 
 log = logging.getLogger(__name__)
 
 Title = dict[str, Any]  # a film or a series, as Seerr describes it, with its `mediaType`
 TIMEOUT = httpx.Timeout(20.0, connect=5.0)
 PICTURES = "https://image.tmdb.org/t/p"
+WHITE = "_filter(duotone,ffffff,bababa)"  # of TMDB, for the logos: readable on a dark card
+LAST_PAGE = 500  # TMDB gives no more
 COOKIE = "connect.sid"
 
 # MediaInfo.status
@@ -39,6 +44,15 @@ class SeerrError(Exception):
 
 class Refused(SeerrError):
     """Seerr answers the same without a session and without the right to do something."""
+
+
+@dataclass(frozen=True)
+class Discovered:
+    """One page of a category. `name`: of the genre, studio or network, when it is one."""
+
+    titles: list[Title]
+    more: bool
+    name: str = ""
 
 
 def guess_address(server_url: str) -> str:
@@ -66,6 +80,7 @@ class SeerrClient:
         self.jellyfin = jellyfin
         self.cookie = cookie
         self._me: dict[str, Any] | None = None
+        self._genres: dict[str, list[dict[str, Any]]] = {}
         self._lock = threading.Lock()
         self._http = httpx.Client(
             timeout=TIMEOUT,
@@ -154,8 +169,27 @@ class SeerrClient:
     def search(self, query: str) -> list[Title]:
         return _titles(self._request("GET", "/search", query=query, language="fr"))
 
-    def trending(self) -> list[Title]:
-        return _titles(self._request("GET", "/discover/trending", language="fr"))
+    def discover(self, key: str, page: int = 1) -> Discovered:
+        """`key`: one of catalogue.ROWS, or of `tiles`."""
+        path, _, kind = key.partition("/") if key.startswith("trending/") else (key, "", "")
+        params: dict[str, Any] = {"page": page}
+        if key not in ("movies", "tv"):  # there, `language` would keep only French productions
+            params["language"] = "fr"
+        if kind:
+            params["mediaType"] = kind
+        answer = self._request("GET", f"/discover/{path}", **params)
+        titles = [t for t in _titles(answer) if not kind or t["mediaType"] == kind]
+        more = page < min(answer.get("totalPages") or 1, LAST_PAGE)
+        return Discovered(titles, more, category_name(answer, key))
+
+    def tiles(self, key: str) -> list[dict[str, Any]]:
+        """The categories in a list of pictures (`is_tiles`): genres, studios or networks."""
+        if key in ("studios", "networks"):
+            return company_tiles(key)
+        if key not in self._genres:
+            genres = self._request("GET", f"/discover/{key}", language="fr")
+            self._genres[key] = genre_tiles(key, genres)
+        return self._genres[key]
 
     def title(self, kind: str, tmdb_id: int) -> Title:
         """A film or a series (`kind`: "movie" or "tv"), with its seasons and its state."""
@@ -218,8 +252,17 @@ class SeerrClient:
         self._request("POST", "/request", json=body)
 
 
-def fetch_picture(path: str, width: int, get: Callable[..., httpx.Response] = httpx.get) -> bytes:
+@cache
+def _pictures() -> httpx.Client:
+    """The same connections for every picture: a new one each time takes longer than the picture."""
+    return httpx.Client(timeout=TIMEOUT)
+
+
+def fetch_picture(
+    path: str, width: int, get: Callable[..., httpx.Response] | None = None
+) -> bytes:
     """A picture of TMDB, which Seerr only names. `width`: one of theirs (185, 342, 500, 1280)."""
+    get = get or _pictures().get
     return get(f"{PICTURES}/w{width}{path}", timeout=TIMEOUT).raise_for_status().content
 
 
@@ -232,6 +275,41 @@ def _titles(page: dict[str, Any]) -> list[Title]:
 
 
 # -- what to show ---------------------------------------------------------------
+
+
+def is_tiles(key: str) -> bool:
+    """Does this category hold others, shown as pictures?"""
+    return key in ("studios", "networks") or key.startswith("genreslider/")
+
+
+def genre_tiles(key: str, genres: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each genre with a picture that no genre before it has: they often share their titles."""
+    path = "tv" if key.endswith("/tv") else "movies"
+    used: set[str] = set()
+    out = []
+    for genre in genres:
+        pictures = genre.get("backdrops") or []
+        picture = next((p for p in pictures if p not in used), pictures[0] if pictures else None)
+        if picture:
+            used.add(picture)
+        out.append({"key": f"{path}/genre/{genre['id']}", "name": genre["name"],
+                    "picture": picture, "logo": False})
+    return out
+
+
+def company_tiles(key: str) -> list[dict[str, Any]]:
+    path, companies = (("movies/studio", STUDIOS) if key == "studios"
+                       else ("tv/network", NETWORKS))
+    return [{"key": f"{path}/{number}", "name": name, "picture": WHITE + logo, "logo": True}
+            for number, name, logo in companies]
+
+
+def category_name(answer: dict[str, Any], key: str) -> str:
+    """Title of the page of a genre, a studio or a network."""
+    genre = (answer.get("genre") or {}).get("name")
+    if genre:
+        return f"{'Séries' if key.startswith('tv/') else 'Films'} · {genre}"
+    return (answer.get("studio") or answer.get("network") or {}).get("name") or ""
 
 
 def decides(me: dict[str, Any]) -> bool:

@@ -67,6 +67,25 @@ test("spaces are sent as Seerr wants them", async () => {
   assert.equal(s.urls.at(-1), "GET /seerr/api/v1/search?query=l'%C3%AEle%20%26%20co&language=fr");
 });
 
+test("categories: the kind asked for, page after page", async () => {
+  const urls = [];
+  const client = new SeerrClient({ baseUrl: "/seerr", fetchImpl: async (url) => {
+    urls.push(url.replace("/seerr/api/v1", ""));
+    const data = { totalPages: 900, genre: { name: "Drame" }, results: [{ id: 1, mediaType: "movie" }, { id: 2, mediaType: "tv" }, { id: 3, mediaType: "person" }] };
+    return { status: 200, ok: true, text: async () => JSON.stringify(url.includes("genreslider") ? [{ id: 18, name: "Drame" }] : data) };
+  } });
+  const series = await client.discover("trending/tv");
+  assert.deepEqual([series.titles.map((t) => t.id), series.more], [[2], true]);
+  assert.equal((await client.discover("tv/genre/18", 500)).more, false); // TMDB gives no more
+  assert.equal((await client.discover("tv/genre/18")).name, "Séries · Drame");
+  await client.tiles("genreslider/tv");
+  await client.tiles("genreslider/tv");
+  await client.discover("tv"); // not only French productions
+  assert.equal(urls.pop(), "/discover/tv?page=1");
+  assert.deepEqual(urls, ["/discover/trending?page=1&language=fr&mediaType=tv", "/discover/tv/genre/18?page=500&language=fr",
+    "/discover/tv/genre/18?page=1&language=fr", "/discover/genreslider/tv?language=fr"]);
+});
+
 test("another site at this address is not taken for Seerr", async () => {
   const at = (status, text) => new SeerrClient({ baseUrl: "/seerr", fetchImpl: async () => ({ status, ok: status < 400, text: async () => text }) }).version();
   await assert.rejects(at(404, "<html>"), /pas à cette adresse/);

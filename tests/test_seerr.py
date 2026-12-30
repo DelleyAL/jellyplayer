@@ -42,7 +42,7 @@ def test_the_code_is_approved_as_oneself() -> None:
 def test_the_session_is_used_again(server: FakeSeerr) -> None:
     first = client(server)
     assert first.person()["id"] == 1 and first.decides
-    first.trending()
+    first.search("film")
     again = client(server, cookie=first.cookie)
     assert again.person()["id"] == 1
     assert server.sign_ins == 1
@@ -105,7 +105,7 @@ def test_errors_are_told(server: FakeSeerr, answer: httpx.Response, text: str) -
     c.person()
     server.next_answer = answer
     with pytest.raises(SeerrError, match=text):
-        c.trending()
+        c.search("film")
 
 
 def test_no_answer() -> None:
@@ -114,7 +114,24 @@ def test_no_answer() -> None:
 
     c = SeerrClient("http://seerr.test", None, transport=httpx.MockTransport(down))
     with pytest.raises(SeerrError, match="ne répond pas"):
-        c.trending()
+        c.search("film")
+
+
+def test_categories(server: FakeSeerr) -> None:
+    c = client(server)
+    films, series = c.discover("trending/movie"), c.discover("trending/tv")
+    assert [t["id"] for t in films.titles] == [7, 8] and [t["id"] for t in series.titles] == [3]
+    assert "mediaType=tv" in server.urls[-1] and "/discover/trending?page=1" in server.urls[-1]
+    assert films.more and not c.discover("trending/movie", 2).more
+    c.discover("movies")
+    assert server.urls[-1].endswith("/discover/movies?page=1")  # not only French productions
+    genre = c.tiles("genreslider/movie")[0]
+    assert genre["key"] == "movies/genre/28"
+    assert c.discover(genre["key"]).name == "Films · Action"
+    asked = len(server.urls)
+    c.tiles("genreslider/movie")
+    assert len(server.urls) == asked  # Seerr needs a while for the genres: asked once
+    assert c.tiles("networks")[0]["key"] == "tv/network/213"
 
 
 def test_picture_address() -> None:

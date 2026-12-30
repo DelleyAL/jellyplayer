@@ -397,6 +397,18 @@ class FakeSeerr:
                                   "requests": mine}
         return title
 
+    def _category(self, path: str, page: int) -> dict[str, Any]:
+        """Two pages, the second one starting with the last title of the first one."""
+        titles = [self._title(*key) for key in self.titles]
+        only = {"movies": "movie", "tv": "tv"}.get(path.split("/")[2])
+        found = [t for t in titles if only in (None, t["mediaType"])]
+        more = {"id": 100, "mediaType": only or "tv", "name": "Encore", "title": "Encore"}
+        answer = {"page": page, "totalPages": 2,
+                  "results": found if page == 1 else [found[-1], more]}
+        if "/genre/" in path:
+            answer["genre"] = {"id": 28, "name": "Action"}
+        return answer
+
     def answer(self, request: httpx.Request) -> httpx.Response:
         self.urls.append(str(request.url))
         path = request.url.path.removeprefix("/api/v1")
@@ -429,7 +441,13 @@ class FakeSeerr:
         if path == "/request/count":
             waiting = [r for r in self.requests if r["status"] == 1]
             return httpx.Response(200, json={"pending": len(waiting)})
-        if path in ("/search", "/discover/trending"):
+        if path.startswith("/discover/genreslider/"):
+            return httpx.Response(200, json=[
+                {"id": 28, "name": "Action", "backdrops": ["/a.jpg", "/b.jpg"]},
+                {"id": 35, "name": "Comédie", "backdrops": ["/a.jpg", "/b.jpg"]}])
+        if path.startswith("/discover/"):
+            return httpx.Response(200, json=self._category(path, int(params["page"])))
+        if path == "/search":
             term = params.get("query", "").lower()
             found = [self._title(*key) for key, t in self.titles.items()
                      if term in (t.get("title") or t.get("name") or "").lower()]

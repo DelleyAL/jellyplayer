@@ -14,7 +14,9 @@ Based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The notes of 
 ### Added
 - PC, phone and TV: « Demandes », films and series that are not in the library, requested through
   [Seerr](https://github.com/seerr-team/seerr): search, state of each request, and « Accepter » /
-  « Refuser » for those who may decide, also on the posters of the home page. No password to type. Off
+  « Refuser » for those who may decide, also on the posters of the home page. Suggestions as on
+  the first page of Seerr (films and series of the moment, popular, upcoming, by genre, studio or
+  network), each category opening on everything in it. No password to type. Off
   until the address of Seerr is given in the settings; the phone needs a relay (`web/nginx.conf`).
 - PC, phone and TV: the audio and subtitles chosen by hand are kept for the whole series, for each
   profile and on every device.

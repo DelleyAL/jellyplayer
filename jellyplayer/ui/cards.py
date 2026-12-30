@@ -54,7 +54,7 @@ from PySide6.QtWidgets import (
 )
 
 from jellyplayer.ui import theme
-from jellyplayer.ui.images import ImageCache, ImageRef, poster_ref, thumb_ref
+from jellyplayer.ui.images import TMDB, ImageCache, ImageRef, poster_ref, thumb_ref
 from jellyplayer.ui.labels import (
     card_subtitle,
     card_title,
@@ -88,10 +88,11 @@ class CardKind:
     name: str
     image_w: int
     image_h: int
+    text_h: int = TEXT_H
 
     @property
     def size(self) -> QSize:
-        return QSize(self.image_w + 2 * PAD, self.image_h + TEXT_H + 2 * PAD)
+        return QSize(self.image_w + 2 * PAD, self.image_h + self.text_h + 2 * PAD)
 
     def ref(self, item: Item) -> ImageRef | None:
         # Ask for 2x the logical size: sharp on high-DPI screens.
@@ -102,12 +103,17 @@ class CardKind:
             if not tag:
                 return None
             return ImageRef(item["Id"], "Primary", tag, max_height=self.image_h * 2)
+        if self.name == "tile":
+            path = item.get("Picture")
+            width = 300 if item.get("Logo") else 780  # two of the sizes of TMDB
+            return ImageRef(path, TMDB, "", max_width=width) if path else None
         return thumb_ref(item, self.image_w * 2)
 
 
 POSTER = CardKind("poster", 150, 225)
 THUMB = CardKind("thumb", 256, 144)
 PERSON = CardKind("person", 110, 110)  # round photo, name, role
+TILE = CardKind("tile", 224, 126, text_h=0)  # genre, studio, network: the name is on the picture
 
 
 class ItemsModel(QAbstractListModel):
@@ -259,6 +265,27 @@ def draw_placeholder(painter: QPainter, target: QRectF, title: str) -> None:
         int(Qt.AlignmentFlag.AlignCenter) | int(Qt.TextFlag.TextWordWrap),
         title,
     )
+
+
+def draw_tile(painter: QPainter, img: QRectF, item: Item, pix: QPixmap | None) -> None:
+    """The logo of a studio or a network, or the name of a genre on its picture."""
+    painter.fillRect(img, QColor(theme.DARK.surface_2))
+    ready = pix is not None and not pix.isNull()
+    if ready and item.get("Logo"):
+        room = img.adjusted(36, 30, -36, -30)
+        scale = min(room.width() / pix.width(), room.height() / pix.height())
+        logo = QRectF(0, 0, pix.width() * scale, pix.height() * scale)
+        logo.moveCenter(room.center())
+        painter.drawPixmap(logo, pix, QRectF(pix.rect()))
+        return
+    if ready:
+        draw_cover(painter, img, pix)
+        painter.fillRect(img, QColor(0, 0, 0, 140))
+    _small_bold(painter, 14)
+    painter.setPen(QColor("white"))
+    painter.drawText(img.adjusted(12, 8, -12, -8),
+                     int(Qt.AlignmentFlag.AlignCenter) | int(Qt.TextFlag.TextWordWrap),
+                     item.get("Name") or "")
 
 
 def draw_check_badge(painter: QPainter, center: QPointF) -> None:
@@ -437,7 +464,9 @@ class CardDelegate(QStyledItemDelegate):
         painter.setClipPath(clip)
         pix = model.pixmap(index.row()) if hasattr(model, "pixmap") else None
         title = card_title(item, context)
-        if pix is not None and not pix.isNull():
+        if k.name == "tile":
+            draw_tile(painter, img, item, pix)
+        elif pix is not None and not pix.isNull():
             opacity = model.image_opacity(index.row()) if hasattr(model, "image_opacity") else 1.0
             if opacity < 1.0:
                 draw_placeholder(painter, img, title)
@@ -490,6 +519,9 @@ class CardDelegate(QStyledItemDelegate):
         elif item.get("Type") in ("Series", "Season") and unplayed_count(item):
             draw_count_badge(painter, QPointF(img.right() - 6, img.top() + 6), unplayed_count(item))
 
+        if not k.text_h:
+            painter.restore()
+            return
         text_rect = QRectF(rect.x() + PAD, img.bottom() + 6, rect.width() - 2 * PAD, 18)
         font = QFont(option.font)  # type: ignore[attr-defined]
         font.setPointSizeF(max(font.pointSizeF(), 9.5))

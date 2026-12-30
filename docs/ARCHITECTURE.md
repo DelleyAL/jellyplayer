@@ -24,6 +24,7 @@ UI (PySide6, main thread)
        └─ player.py   libmpv (python-mpv); its callbacks run in mpv's thread
 api.py                Jellyfin HTTP client (httpx), no Qt
 seerr.py              Seerr HTTP client and the state of the requests, no Qt
+catalogue.py          the categories suggested in « Demandes »
 ```
 
 In `ui/`: `main_window.py` is the window (sign-in, « Qui regarde ? », or the app), `shell.py` the app
@@ -53,7 +54,8 @@ there is never a password. Changing the profile closes the session and its windo
 ## Requests (Seerr)
 
 `seerr.py` on the PC, `web/js/seerr.js` on the phone and the TV: same rules, compared by
-`tests/test_web_parity.py`. The pages are `ui/requests.py` and `web/js/requests.js`.
+`tests/test_web_parity.py`. The pages are `ui/requests.py` and `web/js/requests.js`; the
+suggestions, `ui/discover.py` and `web/js/discover.js`.
 
 - Sign-in: Seerr starts a Quick Connect, and the app approves the code at once with the person's Jellyfin
   session. The session is a cookie; it is only used by the person and for the address it was made for.
@@ -63,6 +65,10 @@ there is never a password. Changing the profile closes the session and its windo
 - Seerr allows no call from another site (no CORS). The PC asks it directly; the TV through
   `JellyNative.seerr` (`Seerr.java`, which keeps the cookie and only asks `/api/v1/`); the phone through
   its own web server, at `/seerr` (`web/nginx.conf`), looked for at the start.
+- The suggestions are the rows of Seerr's own first page (`catalogue.py`, `catalogue.js`). The key of a
+  category is its path under `/discover`. Everywhere there `language` is the language of the answer,
+  except for `/discover/movies` and `/discover/tv`, where it keeps only the titles made in that language:
+  not sent to these two, whose titles come in the language of the Seerr account.
 - Seerr only names the pictures: they come from `image.tmdb.org`.
 
 ## Playback
@@ -152,7 +158,7 @@ JavaScript modules loaded as is by the browser, from `web/js/app.js`:
 | `actions.js` | playing a title, quick menu of a poster, « Surprends-moi » |
 | `ui.js` | posters, rows, menus, messages |
 | `nav.js` | remote and keyboard: cursor and scrolling |
-| `requests.js`, `seerr.js` | « Demandes »: the pages, and the client of Seerr |
+| `requests.js`, `discover.js`, `seerr.js`, `catalogue.js` | « Demandes »: the pages, the suggestions and their categories, the client of Seerr, the list of the categories |
 | `api.js`, `labels.js`, `profiles.js`, `update.js` | Jellyfin client, texts and tracks, profiles, update of the TV app |
 
 - `state.js` imports no page: no circular dependency. The pages call `app.route()` and `app.start()`,

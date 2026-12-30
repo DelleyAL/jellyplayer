@@ -13,11 +13,13 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QMessageBox
 
 from jellyplayer import config
+from jellyplayer.catalogue import ROWS
 from jellyplayer.seerr import SeerrClient
 from jellyplayer.ui import requests as pages
 from jellyplayer.ui import session as session_module
 from jellyplayer.ui.cards import PAD, CardView, quick_rects
 from jellyplayer.ui.details import DetailsPage
+from jellyplayer.ui.discover import CategoryPage
 from jellyplayer.ui.main_window import MainWindow
 from jellyplayer.ui.requests import RequestPage, RequestsPage
 from jellyplayer.ui.settings import SettingsDialog
@@ -129,8 +131,10 @@ def test_page_of_the_administrator(
     shell.requests_button.click()
     page = shell.current
     assert isinstance(page, RequestsPage)
-    wait_until(lambda: bool(page.decisions) and page.films.model.rowCount() == 2)
-    assert page.mine.isHidden() and page.series.model.rowCount() == 1
+    rows = page.discover.sections
+    wait_until(lambda: bool(page.decisions) and rows["trending/movie"].model.rowCount() == 2)
+    wait_until(lambda: rows["trending/tv"].model.rowCount() == 1)
+    assert page.mine.isHidden() and page.discover.isVisible()
     page.search_edit.setText("série")
     wait_until(lambda: page.model.rowCount() == 1)
     assert page.rows.isHidden()
@@ -147,6 +151,54 @@ def test_page_of_the_administrator(
     title.answers[0].accept_button.click()
     wait_until(lambda: server.requests[0]["status"] == 2 and not title.answers)
     wait_until(lambda: not page.decisions)  # the page under it follows
+    win.close()
+
+
+def test_categories_open(
+    qapp, wait_until: Wait, tmp_path: Path, cfg_path: Path, server: FakeSeerr  # noqa: F811
+) -> None:
+    win, shell = open_app(server, tmp_path)
+    shell.open_requests()
+    root = shell.current
+    rows = root.discover.sections
+    wait_until(lambda: all(s.model.rowCount() for s in rows.values()) and bool(root.decisions))
+    assert list(rows) == [key for key, _ in ROWS]
+    assert not root.grab().isNull()  # the pictures of the genres and the logos are drawn
+
+    # a row, whole: page after page, each title once
+    rows["tv"].see_all.emit()
+    page = shell.current
+    assert isinstance(page, CategoryPage) and page.title_label.text() == "Séries populaires"
+    wait_until(lambda: [i["Id"] for i in page.model.items] == ["tv/3", "tv/100"])
+    # its genres, then one of them
+    shell.back()
+    rows["genreslider/movie"].see_all.emit()
+    genres = shell.current
+    wait_until(lambda: [i["Name"] for i in genres.model.items] == ["Action", "Comédie"])
+    assert [i["Picture"] for i in genres.model.items] == ["/a.jpg", "/b.jpg"]
+    shell.open_item(genres.model.items[0])
+    page = shell.current
+    wait_until(lambda: page.model.rowCount() == 3 and page.title_label.text() == "Films · Action")
+
+    # accepted on its own page, or in the list: shown on every poster
+    film = lambda model: next(i for i in model.items if i["Id"] == "movie/7")  # noqa: E731
+    assert film(page.model)["State"]["key"] == "pending"
+    root.decisions[0].buttons.accept_button.click()
+    for model in (page.model, rows["movies"].model):
+        wait_until(lambda m=model: film(m)["State"]["key"] == "accepted")
+    win.close()
+
+
+def test_a_category_that_fails(
+    qapp, wait_until: Wait, tmp_path: Path, cfg_path: Path, server: FakeSeerr  # noqa: F811
+) -> None:
+    win, shell = open_app(server, tmp_path)
+    wait_until(lambda: shell.waiting_label.isVisible())
+    server.next_answer = httpx.Response(500, json={"message": "TMDB est en panne"})
+    shell.open_item({"Id": "movies", "Type": "Category", "Name": "Films populaires"})
+    wait_until(lambda: "TMDB" in shell.current.status.text())
+    shell.current.view.near_end.emit()  # tried again
+    wait_until(lambda: shell.current.model.rowCount() == 3 and shell.current.status.isHidden())
     win.close()
 
 

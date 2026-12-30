@@ -16,7 +16,8 @@ from jellyplayer.ui import theme
 from jellyplayer.ui.cards import POSTER, THUMB, CardKind
 from jellyplayer.ui.hero import HeroBanner
 from jellyplayer.ui.labels import home_rows, is_played
-from jellyplayer.ui.requests import home_cards, quick_answer
+from jellyplayer.ui.request_cards import home_cards
+from jellyplayer.ui.requests import quick_answer
 from jellyplayer.ui.sections import Section
 
 Item = dict[str, Any]

@@ -75,6 +75,8 @@ shared with the other Jellyfin apps.
 **Requests** (with [Seerr](https://github.com/seerr-team/seerr), optional)
 - « Demandes »: search for films and series that are not in the library, ask for them (season by
   season), and follow them: « En attente », « Acceptée », ⬇ 63 %, « Disponible ».
+- Suggestions, as on the first page of Seerr: films and series of the moment, popular, upcoming, by
+  genre, studio or network. « Tout voir » opens a category, with everything in it.
 - Seerr decides who may do what: its administrator accepts or refuses the requests of the others, on
   the « Demandes » page, on the page of the title, or with ✓ and ✕ on the posters of the home page.
 - Nobody types a password: each profile signs in to Seerr by itself (Jellyfin's Quick Connect).

@@ -24,6 +24,7 @@ class Session(QObject):
     item_changed = Signal(str)  # an item's user data changed (played, position)
     prefs_changed = Signal()  # Réglages saved
     requests_changed = Signal()  # a title was requested, accepted or refused
+    title_changed = Signal(object)  # a title of Seerr as it is now, after that
     notice = Signal(str)  # one line for the person, at the bottom of the window
 
     def __init__(

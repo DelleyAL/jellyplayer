@@ -1,10 +1,11 @@
 // « Demandes »: films and series that are not in the library, requested through Seerr.
 
 import { normalizeUrl } from "./api.js";
+import { categoryPage, discoverRows } from "./discover.js";
 import { native } from "./player.js";
 import { askedBy, askedFor, decides, guessAddress, isWaiting, nameOf, nativeFetch, picture, seasonsOf, SeerrClient, stateOf, yearOf } from "./seerr.js";
 import { app, go, page, save, store } from "./state.js";
-import { choose, h, lazyImg, setTitle, toast } from "./ui.js";
+import { choose, h, lazyImg, row, setTitle, toast } from "./ui.js";
 
 let current = null; // {userId, url, client, me}
 
@@ -131,7 +132,7 @@ function decision(client, r, decided) {
     h("button.decision-title", { title: "Voir la fiche", on: { click: () => go(`#/request/${r.title.mediaType}/${r.title.id}`) } },
       h("span.decision-art", src ? lazyImg(src) : null),
       h("span.decision-text", h("strong", nameOf(r.title) || "Titre inconnu"), h("span", askedFor(r, r.title.mediaType)), h("span", `Demandé par ${askedBy(r)}`))),
-    decisionButtons(client, r, decided),
+    decisionButtons(client, r, () => decided(r)),
   );
 }
 
@@ -147,18 +148,15 @@ function requestCard(t, { who = false } = {}) {
   const src = picture(t.posterPath);
   return h(
     "button.card.card-poster",
-    { title: nameOf(t), on: { click: () => go(`#/request/${t.mediaType}/${t.id}`) } },
+    { title: nameOf(t), "data-title": `${t.mediaType}/${t.id}`, on: { click: () => go(`#/request/${t.mediaType}/${t.id}`) } },
     h("div.art.art-poster", h("span.placeholder", nameOf(t).slice(0, 1).toUpperCase()), src ? lazyImg(src) : null, badge(stateOf(t.mediaInfo))),
     h("span.card-title", nameOf(t)),
     h("span.card-sub", who && t.request?.requestedBy ? `Par ${askedBy(t.request)}` : [t.mediaType === "tv" ? "Série" : "Film", yearOf(t)].filter(Boolean).join(" · ")),
   );
 }
 
-function requestRow(title, list, { more, make = (t) => requestCard(t) } = {}) {
-  if (!list.length) return null;
-  const all = more ? h("button.see-all", { on: { click: more } }, "Tout voir", h("span", "›")) : null;
-  return h("section.row", h("div.row-head", h("h2", title), all), h("div.row-track", list.map(make)));
-}
+const requestRow = (title, list, { more, make = (t) => requestCard(t) } = {}) =>
+  list.length ? row(title, "poster", null, list, { more, make }) : null;
 
 /** Home page: the last requests and where they are, those that wait first. Those who decide see
  *  everybody's, the others their own. Drawn in `slot`, left empty without Seerr or without any request. */
@@ -194,13 +192,20 @@ export async function renderRequests() {
     if (mine === round) results.replaceChildren(...nodes.filter(Boolean));
   };
   const idle = () => show(async ({ client, me }) => {
-    const [waiting, mine, trending] = await Promise.all([decides(me) ? client.waiting() : [], client.requested(me.id), client.trending()]);
-    return [
-      waitingList(client, waiting, idle),
-      requestRow("Mes demandes", mine),
-      requestRow("Films du moment", trending.filter((t) => t.mediaType === "movie")),
-      requestRow("Séries du moment", trending.filter((t) => t.mediaType === "tv")),
-    ];
+    const top = h("div");
+    const draw = async () => {
+      const [waiting, mine] = await Promise.all([decides(me) ? client.waiting() : [], client.requested(me.id)]);
+      top.replaceChildren(...[waitingList(client, waiting, decided), requestRow("Mes demandes", mine)].filter(Boolean));
+    };
+    const suggested = discoverRows(client, requestCard); // loads meanwhile
+    // The answer shows above, and on the poster of the title in the rows below.
+    const decided = async (r) => {
+      draw().catch((e) => toast(e.message));
+      const fresh = await client.title(r.title.mediaType, r.title.id).catch(() => null);
+      for (const el of fresh ? results.querySelectorAll(`[data-title="${fresh.mediaType}/${fresh.id}"]`) : []) el.replaceWith(requestCard(fresh));
+    };
+    await draw();
+    return [top, ...suggested];
   });
   const search = (q) => show(async ({ client }) => {
     const found = await client.search(q);
@@ -212,6 +217,11 @@ export async function renderRequests() {
     timer = setTimeout(() => (q.length < 2 ? idle() : search(q)), 400);
   });
   await idle();
+}
+
+/** Everything in a category of the « Demandes » page. */
+export async function renderDiscover(key) {
+  await categoryPage((await seerr()).client, key, requestCard);
 }
 
 /** In the search of the library: what could be requested. null when there is nothing to show. */
