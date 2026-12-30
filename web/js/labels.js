@@ -512,6 +512,18 @@ export function chooseAudio(streams, pref) {
   return null;
 }
 
+/** Index of the audio in the language of `like`, a track chosen in another episode: the one
+ *  with the same title (« VFQ ») if there is one, never another commentary. null when this
+ *  file does not have that language. */
+export function sameLanguageAudio(streams, like) {
+  const wanted = like ? lang(like) : "";
+  if (!wanted) return null;
+  const known = [FRENCH, ENGLISH].find((names) => names.has(wanted)) || new Set([wanted]);
+  const same = byType(streams, "Audio").filter((s) => known.has(lang(s)));
+  const chosen = first(same.filter((s) => (s.Title || "") === (like.Title || ""))) || first(same.filter((s) => !isCommentary(s)));
+  return chosen ? chosen.Index : null;
+}
+
 const isForced = (s) => !!s.IsForced || /forced|forcé/.test((s.Title || "").toLowerCase());
 
 export function chooseSubtitle(streams, audioIndex) {
@@ -527,7 +539,9 @@ export function chooseSubtitle(streams, audioIndex) {
   return chosen ? chosen.Index : null;
 }
 
-export function chooseStreams(streams, pref, subtitles = "auto") {
-  const audio = chooseAudio(streams, pref);
+/** [audio, subtitle] indexes. `like`: audio track chosen by hand in the previous episode, its
+ *  language comes before the preference. */
+export function chooseStreams(streams, pref, subtitles = "auto", like = null) {
+  const audio = sameLanguageAudio(streams, like) ?? chooseAudio(streams, pref);
   return [audio, subtitles === "none" ? null : chooseSubtitle(streams, audio)];
 }

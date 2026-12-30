@@ -170,6 +170,8 @@ public class MainActivity extends Activity {
             result.put("ended", ended);
             result.put("next", data != null && data.getBooleanExtra(PlayerActivity.EXTRA_NEXT, false));
             result.put("itemId", itemId);
+            if (data != null && data.hasExtra(PlayerActivity.EXTRA_AUDIO))
+                result.put("audioIndex", data.getIntExtra(PlayerActivity.EXTRA_AUDIO, -1));
         } catch (Exception ignored) {
             // cannot happen with these values
         }

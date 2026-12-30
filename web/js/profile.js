@@ -94,3 +94,11 @@ export function fileAudioIndex(streams) {
   const chosen = audio.find((s) => s.IsDefault) || audio[0];
   return chosen ? chosen.Index : null;
 }
+
+/** Jellyfin Index of the audio really played for a source returned by PlaybackInfo: the one
+ *  the server puts in its stream (it may not be the one asked for), else the file's own. */
+export function playedAudioIndex(source) {
+  if (!source.TranscodingUrl) return fileAudioIndex(source.MediaStreams);
+  const sent = /[?&]AudioStreamIndex=(\d+)/i.exec(source.TranscodingUrl);
+  return sent ? Number(sent[1]) : source.DefaultAudioStreamIndex ?? null;
+}
