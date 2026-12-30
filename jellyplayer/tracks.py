@@ -220,18 +220,57 @@ def choose_subtitle(streams: list[Stream], audio_index: int | None) -> int | Non
     return int(chosen["Index"]) if chosen is not None else None
 
 
+def same_subtitle(streams: list[Stream], like: Stream) -> int | None:
+    """Jellyfin Index of the subtitles most like `like`, chosen in another episode: same
+    language, and forced or not as it was. None when this file has none."""
+    known = next((names for names in (FRENCH, ENGLISH) if _lang(like) in names), {_lang(like)})
+    same = [
+        s for s in _by_type(streams, "Subtitle")
+        if _lang(s) in known and _is_forced(s) == _is_forced(like)
+    ]
+
+    def distance(s: Stream) -> tuple[bool, bool, bool]:
+        return (
+            (s.get("Title") or "") != (like.get("Title") or ""),
+            _is_commentary(s),
+            bool(s.get("IsHearingImpaired")) != bool(like.get("IsHearingImpaired")),
+        )
+
+    return int(min(same, key=distance)["Index"]) if same else None
+
+
+# What is kept of a track chosen by hand, to find the same one in another episode.
+MEMO = ("Language", "Title", "IsForced", "IsHearingImpaired")
+
+
+def memo(streams: list[Stream], index: int | None) -> Stream | None:
+    """The track `index` as it is kept for the series; None for no subtitles."""
+    stream = next((s for s in streams if s.get("Index") == index), None)
+    return {k: stream[k] for k in MEMO if stream.get(k)} if stream is not None else None
+
+
 def choose_streams(
-    streams: list[Stream], pref: str, subtitles: str = "auto", like: Stream | None = None
+    streams: list[Stream],
+    pref: str,
+    subtitles: str = "auto",
+    kept: Mapping[str, Stream | None] | None = None,
 ) -> tuple[int | None, int | None]:
     """(audio, subtitle) Jellyfin indexes for the language preference "vf" or "vo".
 
     `subtitles="none"` never selects subtitles (they stay available in the details page
-    and in mpv with the j key). `like`: audio track chosen by hand in the previous episode,
-    its language comes before the preference.
+    and in mpv with the j key). `kept`: tracks chosen by hand for this series, see `memo`
+    ({"audio": …, "subtitle": …}, either may be missing). They come before the preference;
+    `"subtitle": None` means no subtitles.
     """
-    audio = same_language_audio(streams, like)
+    kept = kept or {}
+    audio = same_language_audio(streams, kept.get("audio"))
     if audio is None:
         audio = choose_audio(streams, pref)
+    if "subtitle" in kept:
+        if (like := kept["subtitle"]) is None:
+            return audio, None
+        if (same := same_subtitle(streams, like)) is not None:
+            return audio, same
     if subtitles == "none":
         return audio, None
     return audio, choose_subtitle(streams, audio)

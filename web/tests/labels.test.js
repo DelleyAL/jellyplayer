@@ -193,7 +193,7 @@ test("opening at the very beginning: skipped by itself only after another episod
 });
 
 test("the language chosen by hand is kept for the next episode", () => {
-  const jpn = a(9, "jpn");
+  const jpn = { audio: a(9, "jpn") };
   const next = [a(1, "jpn"), a(2, "eng"), a(3, "fre"), s(4, "fre")];
   assert.deepEqual(chooseStreams(next, "vf", "auto", jpn), [1, 4]);
   assert.deepEqual(chooseStreams(next.slice(1), "vf", "auto", jpn), [3, null]); // not there: usual rule

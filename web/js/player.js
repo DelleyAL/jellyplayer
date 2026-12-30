@@ -6,11 +6,11 @@
 import { secondsToTicks, ticksToSeconds } from "./api.js";
 import {
   audioOptions,
-  chooseAudio,
   chooseStreams,
   episodeCode,
   isImageSubtitle,
   isPlayed,
+  memo,
   metaLine,
   nextEpisode,
   playbackTitle,
@@ -47,8 +47,9 @@ let sleepAt = 0; // minutes chosen, SLEEP_END for the end of the title
 let sleepDeadline = 0;
 
 /** Plays `item` (Movie / Episode). `opts`: {startSeconds, audioIndex, subtitleIndex,
- *  mediaSourceId, skipIntro, audioLike}; audioLike: audio track chosen by hand in an earlier
- *  episode. `app`: {client, prefs, back(), openItem(item), replace(route)}. */
+ *  mediaSourceId, skipIntro, picked, kept}; picked: what was changed by hand on the title's page
+ *  (["audio", "subtitle"]); kept: see seriesTracks, asked to the server when absent.
+ *  `app`: {client, prefs, back(), openItem(item), replace(route)}. */
 export async function playItem(app, item, opts = {}) {
   const { client, prefs } = app;
   if (native()) return playNative(app, item, opts);
@@ -69,7 +70,7 @@ export async function playItem(app, item, opts = {}) {
   let stopped = false;
   let segments = [];
   let nextUp = null; // the episode after this one
-  let audioLike = null; // audio track chosen by hand, for the next episode
+  let tracks = null; // tracks chosen by hand for this series (seriesChoice)
 
   const title = h("div.player-title", playbackTitle(item));
   const skipBtn = h("button.skip.hidden", { on: { click: () => skip() } });
@@ -260,7 +261,7 @@ export async function playItem(app, item, opts = {}) {
     const v = await choose("Audio", opts);
     if (v === undefined || v === session.audioIndex) return;
     await restart({ audioIndex: v, subtitleIndex: session.subtitleIndex });
-    if (session.audioIndex === v) audioLike = streamAt(source.MediaStreams, v);
+    if (session.audioIndex === v) tracks.keep({ audio: memo(source.MediaStreams, v) });
   }
 
   async function pickSubtitle() {
@@ -278,6 +279,7 @@ export async function playItem(app, item, opts = {}) {
     if (others.length) opts.push({ header: true, label: "Autres langues" }, ...others.map(toOpt));
     const v = await choose("Sous-titres", opts);
     if (v === undefined || v === session.subtitleIndex) return;
+    tracks.keep({ subtitle: memo(source.MediaStreams || [], v) });
     const stream = (source.MediaStreams || []).find((s) => s.Index === v);
     if (v === null || (stream && !isImageSubtitle(stream) && video.querySelector(`track[data-index="${v}"]`))) {
       session.subtitleIndex = v;
@@ -367,7 +369,7 @@ export async function playItem(app, item, opts = {}) {
   async function playNext() {
     const next = nextUp;
     await stop({ watched: true });
-    goNext(app, next, audioLike);
+    goNext(app, next, tracks.kept);
   }
 
   async function stop({ watched } = {}) {
@@ -381,6 +383,7 @@ export async function playItem(app, item, opts = {}) {
     video.removeAttribute("src");
     video.load();
     document.body.classList.remove("playing");
+    await tracks?.saved(); // the page shown next reads it
   }
 
   async function onEnded() {
@@ -388,7 +391,7 @@ export async function playItem(app, item, opts = {}) {
     if (sleepAt === SLEEP_END) return app.back();
     const next = nextUp || (await findNext(client, item));
     if (!next) return app.back();
-    offerNext(app, next, root, audioLike);
+    offerNext(app, next, root, tracks.kept);
   }
 
   video.addEventListener("pause", () => report((b) => client.reportProgress(b)));
@@ -416,12 +419,11 @@ export async function playItem(app, item, opts = {}) {
     const full = item.MediaSources ? item : await client.item(item.Id);
     if (stopped) return stop;
     const streams = full.MediaSources?.[0]?.MediaStreams || [];
-    let audioIndex, subtitleIndex;
-    ({ audioIndex, subtitleIndex, audioLike } = pickStreams(streams, prefs, opts));
-    // An image subtitle chosen automatically would force a video conversion: skip it.
-    const sub = streams.find((s) => s.Index === subtitleIndex);
-    if (sub && isImageSubtitle(sub) && opts.subtitleIndex === undefined) {
-      subtitleIndex = null;
+    tracks = await seriesChoice(client, full, opts);
+    if (stopped) return stop;
+    const { audioIndex, subtitleIndex } = pickStreams(streams, prefs, opts, tracks);
+    const wanted = chooseStreams(streams, prefs.lang, prefs.subtitles, tracks.kept)[1];
+    if (opts.subtitleIndex === undefined && subtitleIndex === null && wanted !== null) {
       toast("Sous-titres image non affichés (ils demanderaient une conversion au serveur).", 6000);
     }
     // Without the source, the server ignores the tracks asked for and takes its own choice.
@@ -441,15 +443,40 @@ export async function playItem(app, item, opts = {}) {
   return stop;
 }
 
-const streamAt = (streams, index) => (streams || []).find((s) => s.Index === index) || null;
+/** The tracks chosen by hand for the series of `item`: `kept`, and `keep(changes)` to add some,
+ *  here and on the server for the next episodes on every device. */
+export async function seriesChoice(client, item, opts = {}) {
+  const seriesId = item.Type === "Episode" ? item.SeriesId : null;
+  const kept = { ...(opts.kept || (seriesId && (await client.seriesTracks(seriesId).catch(() => null)))) };
+  let saved = Promise.resolve();
+  return {
+    kept,
+    keep(changes) {
+      Object.assign(kept, changes);
+      // One after the other: each one reads what the server has, then writes.
+      if (seriesId) saved = saved.then(() => client.keepSeriesTracks(seriesId, changes)).catch(() => {});
+      return saved;
+    },
+    saved: () => saved,
+  };
+}
 
-/** The tracks to play: those of `opts`, else the automatic choice. `audioLike`: the audio
- *  chosen by hand (not the automatic one), here or in an earlier episode. */
-function pickStreams(streams, prefs, opts) {
-  const [audio, subtitle] = chooseStreams(streams, prefs.lang, prefs.subtitles, opts.audioLike);
-  const { audioIndex = audio, subtitleIndex = subtitle } = opts;
-  const byHand = opts.audioIndex !== undefined && audioIndex !== chooseAudio(streams, prefs.lang);
-  return { audioIndex, subtitleIndex, audioLike: byHand ? streamAt(streams, audioIndex) : opts.audioLike || null };
+/** [audio, subtitle] chosen without asking. In a browser an image subtitle (PGS) would make the
+ *  server convert the video: only text ones there. The TV app shows them all. */
+export function autoStreams(streams, prefs, kept) {
+  const usable = native() ? streams : streams.filter((s) => !isImageSubtitle(s));
+  return chooseStreams(usable, prefs.lang, prefs.subtitles, kept);
+}
+
+/** The tracks to play: those of `opts`, else the automatic choice. */
+function pickStreams(streams, prefs, opts, tracks) {
+  const [audio, subtitle] = autoStreams(streams, prefs, tracks.kept);
+  const { audioIndex = audio, subtitleIndex = subtitle, picked = [] } = opts;
+  const changes = {};
+  if (picked.includes("audio")) changes.audio = memo(streams, audioIndex);
+  if (picked.includes("subtitle")) changes.subtitle = memo(streams, subtitleIndex);
+  if (picked.length) tracks.keep(changes);
+  return { audioIndex, subtitleIndex };
 }
 
 /** The episode after this one; null for a film, the last episode or without an answer. */
@@ -459,18 +486,18 @@ async function findNext(client, item) {
 }
 
 /** Where it was left, or from the start when it was already watched (as on the PC). */
-function goNext(app, next, audioLike) {
+function goNext(app, next, kept) {
   const startSeconds = isPlayed(next) ? 0 : resumeSeconds(next);
   // A resumed episode is already past its opening.
-  app.replace(`#/play/${next.Id}`, { startSeconds, skipIntro: startSeconds === 0, audioLike });
+  app.replace(`#/play/${next.Id}`, { startSeconds, skipIntro: startSeconds === 0, kept });
 }
 
-function offerNext(app, next, root, audioLike) {
+function offerNext(app, next, root, kept) {
   let left = NEXT_COUNTDOWN_S;
   const label = h("span", `Épisode suivant dans ${left} s`);
   const go = () => {
     clearInterval(t);
-    goNext(app, next, audioLike);
+    goNext(app, next, kept);
   };
   const cancel = () => {
     clearInterval(t);
@@ -496,7 +523,8 @@ async function playNative(app, item, opts) {
   const { client, prefs } = app;
   const full = item.MediaSources ? item : await client.item(item.Id);
   const streams = full.MediaSources?.[0]?.MediaStreams || [];
-  const { audioIndex, subtitleIndex, audioLike } = pickStreams(streams, prefs, opts);
+  const tracks = await seriesChoice(client, full, opts);
+  const { audioIndex, subtitleIndex } = pickStreams(streams, prefs, opts, tracks);
   const mediaSourceId = opts.mediaSourceId || full.MediaSources?.[0]?.Id;
   const [segments, next] = await Promise.all([client.mediaSegments(item.Id).catch(() => []), findNext(client, full)]);
   native().play(
@@ -521,14 +549,20 @@ async function playNative(app, item, opts) {
       segments: skipButtons(segments, ticksToSeconds(full.RunTimeTicks), !!next, opts.skipIntro),
     }),
   );
-  // The native player calls window.jellyNativeDone({itemId, ended, next, audioIndex}) when it
-  // closes; `next`: « Épisode suivant » was pressed, no countdown needed; `audioIndex`: audio
-  // chosen by hand in its menu, if any.
+  // The native player calls window.jellyNativeDone({itemId, ended, next, audioIndex,
+  // subtitleIndex}) when it closes; `next`: « Épisode suivant » was pressed, no countdown needed;
+  // the indexes: only what was chosen by hand in its menus (subtitles off: null).
   globalThis.jellyNativeDone = async (result) => {
-    if (!result || !result.ended || !next) return app.back();
-    const like = streamAt(streams, result.audioIndex) || audioLike;
-    if (result.next) return goNext(app, next, like);
-    offerNext(app, next, document.querySelector("#page"), like);
+    const changes = {};
+    if (result?.audioIndex !== undefined) changes.audio = memo(streams, result.audioIndex);
+    if (result?.subtitleIndex !== undefined) changes.subtitle = memo(streams, result.subtitleIndex);
+    if (Object.keys(changes).length) tracks.keep(changes);
+    if (!result || !result.ended || !next) {
+      await tracks.saved(); // the page shown next reads it
+      return app.back();
+    }
+    if (result.next) return goNext(app, next, tracks.kept);
+    offerNext(app, next, document.querySelector("#page"), tracks.kept);
   };
   return () => {};
 }

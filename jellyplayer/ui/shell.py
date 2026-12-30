@@ -723,7 +723,7 @@ class Shell(QWidget):
             item=episode,
             start=start,
             auto_tracks=True,
-            audio_like=self.session.playback.audio_like,
+            kept=self.session.playback.kept,
             fullscreen=self.window().isFullScreen(),  # stay as we are
             skip_intro=start == 0,  # a resumed episode is already past its intro
         )

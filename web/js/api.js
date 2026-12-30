@@ -7,6 +7,7 @@ const TICKS_PER_SECOND = 10_000_000;
 const CLIENT_NAME = "JellyPlayer";
 const VERSION = "0.1.0";
 const REQUEST_TIMEOUT_MS = 15_000;
+const TRACKS_KEY = "tracks"; // in the display preferences of a series
 
 export const ticksToSeconds = (t) => (t || 0) / TICKS_PER_SECOND;
 export const secondsToTicks = (s) => Math.round((s || 0) * TICKS_PER_SECOND);
@@ -14,6 +15,20 @@ export const secondsToTicks = (s) => Math.round((s || 0) * TICKS_PER_SECOND);
 export class JellyfinError extends Error {}
 export class AuthError extends JellyfinError {}
 export class NotFoundError extends JellyfinError {}
+
+function readTracks(prefs) {
+  let kept;
+  try {
+    kept = JSON.parse(prefs.CustomPrefs?.[TRACKS_KEY] || "{}");
+  } catch {
+    return {};
+  }
+  const track = (v) => typeof v === "object" && !Array.isArray(v);
+  const out = {};
+  if (kept?.audio && track(kept.audio)) out.audio = kept.audio;
+  if (kept?.subtitle !== undefined && track(kept?.subtitle)) out.subtitle = kept.subtitle;
+  return out;
+}
 
 export function normalizeUrl(url) {
   let u = (url || "").trim().replace(/\/+$/, "");
@@ -272,6 +287,25 @@ export class JellyfinClient {
   userImageUrl(userId, tag) {
     const url = this.url("/UserImage", { userId, tag });
     return this.imageBase ? this.imageBase + url.slice(this.baseUrl.length) : url;
+  }
+
+  // -- tracks chosen by hand, kept per series ------------------------------------------
+  // In the user's own space on the server (one per item and per app), so that every device
+  // follows. Same format as jellyplayer/api.py.
+  seriesPrefs(method, seriesId, json) {
+    const params = { userId: this.requireUser(), client: CLIENT_NAME };
+    return this.request(method, `/DisplayPreferences/${seriesId}`, { params, json, timeoutMs: 5000 });
+  }
+
+  /** {audio: track, subtitle: track or null}, with only what was chosen by hand. */
+  async seriesTracks(seriesId) {
+    return readTracks(await this.seriesPrefs("GET", seriesId));
+  }
+
+  async keepSeriesTracks(seriesId, changes) {
+    const prefs = await this.seriesPrefs("GET", seriesId);
+    const tracks = JSON.stringify({ ...readTracks(prefs), ...changes });
+    await this.seriesPrefs("POST", seriesId, { ...prefs, CustomPrefs: { ...prefs.CustomPrefs, [TRACKS_KEY]: tracks } });
   }
 
   // -- playback -----------------------------------------------------------------------

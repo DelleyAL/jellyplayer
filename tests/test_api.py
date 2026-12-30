@@ -365,3 +365,33 @@ def test_me_and_user_image_url() -> None:
     with api.JellyfinClient("http://srv", "d", "tok", "u") as c:
         assert c.me()["Name"] == "Noé"
         assert c.user_image_url("u", "a b") == "http://srv/UserImage?userId=u&tag=a+b"
+
+
+@respx.mock
+def test_tracks_kept_for_a_series(client: api.JellyfinClient) -> None:
+    url = f"{BASE}/DisplayPreferences/s1"
+    prefs = {"Id": "s1", "SortBy": "SortName", "CustomPrefs": {"other": "1"}}
+    route = respx.get(url).mock(return_value=httpx.Response(200, json=prefs))
+    sent = respx.post(url).mock(return_value=httpx.Response(204))
+    assert client.series_tracks("s1") == {}
+    assert dict(route.calls.last.request.url.params) == {"userId": "u1", "client": "JellyPlayer"}
+
+    client.keep_series_tracks("s1", {"subtitle": None})
+    body = json.loads(sent.calls.last.request.content)
+    assert body["SortBy"] == "SortName" and body["CustomPrefs"]["other"] == "1"
+    route.mock(return_value=httpx.Response(200, json=body))
+    assert client.series_tracks("s1") == {"subtitle": None}
+
+    client.keep_series_tracks("s1", {"audio": {"Language": "jpn"}})
+    body = json.loads(sent.calls.last.request.content)
+    assert json.loads(body["CustomPrefs"]["tracks"]) == {
+        "subtitle": None, "audio": {"Language": "jpn"}}
+
+
+@respx.mock
+@pytest.mark.parametrize("stored", ["", "{", "[]", '{"audio": 3, "subtitle": "x"}'])
+def test_unreadable_kept_tracks_count_as_none(client: api.JellyfinClient, stored: str) -> None:
+    respx.get(f"{BASE}/DisplayPreferences/s1").mock(
+        return_value=httpx.Response(200, json={"CustomPrefs": {"tracks": stored}})
+    )
+    assert client.series_tracks("s1") == {}

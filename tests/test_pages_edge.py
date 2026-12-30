@@ -295,7 +295,30 @@ def test_choice_is_kept_when_the_page_is_completed(
     page.audio_combo.setCurrentIndex(page.audio_combo.findData(2))
     page._load_full()
     wait_until(lambda: workers.pending_count() == 0)
-    assert page._current_choice() == ("uhd", 2, None)
+    assert page._current_choice() == ("uhd", {"audio": 2})
+    assert page.audio_combo.currentData() == 2
+
+
+def test_episode_page_starts_with_the_tracks_kept_for_the_series(
+    opened: Any, wait_until: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell, client = opened
+    episode = client.episodes_by_season[f"{client.series[0]['Id']}-season2"][1]
+    client.tracks[episode["SeriesId"]] = {
+        "audio": {"Language": "eng"}, "subtitle": {"Language": "fre"}}
+    page = details(shell, wait_until, episode)
+    assert (page.audio_combo.currentData(), page.subtitle_combo.currentData()) == (3, 0)
+    asked: list[Any] = []
+    monkeypatch.setattr(shell.session, "play", lambda r: asked.append(r) or True)
+    page.play_button.click()
+    page.subtitle_combo.setCurrentIndex(0)
+    page.play_button.click()
+    assert [(r.subtitle_index, r.picked) for r in asked] == [(0, ()), (None, ("subtitle",))]
+    # changed while watching (here, or on another device): the page follows
+    client.tracks[episode["SeriesId"]] = {"audio": {"Language": "fre"}, "subtitle": None}
+    page.refresh()
+    wait_until(lambda: workers.pending_count() == 0)
+    assert (page.audio_combo.currentData(), page.subtitle_combo.currentData()) == (2, None)
 
 
 def test_title_without_any_file(

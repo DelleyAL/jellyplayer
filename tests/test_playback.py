@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from jellyplayer.api import JellyfinError
 from jellyplayer.player import (
     Event,
     ExternalSub,
@@ -166,9 +167,14 @@ def test_run_playback_vf_with_automatic_subtitles() -> None:
     assert play.mpv.aid == 1 and play.mpv.sid == 1
 
 
-def test_audio_chosen_by_hand_is_kept_for_the_next_episode() -> None:
+def episodes_of(client: FakeClient) -> list[dict[str, Any]]:
+    return client.episodes_by_season[f"{client.series[0]['Id']}-season1"]
+
+
+def test_tracks_chosen_by_hand_are_kept_for_the_series() -> None:
     client = FakeClient()
-    movie = client.movies[0]  # audio #2 French, #3 English
+    first_ep, second_ep = episodes_of(client)[:2]  # audio #2 French, #3 English
+    series = first_ep["SeriesId"]
 
     class SwitchPlay(FakePlay):
         """Somebody picks the English track during playback."""
@@ -179,31 +185,90 @@ def test_audio_chosen_by_hand_is_kept_for_the_next_episode() -> None:
             def switched(event: Event, state: PlaybackState) -> None:
                 if event is Event.TICK:
                     for t in state.tracks:
-                        t["selected"] = t["type"] == "audio" and t["id"] == 2
+                        if t["type"] == "audio":
+                            t["selected"] = t["id"] == 2
                     on_event(Event.TRACK, state)
                 on_event(event, state)
 
             return super().__call__(url, headers, **{**kw, "on_event": switched})
 
-    first = PlayRequest(item=movie, auto_tracks=True, lang="vf")
+    first = PlayRequest(item=first_ep, auto_tracks=True, lang="vf")
     run_playback(client, first, play=FakePlay())  # type: ignore[arg-type]
-    assert first.audio_like is None  # nothing chosen by hand: the preference decides
+    # nothing chosen by hand: the preference decides
+    assert not first.kept and series not in client.tracks
     run_playback(client, first, play=SwitchPlay())  # type: ignore[arg-type]
-    assert first.audio_like is not None and first.audio_like["Index"] == 3
+    assert first.kept == client.tracks[series] == {"audio": {"Language": "eng"}}
 
     play = FakePlay()
-    following = PlayRequest(item=movie, auto_tracks=True, lang="vf", audio_like=first.audio_like)
+    following = PlayRequest(item=second_ep, auto_tracks=True, lang="vf")  # another device
     run_playback(client, following, play=play)  # type: ignore[arg-type]
     assert play.mpv.aid == 2  # English, not the French of the preference
-    assert following.audio_like == first.audio_like  # and for the one after
+    assert following.kept == first.kept  # and for the one after
 
 
-def test_audio_chosen_on_the_details_page_counts_as_a_choice() -> None:
+def test_subtitles_changed_during_playback_are_kept_even_turned_off() -> None:
     client = FakeClient()
-    for index, kept in ((3, 3), (2, None)):  # 2: what the preference gives anyway
-        req = PlayRequest(item=client.movies[0], audio_index=index, lang="vf")
-        run_playback(client, req, play=FakePlay())  # type: ignore[arg-type]
-        assert (req.audio_like or {}).get("Index") == kept
+    ep = episodes_of(client)[0]
+
+    class SubtitlePlay(FakePlay):
+        """Somebody picks the mpv subtitle track `sid` (None: off) during playback."""
+
+        sid: int | None = None
+
+        def __call__(self, url: str, headers: list[str], **kw: Any) -> PlaybackState:
+            on_event = kw["on_event"]
+
+            def switched(event: Event, state: PlaybackState) -> None:
+                if event is Event.TICK:
+                    for t in state.tracks:
+                        if t["type"] == "sub":
+                            t["selected"] = t["id"] == self.sid
+                    on_event(Event.TRACK, state)
+                on_event(event, state)
+
+            return super().__call__(url, headers, **{**kw, "on_event": switched})
+
+    play = SubtitlePlay()
+    play.sid = 2  # full French subtitles
+    run_playback(client, PlayRequest(item=ep, auto_tracks=True), play=play)  # type: ignore[arg-type]
+    assert client.tracks[ep["SeriesId"]] == {"subtitle": {"Language": "fre"}}
+    play.sid = None
+    req = PlayRequest(item=ep, auto_tracks=True)
+    run_playback(client, req, play=play)  # type: ignore[arg-type]
+    assert client.tracks[ep["SeriesId"]] == {"subtitle": None}
+
+
+def test_tracks_picked_on_the_details_page_are_kept() -> None:
+    client = FakeClient()
+    ep = episodes_of(client)[0]
+    req = PlayRequest(item=ep, audio_index=3, subtitle_index=5)
+    run_playback(client, req, play=FakePlay())  # type: ignore[arg-type]
+    assert client.tracks == {}  # shown there, not picked
+    req = PlayRequest(item=ep, audio_index=3, subtitle_index=5, picked=("subtitle",))
+    run_playback(client, req, play=FakePlay())  # type: ignore[arg-type]
+    assert client.tracks == {ep["SeriesId"]: {"subtitle": {"Language": "fre"}}}
+
+
+def test_playback_does_not_need_the_kept_tracks() -> None:
+    class Broken(FakeClient):
+        def series_tracks(self, series_id: str) -> dict[str, Any]:
+            raise JellyfinError("no answer")
+
+        def keep_series_tracks(self, series_id: str, changes: dict[str, Any]) -> None:
+            raise JellyfinError("no answer")
+
+    client = Broken()
+    play = FakePlay()
+    req = PlayRequest(item=episodes_of(client)[0], auto_tracks=True, picked=("audio",))
+    run_playback(client, req, play=play)  # type: ignore[arg-type]
+    assert play.calls
+
+
+def test_films_keep_nothing() -> None:
+    client = FakeClient()
+    req = PlayRequest(item=client.movies[0], audio_index=3, picked=("audio",))
+    run_playback(client, req, play=FakePlay())  # type: ignore[arg-type]
+    assert client.tracks == {}
 
 
 def test_controller_runs_in_thread_and_reports_back(qapp, wait_until) -> None:

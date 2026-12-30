@@ -200,15 +200,15 @@ def test_episode_end_offers_the_next_one(qapp, wait_until, tmp_path: Path, cfg_p
     assert shell.in_player
     assert play.calls[0][2]["hwdec"] == "auto-safe"
 
-    english = {"Index": 3, "Type": "Audio", "Language": "eng"}
+    chosen = {"audio": {"Language": "eng"}, "subtitle": None}
     assert shell.session.playback._request is not None
-    shell.session.playback._request.audio_like = english  # picked during S01E05
+    shell.session.playback._request.kept = chosen  # picked during S01E05
     up.play_button.click()  # « Lire maintenant »: resumes S02E01 where it stopped
     wait_until(lambda: len(play.calls) == 2)
     url = play.calls[1][0]
     assert "season2-ep1" in url
     assert play.calls[1][2]["start"] == pytest.approx(0.3 * 3600)
-    assert shell.session.playback.audio_like == english
+    assert shell.session.playback.kept == chosen
 
     # S02E02 is offered in turn; cancelling leaves the player
     wait_until(lambda: page.offering_next and "Épisode 2 de la saison 2" in up.name.text())

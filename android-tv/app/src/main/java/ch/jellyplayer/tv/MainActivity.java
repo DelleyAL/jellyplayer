@@ -172,6 +172,10 @@ public class MainActivity extends Activity {
             result.put("itemId", itemId);
             if (data != null && data.hasExtra(PlayerActivity.EXTRA_AUDIO))
                 result.put("audioIndex", data.getIntExtra(PlayerActivity.EXTRA_AUDIO, -1));
+            if (data != null && data.hasExtra(PlayerActivity.EXTRA_SUBTITLE)) {
+                int index = data.getIntExtra(PlayerActivity.EXTRA_SUBTITLE, PlayerActivity.NO_SUBTITLE);
+                result.put("subtitleIndex", index == PlayerActivity.NO_SUBTITLE ? JSONObject.NULL : index);
+            }
         } catch (Exception ignored) {
             // cannot happen with these values
         }

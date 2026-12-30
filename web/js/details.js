@@ -2,10 +2,11 @@
 
 import { cardCtx, playTitle, startPlay, surpriseMe } from "./actions.js";
 import {
-  audioOptions, cast, chooseStreams, endsAt, episodeCode, fmtTime, isFavorite, isImageSubtitle,
+  audioOptions, cast, endsAt, episodeCode, fmtTime, isFavorite,
   isPlayed, itemTint, peopleLine, PLAYABLE_TYPES, remainingLabel, resumeSeconds, subtitleOptions,
   tagline, techChips, trailers,
 } from "./labels.js";
+import { autoStreams, seriesChoice } from "./player.js";
 import { onError } from "./shell.js";
 import { app, page, session, setTint } from "./state.js";
 import { card, choose, h, imageRef, lazyImg, metaRow, row, setTitle, toast } from "./ui.js";
@@ -31,12 +32,12 @@ export async function renderItem(id) {
   // audio of a stream): VF / VO rules by default, as on the PC.
   const source = (item.MediaSources || [])[0];
   const picks = {};
+  const picked = new Set(); // changed by hand here
   const trackRow = h("div.track-picks");
   if (playable && source) {
-    [picks.audioIndex, picks.subtitleIndex] = chooseStreams(source.MediaStreams || [], app.prefs.lang, app.prefs.subtitles);
-    // An image subtitle (PGS) would make the server re-encode the video: not by default.
-    const auto = (source.MediaStreams || []).find((st) => st.Index === picks.subtitleIndex);
-    if (auto && isImageSubtitle(auto)) picks.subtitleIndex = null;
+    [picks.audioIndex, picks.subtitleIndex] = autoStreams(
+      source.MediaStreams || [], app.prefs, (await seriesChoice(c, item)).kept,
+    );
     const audio = audioOptions(source);
     const subs = subtitleOptions(source);
     const label = (list, index) => (list.find((o) => o.index === index) || list[0] || {}).label || "—";
@@ -44,6 +45,7 @@ export async function renderItem(id) {
       const v = await choose("Audio", audio.map((o) => ({ label: o.label, value: o.index, checked: o.index === picks.audioIndex })));
       if (v === undefined) return;
       picks.audioIndex = v;
+      picked.add("audio");
       audioBtn.lastChild.textContent = label(audio, v);
     } } }, h("small", "Audio"), h("span", label(audio, picks.audioIndex)));
     const subBtn = h("button.pick", { on: { click: async () => {
@@ -54,12 +56,13 @@ export async function renderItem(id) {
       const v = await choose("Sous-titres", list);
       if (v === undefined) return;
       picks.subtitleIndex = v;
+      picked.add("subtitle");
       subBtn.lastChild.textContent = label(subs, v);
     } } }, h("small", "Sous-titres"), h("span", label(subs, picks.subtitleIndex)));
     if (audio.length > 1) trackRow.append(audioBtn);
     if (subs.length > 1) trackRow.append(subBtn);
   }
-  const play = (startSeconds) => startPlay(item, { startSeconds, ...picks });
+  const play = (startSeconds) => startPlay(item, { startSeconds, ...picks, picked: [...picked] });
 
   const main = h("div.buttons.main-buttons");
   if (playable) {

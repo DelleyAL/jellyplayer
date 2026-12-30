@@ -79,11 +79,15 @@ there is never a password. Changing the profile closes the session and its windo
 - mpv's Ids (`aid` / `sid`, numbered per type) differ from Jellyfin's `Index` (global). Jellyfin numbers
   the **external** subtitles first: for an embedded track, `Index = ff-index + number of external
   streams` (checked on the type; otherwise matched by rank). See `tracks.py` and `tests/test_tracks.py`.
-- Language chosen by hand: `PlayRequest.audio_like` keeps the chosen track (title page, menu or mpv's
-  `#` key, when it is not the automatic choice) and goes to the next episode, where
-  `same_language_audio` looks for the same language before applying VF / VO. On the web and the TV, this is
-  `audioLike` (`web/js/player.js`); the native player gives the chosen track back through
-  `jellyNativeDone`.
+- Tracks chosen by hand (title page, menu or mpv's own keys) are kept per series: `tracks.memo` keeps the
+  language, title and kind of the audio and of the subtitles (`null`: none), and `choose_streams` looks
+  for the same ones (`kept`) before applying VF / VO. They are stored on the server, in the user's
+  display preferences (`/DisplayPreferences/{seriesId}?client=JellyPlayer`, `CustomPrefs.tracks`), so
+  each profile has its own and every device follows. Same format in `api.py` and `web/js/api.js`; on the
+  web and the TV, see `seriesChoice` (`web/js/player.js`), and the native player gives the chosen tracks
+  back through `jellyNativeDone`. Without an answer from the server, playback goes on with the usual rule.
+- In a browser, image subtitles are never chosen without asking (the server would convert the video): a
+  text track of the same language is taken if there is one (`autoStreams`).
 - External subtitles: `/Videos/{id}/{source}/Subtitles/{index}/Stream.{srt|ass|…}`, loaded with
   `sub-add` and found again by their file name (`external-filename`).
 - Changing the **audio** track makes mpv read the file again from the current position (it does not cache

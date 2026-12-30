@@ -24,8 +24,8 @@ from jellyplayer.paths import vendor_dir, yt_dlp_name
 from jellyplayer.player import Event, ExternalSub, PlaybackState, PlayerHandle
 from jellyplayer.segments import INTRO_AT_START, Zone, ZoneKind, episode_zones
 from jellyplayer.tracks import (
-    choose_audio,
     choose_streams,
+    memo,
     mpv_track_id,
     selected_jellyfin_index,
 )
@@ -57,9 +57,11 @@ class PlayRequest:
     # source is known (« Lire » without the details page, next episode).
     auto_tracks: bool = False
     lang: str = "vo"  # "vo" or "vf"
-    # Audio track chosen by hand, in this episode or an earlier one: `auto_tracks` looks for
-    # its language first. Kept up to date during playback, for the next episode.
-    audio_like: dict[str, Any] | None = None
+    # What was changed by hand on the title's page: "audio", "subtitle", both or nothing.
+    picked: tuple[str, ...] = ()
+    # Tracks chosen by hand for this series (tracks.memo), used by `auto_tracks`; None: ask the
+    # server. Kept up to date during playback, for the next episode.
+    kept: dict[str, Any] | None = None
     subtitles: str = "none"  # "none" or "auto"
     hwdec: str = "auto-safe"
     # Native window to draw the video in (set by the controller); None = own mpv window.
@@ -195,8 +197,25 @@ def find_zones(client: JellyfinClient, item: Item) -> list[Zone]:
     return episode_zones(duration, chapters=full.get("Chapters"), segments=segments)
 
 
-def _stream(streams: list[dict[str, Any]], index: int | None) -> dict[str, Any] | None:
-    return next((s for s in streams if s.get("Index") == index), None)
+def series_tracks(client: JellyfinClient, item: Item) -> dict[str, Any]:
+    """Tracks chosen by hand for the series of `item`; nothing for a film or without an answer."""
+    if item.get("Type") != "Episode" or not item.get("SeriesId"):
+        return {}
+    try:
+        return client.series_tracks(item["SeriesId"])
+    except (JellyfinError, ValueError) as e:  # playback goes on without them
+        log.info("Pistes de la série inconnues : %s", e)
+        return {}
+
+
+def keep_tracks(client: JellyfinClient, item: Item, changes: dict[str, Any]) -> None:
+    """The next episodes, on every device, start with the tracks chosen in this one."""
+    if not changes or item.get("Type") != "Episode" or not item.get("SeriesId"):
+        return
+    try:
+        client.keep_series_tracks(item["SeriesId"], changes)
+    except (JellyfinError, ValueError) as e:
+        log.warning("Pistes de la série non retenues : %s", e)
 
 
 def run_playback(
@@ -220,17 +239,24 @@ def run_playback(
     if req.trailer_url:
         return run_trailer(req, handle, play, on_fullscreen, on_property)
     item_id = req.item["Id"]
+    if req.kept is None:
+        req.kept = series_tracks(client, req.item)
     info = client.playback_info(item_id)
     src = info.source(req.media_source_id)
     source_id = src["Id"]
     streams: list[dict[str, Any]] = src.get("MediaStreams") or []
     audio_index, subtitle_index = req.audio_index, req.subtitle_index
     if req.auto_tracks:
-        audio_index, subtitle_index = choose_streams(
-            streams, req.lang, req.subtitles, req.audio_like
-        )
-    elif audio_index != choose_audio(streams, req.lang):
-        req.audio_like = _stream(streams, audio_index)
+        audio_index, subtitle_index = choose_streams(streams, req.lang, req.subtitles, req.kept)
+    changes: dict[str, Any] = {}
+
+    def by_hand(kind: str, index: int | None) -> None:
+        changes[kind] = memo(streams, index)
+        req.kept = {**(req.kept or {}), kind: changes[kind]}
+
+    for kind, index in (("audio", audio_index), ("subtitle", subtitle_index)):
+        if kind in req.picked:
+            by_hand(kind, index)
 
     external_subs: list[ExternalSub] = []
     external: dict[str, int] = {}
@@ -274,11 +300,14 @@ def run_playback(
         if event not in (Event.LOADED, Event.TRACK):
             return
         audio = selected_jellyfin_index(streams, st.tracks, "audio", external)
-        if event is Event.TRACK and audio is not None and audio != menu.audio_index:
-            req.audio_like = _stream(streams, audio)  # from our menu or mpv's own keys
-        menu.audio_index = audio
+        subtitle = selected_jellyfin_index(streams, st.tracks, "sub", external)
+        if event is Event.TRACK and audio is not None:  # from our menu or mpv's own keys
+            if audio != menu.audio_index:
+                by_hand("audio", audio)
+            if subtitle != menu.subtitle_index:
+                by_hand("subtitle", subtitle)
+        menu.audio_index, menu.subtitle_index = audio, subtitle
         if on_tracks is not None:
-            menu.subtitle_index = selected_jellyfin_index(streams, st.tracks, "sub", external)
             on_tracks(
                 TrackMenu(
                     menu.audio,
@@ -316,6 +345,7 @@ def run_playback(
         if prefetch is not None:
             prefetch.stop()
         reporter.stop(reporter.last_state or state)
+        keep_tracks(client, req.item, changes)
     return state
 
 
@@ -410,9 +440,9 @@ class PlaybackController(QObject):
         return self._thread is not None
 
     @property
-    def audio_like(self) -> dict[str, Any] | None:
-        """Audio track chosen by hand in the last playback, for the next episode."""
-        return self._request.audio_like if self._request is not None else None
+    def kept(self) -> dict[str, Any] | None:
+        """Tracks chosen by hand for the series played last, for its next episode."""
+        return self._request.kept if self._request is not None else None
 
     def play(self, req: PlayRequest) -> bool:
         """Start playback; False if something is already playing."""
