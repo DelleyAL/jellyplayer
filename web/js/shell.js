@@ -4,6 +4,7 @@ import { surpriseMe } from "./actions.js";
 import { AuthError } from "./api.js";
 import { avatar, changeProfile, renderLogin, showProfiles } from "./login.js";
 import { expire, several } from "./profiles.js";
+import { canRequest, markWaiting } from "./requests.js";
 import { app, go, page, save, store } from "./state.js";
 import { h, lazyImg, setTitle } from "./ui.js";
 import { findUpdate, offerUpdate } from "./update.js";
@@ -27,6 +28,7 @@ export const ICONS = {
   favorites: '<svg viewBox="0 0 24 24"><path d="M12 20.5 4.3 13a5 5 0 0 1 7.1-7.1l.6.6.6-.6a5 5 0 0 1 7.1 7.1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
   libraries: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2.2H19a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10.4h18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>',
   more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>',
+  requests: '<svg viewBox="0 0 24 24"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M4 16v2.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   search: '<svg viewBox="0 0 24 24"><path d="M10.5 3a7.5 7.5 0 0 1 5.9 12.1l4.8 4.8-1.4 1.4-4.8-4.8A7.5 7.5 0 1 1 10.5 3zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/></svg>',
   settings: '<svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 1 0 8 4 4 0 0 1 0-8zm8.9 5.4-.1-2.8 2-1.6-2-3.5-2.4.9-2.4-1.4L15.6 2h-4l-.4 2.5-2.4 1.4-2.4-.9-2 3.5 2 1.6v2.8l-2 1.6 2 3.5 2.4-.9 2.4 1.4.4 2.5h4l.4-2.5 2.4-1.4 2.4.9 2-3.5z"/></svg>',
 };
@@ -44,6 +46,7 @@ export function shell() {
     h("a.nav", { href: "#/home", "data-route": "home" }, "Accueil"),
     h("span.nav-libs"),
     h("a.nav", { href: "#/favorites", "data-route": "favorites" }, "Ma liste"),
+    canRequest() ? h("a.nav", { href: "#/requests", "data-route": "requests" }, "Demandes") : null,
     h("span.grow"),
     h("button.nav.surprise", { on: { click: surpriseMe } }, "Surprends-moi"),
     h("a.nav.icon", { href: "#/search", "data-route": "search", title: "Rechercher" }, "⌕"),
@@ -51,10 +54,11 @@ export function shell() {
     several(store) ? h("button.nav.who", { title: "Changer de profil", on: { click: changeProfile } }, avatar(store), h("span", store.userName)) : null,
   );
   const tabs = h(
-    "nav.tabbar.mini",
+    `nav.tabbar.mini${canRequest() ? ".six" : ""}`,
     tab("home", "Accueil"),
     tab("favorites", "Ma liste"),
     tab("libraries", "Médias"),
+    canRequest() ? tab("requests", "Demandes") : null,
     tab("settings", "Réglages"),
     tab("search", "Recherche"),
   );
@@ -62,6 +66,7 @@ export function shell() {
   findUpdate().then((u) => {
     if (u) nav.querySelector(".surprise").before(h("button.nav.update-pill", { on: { click: () => offerUpdate(u) } }, "⬇ Mettre à jour"));
   });
+  markWaiting();
   const c = app.client;
   c.userViews()
     .then((views) => {
@@ -106,6 +111,7 @@ export function markNav() {
     const r = a.dataset.route;
     let on = route === r || route.startsWith(r + "/");
     if (r === "libraries") on ||= /^(library|genre|person)\//.test(route);
+    if (r === "requests") on ||= /^request\//.test(route);
     if (r === "home") on ||= route === "" || /^item\//.test(route);
     a.classList.toggle("active", on);
   }

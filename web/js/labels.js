@@ -191,6 +191,7 @@ export const HOME_ROWS = [
   ["nextup", "À suivre"],
   ["media", "Mes médias"],
   ["favorites", "Ma liste"],
+  ["requests", "Demandes récentes"], // only with Seerr
   ["latest", "Ajouts récents (films, séries)"],
   ["because", "Parce que vous avez regardé…"],
   ["genres", "Genres au hasard"],

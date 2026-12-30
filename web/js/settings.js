@@ -1,6 +1,7 @@
 // Settings page.
 
 import { homeRows } from "./labels.js";
+import { canRequest } from "./requests.js";
 import { changeProfile, connectTV, renderLogin, signOut } from "./login.js";
 import { native } from "./player.js";
 import { several } from "./profiles.js";
@@ -30,7 +31,7 @@ export function renderSettings() {
       },
     }, label);
   const videoModes = native()?.videoModes ? JSON.parse(native().videoModes()) : [];
-  const rows = homeRows(store.prefs.home);
+  const rows = homeRows(store.prefs.home).filter((r) => r.id !== "requests" || canRequest());
   const saveRows = (focus) => {
     store.prefs.home = rows.map(({ id, on }) => ({ id, on }));
     redraw(focus);
