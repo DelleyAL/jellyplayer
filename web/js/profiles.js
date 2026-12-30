@@ -6,8 +6,8 @@
 // before profiles existed; `profiles` holds everybody, that person included.
 
 /** Belongs to the screen, not to the person. */
-const DEVICE_PREFS = ["videoMode"];
-const DEFAULT_PREFS = { lang: "vf", subtitles: "auto", videoMode: -1 };
+const DEVICE_PREFS = ["videoMode", "beta"];
+const DEFAULT_PREFS = { lang: "vf", subtitles: "auto", videoMode: -1, beta: false };
 const IDENTITY = ["userId", "userName", "token", "serverUrl", "deviceId", "image"];
 const COLORS = ["#1e88c9", "#d9534f", "#3a9d5d", "#8e5bd0", "#d98a1f", "#c2478f", "#2aa3a3", "#6b7785"];
 

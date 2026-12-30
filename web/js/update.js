@@ -1,16 +1,22 @@
-// « Mettre à jour » of the TV app. A small file next to the phone app, on the relay of the
-// server, says which version is the last one; the box downloads and installs it (Updater.java).
+// « Mettre à jour » of the TV app: the releases on GitHub (same rules as jellyplayer/update.py).
+// Every change of `main` gives a beta; the stable ones are betas promoted later. The box
+// downloads and installs the file (Updater.java).
 
 import { native } from "./player.js";
+import { store } from "./state.js";
 import { choose, h } from "./ui.js";
 
-const MANIFEST = "/jellyplayer/tv.json";
+const RELEASES = "https://api.github.com/repos/DelleyAL/jellyplayer/releases";
+const ASSET = "JellyPlayer-TV.apk";
 
-/** The version announced by the server when it is newer than `current`, or null. */
-export function newerVersion(manifest, current) {
-  const m = manifest || {};
-  const usable = Number.isInteger(m.versionCode) && typeof m.url === "string" && /^[0-9a-f]{64}$/.test(m.sha256 || "");
-  return usable && m.versionCode > current ? m : null;
+/** A published release that has the TV app and its checksum, or null. */
+export function readRelease(release) {
+  const r = release || {};
+  const tag = /^v(\d+\.\d+\.(\d+))$/.exec(r.tag_name);
+  const asset = (r.assets || []).find((a) => a.name === ASSET);
+  const sha256 = /^sha256:([0-9a-f]{64})$/.exec(asset?.digest)?.[1];
+  if (!tag || r.draft || !sha256) return null;
+  return { version: tag[1], build: Number(tag[2]), beta: !!r.prerelease, notes: (r.body || "").trim(), url: asset.browser_download_url, sha256 };
 }
 
 /** What the window says during an update. */
@@ -21,22 +27,24 @@ export function updateText({ state, percent, message }) {
   return message || "La mise à jour n'a pas marché.";
 }
 
-/** Asks the server: the new version, null when this is the last one, undefined without an answer. */
-export async function findUpdate(serverUrl) {
+/** Asks GitHub: the newer version, null when this is the last one, undefined without an answer. */
+export async function findUpdate() {
   if (!native()?.versionCode) return undefined;
+  const { beta } = store.prefs;
   try {
-    const address = serverUrl + MANIFEST;
-    const r = await fetch(address, { cache: "no-store" });
+    const r = await fetch(RELEASES + (beta ? "?per_page=10" : "/latest"), { cache: "no-store" });
+    if (r.status === 404) return null; // no stable version yet
     if (!r.ok) return undefined;
-    const m = newerVersion(await r.json(), native().versionCode());
-    return m && { ...m, url: new URL(m.url, address).href };
+    const releases = beta ? await r.json() : [await r.json()];
+    const newer = releases.map(readRelease).filter((u) => u && u.build > native().versionCode());
+    return newer.sort((a, b) => b.build - a.build)[0] || null;
   } catch {
     return undefined;
   }
 }
 
 export async function offerUpdate(update) {
-  const yes = await choose(`Mise à jour ${update.versionName}`, [
+  const yes = await choose(`Mise à jour ${update.version}${update.beta ? " (bêta)" : ""}`, [
     { label: "Installer maintenant", note: update.notes, value: true },
     { label: "Plus tard", value: false },
   ]);
@@ -47,7 +55,7 @@ function install(update) {
   const text = h("p", updateText({ state: "download" }));
   const bar = h("i");
   const close = h("button.hidden", { on: { click: () => box.remove() } }, "Fermer");
-  const box = h("div.modal", h("div.menu.update", h("h3", `Mise à jour ${update.versionName}`), text, h("div.update-bar", bar), close));
+  const box = h("div.modal", h("div.menu.update", h("h3", `Mise à jour ${update.version}`), text, h("div.update-bar", bar), close));
   document.body.append(box);
   // Called by the app at each step.
   globalThis.jellyUpdate = (step) => {

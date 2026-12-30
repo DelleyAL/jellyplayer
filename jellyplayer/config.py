@@ -32,11 +32,12 @@ DEFAULT_PREFS: dict[str, Any] = {
     "fullscreen": False,  # start playback fullscreen
     "hwdec": "auto-safe",  # mpv hardware decoding
     "theme": "system",  # "system": follow Windows; "dark"; "light"
+    "beta": False,  # also offer the beta versions as updates
     "home": [],  # home page rows, in order: [{"id": "resume", "on": true}, …]
     "autoplay_next": True,  # offer the next episode with a countdown
 }
 
-# What belongs to a person; the rest (theme, decoding, full screen, volume) is the PC's.
+# What belongs to a person; the rest (theme, decoding, full screen, volume, beta) is the PC's.
 PROFILE_PREFS = ("lang", "subtitles", "home", "autoplay_next")
 IDENTITY = ("user_id", "user_name", "token", "server_url", "device_id", "image")
 PROFILE_COLORS = (

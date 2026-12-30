@@ -79,26 +79,32 @@ export function renderSettings() {
         native() ? null : h("button", { on: { click: connectTV } }, "Connecter une TV"),
         h("button", { on: { click: signOut } }, several(store) ? `Retirer ${store.userName} de cet appareil` : "Se déconnecter"),
       ),
-      native()?.versionCode ? updateLine() : null,
+      native()?.versionCode ? updateLine(opt) : null,
       h("p.meta.small", native() ? "Application TV · lecture directe du fichier original." : "Version web · ajoutez-la à l'écran d'accueil depuis le menu Partager."),
     ),
   );
 }
 
 /** TV app: its version, and the button when the server has a newer one. */
-function updateLine() {
+function updateLine(opt) {
   const text = h("p.meta", `Version ${native().versionName()}`);
   const buttons = h("div.buttons");
   const look = async () => {
     text.textContent = `Version ${native().versionName()} · recherche…`;
-    const u = await findUpdate(store.serverUrl);
+    const u = await findUpdate();
     text.textContent = `Version ${native().versionName()} · ${
-      u ? `la ${u.versionName} est disponible` : u === null ? "c'est la dernière" : "le serveur ne dit pas s'il y en a une plus récente"}`;
+      u ? `la ${u.version}${u.beta ? " (bêta)" : ""} est disponible` : u === null ? "c'est la dernière" : "GitHub ne répond pas"}`;
     buttons.replaceChildren(
       u ? h("button.primary", { on: { click: () => offerUpdate(u) } }, "Mettre à jour")
         : h("button", { on: { click: async () => { await look(); buttons.querySelector("button")?.focus(); } } }, "Rechercher une mise à jour"),
     );
   };
   look();
-  return [h("h3", "Mise à jour"), text, buttons];
+  return [
+    h("h3", "Mise à jour"),
+    text,
+    buttons,
+    h("p.meta.small", "Les versions bêta arrivent plus tôt, mais sont moins testées."),
+    h("div.buttons", opt("beta", false, "Versions stables"), opt("beta", true, "Versions bêta")),
+  ];
 }

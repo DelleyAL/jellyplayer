@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from jellyplayer import config
+from jellyplayer import __version__, config, update
 from jellyplayer.ui.labels import HOME_ROWS, home_rows
 
 HWDEC_CHOICES: list[tuple[str, str]] = [
@@ -123,6 +123,15 @@ class SettingsDialog(QDialog):
         self.hwdec.setCurrentIndex(max(current, 0))
         form.addRow("Décodage matériel", self.hwdec)
 
+        self.beta = QCheckBox("Recevoir les versions bêta (plus récentes, moins testées)")
+        self.beta.setChecked(bool(prefs.get("beta")))
+        self.beta.setVisible(update.supported())
+        version = QVBoxLayout()
+        version.setSpacing(4)
+        version.addWidget(QLabel(__version__))
+        version.addWidget(self.beta)
+        form.addRow("Version", version)
+
         lay.addLayout(form)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
@@ -151,6 +160,7 @@ class SettingsDialog(QDialog):
                     for entry in (self.rows.item(i) for i in range(self.rows.count()))
                 ],
                 "hwdec": self.hwdec.currentData(),
+                "beta": self.beta.isChecked(),
             }
         )
         self.cfg.save()

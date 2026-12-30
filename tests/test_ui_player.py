@@ -256,6 +256,7 @@ def test_settings_dialog_saves_prefs(qapp, cfg_path: Path) -> None:  # noqa: F81
         "hwdec": "no",
         "theme": "light",
         "autoplay_next": False,
+        "beta": False,
     }
 
 

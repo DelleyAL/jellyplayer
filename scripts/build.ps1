@@ -15,8 +15,15 @@ if (-not (Test-Path "vendor\yt-dlp.exe")) {
     & "$root\scripts\fetch_ytdlp.ps1"
 }
 
-& "$root\.venv\Scripts\pyinstaller.exe" --noconfirm --clean JellyPlayer.spec
-if ($LASTEXITCODE -ne 0) { throw "PyInstaller a échoué ($LASTEXITCODE)" }
+# The build number, only for this build: from the sources there is none.
+$number = Join-Path $root "jellyplayer\_build.py"
+"BUILD = $(git rev-list --count HEAD)" | Out-File -Encoding ascii $number
+try {
+    & "$root\.venv\Scripts\pyinstaller.exe" --noconfirm --clean JellyPlayer.spec
+    if ($LASTEXITCODE -ne 0) { throw "PyInstaller a échoué ($LASTEXITCODE)" }
+} finally {
+    Remove-Item $number
+}
 
 $exe = Join-Path $root "dist\JellyPlayer\JellyPlayer.exe"
 if (-not (Test-Path $exe)) { throw "Introuvable : $exe" }

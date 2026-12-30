@@ -17,7 +17,7 @@ test("the state saved before the profiles becomes the first one, untouched", () 
   const old = { serverUrl: URL, token: "t", userId: "u", userName: "Sam", deviceId: "d", serverName: "nas", prefs: { lang: "vo", videoMode: 2, home: [{ id: "resume", on: true }] } };
   const s = openState(structuredClone(old));
   for (const k of ["serverUrl", "token", "userId", "userName", "deviceId", "serverName"]) assert.equal(s[k], old[k]);
-  assert.deepEqual(s.prefs, { lang: "vo", subtitles: "auto", videoMode: 2, home: [{ id: "resume", on: true }] });
+  assert.deepEqual(s.prefs, { lang: "vo", subtitles: "auto", videoMode: 2, beta: false, home: [{ id: "resume", on: true }] });
   assert.equal(s.profiles.length, 1);
   assert.equal(several(s), false); // nothing asked at the start
   assert.deepEqual(openState(structuredClone(s)), s); // reading again changes nothing
