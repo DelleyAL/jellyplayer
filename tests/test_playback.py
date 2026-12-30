@@ -166,6 +166,46 @@ def test_run_playback_vf_with_automatic_subtitles() -> None:
     assert play.mpv.aid == 1 and play.mpv.sid == 1
 
 
+def test_audio_chosen_by_hand_is_kept_for_the_next_episode() -> None:
+    client = FakeClient()
+    movie = client.movies[0]  # audio #2 French, #3 English
+
+    class SwitchPlay(FakePlay):
+        """Somebody picks the English track during playback."""
+
+        def __call__(self, url: str, headers: list[str], **kw: Any) -> PlaybackState:
+            on_event = kw["on_event"]
+
+            def switched(event: Event, state: PlaybackState) -> None:
+                if event is Event.TICK:
+                    for t in state.tracks:
+                        t["selected"] = t["type"] == "audio" and t["id"] == 2
+                    on_event(Event.TRACK, state)
+                on_event(event, state)
+
+            return super().__call__(url, headers, **{**kw, "on_event": switched})
+
+    first = PlayRequest(item=movie, auto_tracks=True, lang="vf")
+    run_playback(client, first, play=FakePlay())  # type: ignore[arg-type]
+    assert first.audio_like is None  # nothing chosen by hand: the preference decides
+    run_playback(client, first, play=SwitchPlay())  # type: ignore[arg-type]
+    assert first.audio_like is not None and first.audio_like["Index"] == 3
+
+    play = FakePlay()
+    following = PlayRequest(item=movie, auto_tracks=True, lang="vf", audio_like=first.audio_like)
+    run_playback(client, following, play=play)  # type: ignore[arg-type]
+    assert play.mpv.aid == 2  # English, not the French of the preference
+    assert following.audio_like == first.audio_like  # and for the one after
+
+
+def test_audio_chosen_on_the_details_page_counts_as_a_choice() -> None:
+    client = FakeClient()
+    for index, kept in ((3, 3), (2, None)):  # 2: what the preference gives anyway
+        req = PlayRequest(item=client.movies[0], audio_index=index, lang="vf")
+        run_playback(client, req, play=FakePlay())  # type: ignore[arg-type]
+        assert (req.audio_like or {}).get("Index") == kept
+
+
 def test_controller_runs_in_thread_and_reports_back(qapp, wait_until) -> None:
     client = FakeClient()
     gate = threading.Event()

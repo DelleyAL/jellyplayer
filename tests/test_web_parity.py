@@ -229,6 +229,17 @@ def test_chosen_tracks_are_the_same(pref: str, subtitles: str) -> None:
         assert list(tracks.choose_streams(streams, pref, subtitles)) == chosen, streams
 
 
+@pytest.mark.parametrize("pref", ["vf", "vo"])
+def test_language_kept_from_the_previous_episode_is_the_same(pref: str) -> None:
+    rng = random.Random(pref + "like")
+    lists = [make_source(rng)["MediaStreams"] for _ in range(CASES)]
+    likes = [rng.choice(rng.choice(lists) or [None]) for _ in lists]
+    calls = [("chooseStreams", [s, pref, "auto", k]) for s, k in zip(lists, likes, strict=True)]
+    for streams, like, chosen in zip(lists, likes, js(calls), strict=True):
+        ours = tracks.choose_streams(streams, pref, "auto", like)
+        assert list(ours) == chosen, (streams, like)
+
+
 def test_file_details_are_the_same() -> None:
     rng = random.Random(3)
     sources = [make_source(rng) for _ in range(CASES)]

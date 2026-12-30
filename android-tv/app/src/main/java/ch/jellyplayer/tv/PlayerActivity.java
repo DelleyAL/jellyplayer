@@ -38,6 +38,8 @@ public class PlayerActivity extends Activity {
     static final String EXTRA_ENDED = "ended";
     static final String EXTRA_NEXT = "next";
     static final String EXTRA_ITEM_ID = "itemId";
+    /** Audio chosen by hand in the menu (absent: none), kept by the page for the next episode. */
+    static final String EXTRA_AUDIO = "audioIndex";
 
     private static final long PROGRESS_EVERY_MS = 10_000;
     private static final long OVERLAY_MS = 5_000;
@@ -84,6 +86,7 @@ public class PlayerActivity extends Activity {
     private String playSessionId = "";
     private final List<Tracks.Stream> streams = new ArrayList<>();
     private Integer audioIndex;
+    private Integer pickedAudio; // chosen in the menu
     private Integer subtitleIndex;
     private boolean tracksApplied;
     private boolean started;
@@ -651,7 +654,7 @@ public class PlayerActivity extends Activity {
                     d.dismiss();
                     Integer v = values[which];
                     if (audio) {
-                        if (v != null && player.selectAudio(v)) audioIndex = v;
+                        if (v != null && player.selectAudio(v)) audioIndex = pickedAudio = v;
                         else Toast.makeText(this, "Piste non lisible avec ce lecteur", Toast.LENGTH_LONG).show();
                     } else {
                         subtitleIndex = player.selectSubtitle(v) ? v : null;
@@ -805,6 +808,7 @@ public class PlayerActivity extends Activity {
         data.putExtra(EXTRA_ENDED, reachedEnd);
         data.putExtra(EXTRA_NEXT, watched);
         data.putExtra(EXTRA_ITEM_ID, itemId);
+        if (pickedAudio != null) data.putExtra(EXTRA_AUDIO, pickedAudio.intValue());
         setResult(RESULT_OK, data);
         finish();
     }

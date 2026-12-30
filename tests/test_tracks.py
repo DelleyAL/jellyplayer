@@ -208,3 +208,22 @@ def test_forced_detected_from_title_and_no_subtitles_mode() -> None:
     assert tr.choose_streams(streams, "vf") == (1, 3)
     assert tr.choose_streams(streams, "vo") == (2, 3)  # no full French: forced ones
     assert tr.choose_streams(streams, "vo", "none") == (2, None)
+
+
+def test_language_chosen_by_hand_comes_before_the_preference() -> None:
+    def audio(index: int, lang: str, title: str = "", **extra: object) -> tr.Stream:
+        return {"Index": index, "Type": "Audio", "Language": lang, "Title": title, **extra}
+
+    japanese = audio(2, "jpn")
+    subs = {"Index": 5, "Type": "Subtitle", "Language": "fre"}
+    moved = [audio(1, "jpn"), audio(2, "eng", IsDefault=True), audio(3, "fre"), subs]
+    assert tr.choose_streams(moved, "vf") == (3, None)
+    assert tr.choose_streams(moved, "vf", like=japanese) == (1, 5)
+    # not in this episode: the usual rule
+    assert tr.choose_streams(moved[1:], "vf", like=japanese) == (3, None)
+    assert tr.same_language_audio(moved, {"Index": 1, "Type": "Audio"}) is None  # unknown
+    # same title first, « fra » is « fre », never another commentary
+    french = [audio(1, "fre", "Commentaires"), audio(2, "fre", "VFF"), audio(3, "fre", "VFQ")]
+    assert tr.same_language_audio(french, audio(7, "fra", "VFQ")) == 3
+    assert tr.same_language_audio(french, audio(7, "fra", "Stéréo")) == 2
+    assert tr.same_language_audio(french[:1], audio(7, "fra", "VFF")) is None

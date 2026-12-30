@@ -43,6 +43,8 @@ JellyPlayer décode tout sur l'appareil et reste synchronisé avec le serveur : 
   Play » dans le tableau de bord de Jellyfin.
 
 **Langues et sous-titres**
+- Une langue audio choisie à la main est gardée pour les épisodes suivants ; si un épisode ne
+  l'a pas, le choix automatique reprend et le menu montre la piste réellement lue.
 - Choix automatique des pistes : **VO** (audio d'origine) ou **VF** (audio français, sinon
   anglais) ; sous-titres aucun ou automatiques (français forcés en VF, français complets en
   VO).

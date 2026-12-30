@@ -191,3 +191,11 @@ test("opening at the very beginning: skipped by itself only after another episod
   assert.deepEqual(auto([seg("Intro", 0, 90)], false), [false], "started from its page, or resumed");
   assert.deepEqual(auto([seg("Recap", 0, 60), seg("Outro", 5, 1399)], true), [false, false]);
 });
+
+test("the language chosen by hand is kept for the next episode", () => {
+  const jpn = a(9, "jpn");
+  const next = [a(1, "jpn"), a(2, "eng"), a(3, "fre"), s(4, "fre")];
+  assert.deepEqual(chooseStreams(next, "vf", "auto", jpn), [1, 4]);
+  assert.deepEqual(chooseStreams(next.slice(1), "vf", "auto", jpn), [3, null]); // not there: usual rule
+  assert.deepEqual(chooseStreams(next, "vf", "auto", null), [3, null]);
+});

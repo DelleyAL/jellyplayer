@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { AuthError, JellyfinClient, normalizeUrl } from "../js/api.js";
 import { directionalDistance, sameLine } from "../js/nav.js";
-import { buildProfile, fileAudioIndex, playMethod } from "../js/profile.js";
+import { buildProfile, fileAudioIndex, playedAudioIndex, playMethod } from "../js/profile.js";
 
 function fakeFetch(responses) {
   const calls = [];
@@ -201,4 +201,16 @@ test("fileAudioIndex: the audio a <video> plays from the original file", () => {
   assert.equal(fileAudioIndex([...streams.slice(0, 3), { Type: "Audio", Index: 2, IsDefault: false }, { Type: "Audio", Index: 4, IsDefault: true }]), 4);
   assert.equal(fileAudioIndex([{ Type: "Video", Index: 0 }]), null);
   assert.equal(fileAudioIndex(undefined), null);
+});
+
+test("the track shown is the one the server sends, not the one asked for", () => {
+  const MediaStreams = [
+    { Index: 1, Type: "Audio", IsDefault: true },
+    { Index: 2, Type: "Audio" },
+  ];
+  const url = "/videos/x/master.m3u8?DeviceId=d&AudioStreamIndex=1&VideoCodec=h264";
+  assert.equal(playedAudioIndex({ MediaStreams, TranscodingUrl: url, DefaultAudioStreamIndex: 2 }), 1);
+  assert.equal(playedAudioIndex({ MediaStreams, TranscodingUrl: "/videos/x/master.m3u8", DefaultAudioStreamIndex: 2 }), 2);
+  assert.equal(playedAudioIndex({ MediaStreams, DefaultAudioStreamIndex: 2 }), 1); // original file
+  assert.equal(playedAudioIndex({ MediaStreams: [] }), null);
 });
