@@ -1,57 +1,61 @@
-# Contribuer
+# Contributing
 
-Les règles du projet (stack, API Jellyfin, lecture, conventions) sont dans [`CLAUDE.md`](CLAUDE.md).
-Les points essentiels :
+Issues and pull requests are welcome, in English or in French. The detailed rules (stack, Jellyfin
+API, playback, conventions) are in [`CLAUDE.md`](CLAUDE.md), the owner's working notes, in French.
+The main points are below.
 
-## Mise en place
+## Setting up
 
 ```powershell
 py -3.12 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
-powershell -ExecutionPolicy Bypass -File scripts\fetch_libmpv.ps1   # pour lancer l'appli
-powershell -ExecutionPolicy Bypass -File scripts\fetch_ytdlp.ps1    # bandes-annonces
+powershell -ExecutionPolicy Bypass -File scripts\fetch_libmpv.ps1   # to start the app
+powershell -ExecutionPolicy Bypass -File scripts\fetch_ytdlp.ps1    # trailers
 ```
 
-## Avant chaque commit
+## Before each commit
 
 ```powershell
 .venv\Scripts\ruff check .
-.venv\Scripts\pytest -q            # ~30 s, sans serveur ni libmpv
-node --test web/tests/*.test.js    # si web/ change
+.venv\Scripts\pytest -q            # no server, no libmpv
+node --test web/tests/*.test.js    # if web/ changes
 ```
 
-La CI (GitHub Actions) relance les deux à chaque push et pull request, puis construit
-`JellyPlayer.exe` sur `main`.
+## Rules
 
-## Règles
+- Code, comments, documentation, commits and pull requests in English; texts of the interface in
+  French.
+- A change is made on the three apps (PC, web, TV) unless it is about one only.
+- Type hints everywhere. `api.py` does not depend on Qt.
+- All HTTP off the interface's thread; mpv's callbacks reach Qt only through `Signal`s.
+- Never a token in the logs or in the tests. No password stored.
+- The server must never transcode: always read `/Videos/{id}/stream?static=true`.
+- No private address and no personal e-mail (`tests/test_no_private_data.py`): use `192.0.2.x`.
+- Small commits, one per logical step, message in the imperative.
 
-- Code et identifiants en anglais, textes de l'interface en français.
-- Type hints partout. `api.py` ne dépend pas de Qt.
-- Tout le HTTP hors du thread de l'interface ; les callbacks de mpv remontent vers Qt
-  uniquement par des `Signal`.
-- Jamais de token dans les journaux ni dans les tests. Pas de mot de passe enregistré.
-- Le serveur ne doit jamais transcoder : on lit toujours `/Videos/{id}/stream?static=true`.
-- Tests : faux client Jellyfin (`tests/fakes.py`), faux mpv (`tests/fakes_mpv.py`),
-  `respx` pour `api.py`, Qt en mode `offscreen`.
-- Petits commits, un par étape logique, message à l'impératif en anglais.
+## Pull requests
 
-## Chaque pull request
+`main` is protected: every change goes through a pull request with a green CI. A pull request leaves
+the project clean and complete: no leftovers, documentation up to date, nothing half done (the
+checklist is in the template). **Its title is what users read** in the notes of the next version:
+write what changes for them.
 
-Elle laisse le projet propre et complet : ménage du dossier, documentation à jour, rien à
-moitié fait. Le détail est dans [`CLAUDE.md`](CLAUDE.md), la liste à cocher dans le modèle de
-pull request. `tests/test_docs.py` vérifie que les liens de la documentation marchent et que
-chaque fichier de `web/js/` est décrit dans `docs/ARCHITECTURE.md`.
+`tests/test_docs.py` checks that the links of the documentation work and that each file of `web/js/` is
+described in `docs/ARCHITECTURE.md`.
 
-## Le dépôt est privé
+## Versions
 
-`main` n'est pas encore protégé : GitHub ne le permet pas pour un dépôt privé sur un compte
-gratuit. Le jour où le dépôt devient public, poser la règle décrite dans
-[`docs/mise-en-public.md`](docs/mise-en-public.md) (pull request obligatoire, CI verte, pas de
-force-push).
+A version is `VERSION` (`jellyplayer/__init__.py`) followed by the number of commits, such as `0.5.146`:
+the same for the PC and TV apps, and it only ever goes up. Nothing has to be raised by hand, except
+`VERSION` (and `pyproject.toml`) for a big step.
 
-## Publier une version
+- **Beta**: each merge into `main` that changes the PC or TV app is built and published by
+  [`ci.yml`](.github/workflows/ci.yml) as a GitHub pre-release.
+- **Stable**: GitHub › Actions › **Make a beta stable** › Run workflow. Empty, it takes the newest beta;
+  otherwise give its tag. The files are the ones of the beta, nothing is built again.
+- **A bad version**: fix it with a new one, apps never go back. If a stable version is really broken,
+  delete its release on GitHub so that nobody else gets it.
 
-1. Mettre à jour `version` dans `pyproject.toml` et `jellyplayer/__init__.py`, et
-   `CHANGELOG.md`.
-2. `git tag v0.2.0` puis `git push origin v0.2.0` : le workflow *Release* teste, construit
-   et publie `JellyPlayer-v0.2.0-windows-x64.zip` sur GitHub.
+The TV app is signed with the key kept in the repository's `TV_KEYSTORE` secret (an Android
+`debug.keystore`, in base64). Keep a copy of this file: without it, the boxes refuse every update and the
+app has to be uninstalled first.

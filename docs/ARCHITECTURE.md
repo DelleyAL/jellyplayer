@@ -1,182 +1,183 @@
-# Fonctionnement interne
+# How it works inside
 
-## Trois applis, les mêmes règles
+## Three apps, the same rules
 
-| Appli | Code | Lecture |
+| App | Code | Playback |
 | --- | --- | --- |
-| PC (Windows, Mac, Linux) | `jellyplayer/`, Python et PySide6 | libmpv, fichier original |
-| Téléphone, tablette, navigateur | `web/`, JavaScript sans dépendance ni étape de construction | lecteur du navigateur ; MKV : vidéo copiée en HLS par le serveur |
-| Box Android TV | `android-tv/`, Java ; son interface est `web/`, copiée dans l'appli | ExoPlayer, libVLC en secours, fichier original |
+| PC (Windows, Mac, Linux) | `jellyplayer/`, Python and PySide6 | libmpv, original file |
+| Phone, tablet, browser | `web/`, JavaScript without dependency or build step | the browser's player; MKV: video copied to HLS by the server |
+| Android TV box | `android-tv/`, Java; its interface is `web/`, copied into the app | ExoPlayer, libVLC as a fallback, original file |
 
-Les noms de pistes et le choix VF / VO existent en Python (`ui/labels.py`, `tracks.py`) et en
-JavaScript (`web/js/labels.js`) : `tests/test_web_parity.py` vérifie que les deux donnent le
-même résultat. Une règle modifiée d'un côté doit l'être de l'autre.
+Track names and the VF / VO choice exist in Python (`ui/labels.py`, `tracks.py`) and in JavaScript
+(`web/js/labels.js`): `tests/test_web_parity.py` checks that both give the same result. A rule changed on
+one side must be changed on the other.
 
-Les sections suivantes décrivent l'appli PC ; [la version web](#version-web) et
-[l'appli TV](#appli-tv) sont plus bas.
+The next sections are about the PC app; [the web version](#web-version) and [the TV app](#tv-app) are
+further down.
 
-## Vue d'ensemble (PC)
+## Overview (PC)
 
 ```
-UI (PySide6, thread principal)
- ├─ ui/workers.py     requêtes HTTP dans un QThreadPool, résultats renvoyés par Signals
- └─ ui/playback.py    un thread par lecture : PlaybackInfo, boucle mpv, reporting
-       └─ player.py   libmpv (python-mpv) ; ses callbacks tournent dans le thread de mpv
-api.py                client HTTP Jellyfin (httpx), sans dépendance Qt
+UI (PySide6, main thread)
+ ├─ ui/workers.py     HTTP requests in a QThreadPool, results brought back by Signals
+ └─ ui/playback.py    one thread per playback: PlaybackInfo, mpv loop, reporting
+       └─ player.py   libmpv (python-mpv); its callbacks run in mpv's thread
+api.py                Jellyfin HTTP client (httpx), no Qt
 ```
 
-Dans `ui/` : `main_window.py` est la fenêtre (connexion, « Qui regarde ? », ou l'appli),
-`shell.py` l'appli une fois connecté (barre du haut, historique des pages, lecture), puis un
-fichier par page (`home.py`, `grid.py`, `details.py`, `player_page.py`, `settings.py`…).
-`cards.py` dessine les affiches, partout les mêmes.
+In `ui/`: `main_window.py` is the window (sign-in, « Qui regarde ? », or the app), `shell.py` the app
+once signed in (top bar, page history, playback), then one file per page (`home.py`, `grid.py`,
+`details.py`, `player_page.py`, `settings.py`…). `cards.py` draws the posters, the same everywhere.
 
-Règle : les callbacks de mpv ne touchent jamais Qt ; ils poussent des évènements dans une
-file que la boucle de `player.play()` vide, ou émettent des `Signal`. Aucun appel réseau
-dans le thread de l'interface. Fermer l'application ferme mpv et envoie la position finale.
+Rule: mpv's callbacks never touch Qt; they push events into a queue emptied by the loop of
+`player.play()`, or emit `Signal`s. No network call in the interface's thread. Closing the app closes mpv
+and sends the final position.
 
-## API Jellyfin
+## Jellyfin API
 
-- Authentification uniquement par l'en-tête
-  `Authorization: MediaBrowser Client=…, Device=…, DeviceId=…, Version=…, Token=…`.
-  Connexion par `POST /Users/AuthenticateByName` ; seuls le jeton et l'Id utilisateur sont
-  enregistrés.
-- `httpx` efface la query string d'une URL dès qu'on lui passe `params=` (même vide) :
-  `_request` ne passe `params` que s'il y en a.
-- Les erreurs de connexion (DNS, refus) sont réessayées deux fois : rien n'a été envoyé.
+- Authentication only through the header
+  `Authorization: MediaBrowser Client=…, Device=…, DeviceId=…, Version=…, Token=…`. Sign-in with
+  `POST /Users/AuthenticateByName`; only the token and the user's Id are stored.
+- `httpx` erases the query string of a URL as soon as it gets `params=` (even empty): `_request` only
+  passes `params` when there are some.
+- Connection errors (DNS, refused) are tried again twice: nothing has been sent.
 
-## Profils
+## Profiles
 
-Un profil est un compte Jellyfin. `config.py` garde pour chacun son jeton et ses réglages
-(langue, accueil…) ; il n'y a jamais de mot de passe. Changer de profil ferme la session et
-sa fenêtre (`MainWindow._end_session`), puis en ouvre une autre. La version web fait de même
-(`profiles.js`, `login.js`).
+A profile is a Jellyfin account. `config.py` keeps the token and the settings of each (language, home…);
+there is never a password. Changing the profile closes the session and its window
+(`MainWindow._end_session`), then opens another one. The web version does the same (`profiles.js`,
+`login.js`).
 
-## Lecture
+## Playback
 
-- URL : `/Videos/{id}/stream?static=true&mediaSourceId=…`, toujours le fichier original.
-  `PlaybackInfo` sert seulement à obtenir les sources, les flux et le `PlaySessionId`.
-- mpv reçoit l'en-tête minimal `Authorization: MediaBrowser Token="…"` par
-  `http-header-fields` (une liste séparée par des virgules : l'en-tête ne doit pas en
-  contenir).
-- Reporting : `POST /Sessions/Playing` au chargement, `/Sessions/Playing/Progress` toutes
-  les 10 s et à chaque pause, déplacement ou changement de piste, `/Sessions/Playing/Stopped`
-  à la fin. Une fin de fichier compte comme vue.
+- URL: `/Videos/{id}/stream?static=true&mediaSourceId=…`, always the original file. `PlaybackInfo` only
+  serves to get the sources, the streams and the `PlaySessionId`.
+- mpv gets the minimal header `Authorization: MediaBrowser Token="…"` through `http-header-fields` (a
+  comma-separated list: the header must not contain any).
+- Reporting: `POST /Sessions/Playing` when loaded, `/Sessions/Playing/Progress` every 10 s and at each
+  pause, seek or track change, `/Sessions/Playing/Stopped` at the end. The end of the file counts as
+  watched.
 
-### Lecteur intégré
+### Embedded player
 
-- mpv dessine dans un QWidget natif (`wid`) de la page lecteur (`ui/player_page.py`).
-- Intégré, mpv ne passe pas seul en plein écran : on observe sa propriété `fullscreen` et
-  la fenêtre Qt suit.
-- Sous Windows, la fenêtre de mpv intégrée ne reçoit ni souris ni clavier : le QWidget les
-  transmet (`mouse`, `keydown` / `keyup`, `keypress`), ce qui garde les raccourcis de mpv.
-  Le clic gauche n'est pas transmis : l'application l'utilise (pause, double-clic = plein
-  écran), et mpv détecterait lui-même le double-clic, ce qui annulerait le plein écran.
-- La fenêtre native de mpv recouvre tous les widgets de la page : les contrôles, le bouton
-  « Passer » et la carte « Épisode suivant » sont de petites fenêtres `Tool` sans bordure
-  ni focus, replacées au-dessus de la vidéo. Une fenêtre translucide ne dessine pas le fond
-  de sa feuille de style : elle le peint elle-même.
-- Les contrôles (`ui/player_controls.py`) remplacent l'OSC de mpv. mpv leur envoie
-  `time-pos`, `pause`, `volume`… par des observateurs de propriétés ; les commandes partent
-  sans attendre (`command_async`).
+- mpv draws in a native QWidget (`wid`) of the player page (`ui/player_page.py`).
+- Embedded, mpv does not go full screen by itself: its `fullscreen` property is observed and the Qt
+  window follows.
+- On Windows, the embedded mpv window gets neither mouse nor keyboard: the QWidget forwards them
+  (`mouse`, `keydown` / `keyup`, `keypress`), which keeps mpv's shortcuts. The left click is not
+  forwarded: the app uses it (pause, double click = full screen), and mpv would detect the double click
+  itself, which would cancel the full screen.
+- mpv's native window covers every widget of the page: the controls, the skip button and the next
+  episode card are small `Tool` windows without frame or focus, placed above the video. A translucent
+  window does not draw the background of its style sheet: it paints it itself.
+- The controls (`ui/player_controls.py`) replace mpv's OSC. mpv sends them `time-pos`, `pause`,
+  `volume`… through property observers; the commands go without waiting (`command_async`).
 
-### Pistes
+### Tracks
 
-- Les Id de mpv (`aid` / `sid`, numérotés par type) diffèrent de l'`Index` Jellyfin
-  (global). Jellyfin numérote les sous-titres **externes en premier** : pour une piste
-  intégrée, `Index = ff-index + nombre de flux externes` (vérifié sur le type ; sinon
-  correspondance par rang). Voir `tracks.py` et `tests/test_tracks.py`.
-- Langue choisie à la main : `PlayRequest.audio_like` garde la piste choisie (fiche, menu ou touche
-  `#` de mpv, si ce n'est pas le choix automatique) et passe à l'épisode suivant, où
-  `same_language_audio` cherche la même langue avant d'appliquer VF / VO. Sur le web et la TV, c'est
-  `audioLike` (`web/js/player.js`) ; le lecteur natif rend la piste choisie par `jellyNativeDone`.
-- Sous-titres externes : `/Videos/{id}/{source}/Subtitles/{index}/Stream.{srt|ass|…}`,
-  chargés par `sub-add` et retrouvés par leur nom de fichier (`external-filename`).
-- Changer de piste **audio** oblige mpv à relire le fichier depuis la position courante
-  (il ne garde pas en cache les pistes non choisies, aucune option ne le permet) : environ
-  1 s d'attente avec un serveur lent.
-- Pour un sous-titre **intégré**, mpv relit même depuis 10 s avant la position.
-  `SubtitlePrefetch` télécharge donc les sous-titres texte 10 s après le début et les
-  charge comme fichiers locaux, choisis en priorité par `mpv_track_id` : le changement est
-  instantané. La première fois, le serveur extrait les sous-titres en relisant tout le
-  fichier (d'où un délai d'attente de 10 min), puis il les garde en cache.
+- mpv's Ids (`aid` / `sid`, numbered per type) differ from Jellyfin's `Index` (global). Jellyfin numbers
+  the **external** subtitles first: for an embedded track, `Index = ff-index + number of external
+  streams` (checked on the type; otherwise matched by rank). See `tracks.py` and `tests/test_tracks.py`.
+- Language chosen by hand: `PlayRequest.audio_like` keeps the chosen track (title page, menu or mpv's
+  `#` key, when it is not the automatic choice) and goes to the next episode, where
+  `same_language_audio` looks for the same language before applying VF / VO. On the web and the TV, this is
+  `audioLike` (`web/js/player.js`); the native player gives the chosen track back through
+  `jellyNativeDone`.
+- External subtitles: `/Videos/{id}/{source}/Subtitles/{index}/Stream.{srt|ass|…}`, loaded with
+  `sub-add` and found again by their file name (`external-filename`).
+- Changing the **audio** track makes mpv read the file again from the current position (it does not cache
+  the tracks that are not chosen, and no option allows it): about 1 s with a slow server.
+- For an **embedded** subtitle, mpv even reads again from 10 s before the position. `SubtitlePrefetch`
+  therefore downloads the text subtitles 10 s after the start and loads them as local files, preferred by
+  `mpv_track_id`: the change is instant. The first time, the server extracts them by reading the whole
+  file (hence a 10 min timeout), then keeps them in its cache.
 
-### Intro, récap et générique
+### Opening, recap and credits
 
-`segments.py` transforme en zones les segments du serveur (`/MediaSegments`, fournis par
-un plugin comme Intro Skipper) ou, à défaut, les chapitres nommés « Credits », « Ending »,
-« Générique »… situés dans les derniers 20 % de l'épisode. Le lecteur signale l'entrée et la
-sortie de chaque zone depuis l'observateur `time-pos` de mpv.
+`segments.py` turns into zones the server's segments (`/MediaSegments`, given by a plugin such as Intro
+Skipper) or, failing that, the chapters named "Credits", "Ending", "Générique"… in the last 20 % of the
+episode. The player tells when each zone starts and ends from mpv's `time-pos` observer.
 
-Épisode lancé depuis le précédent : une intro qui commence dans les 30 premières secondes est
-passée une fois, sans demander (`PlayRequest.skip_intro`). Sur le web et la TV, `skipButtons`
-(`web/js/labels.js`) marque ce segment `auto` et le lecteur, HTML ou natif, le passe.
+Episode started from the previous one: an opening that starts in the first 30 seconds is skipped once,
+without asking (`PlayRequest.skip_intro`). On the web and the TV, `skipButtons` (`web/js/labels.js`) marks
+this segment `auto` and the player, HTML or native, skips it.
 
-## Fenêtre
+## Window
 
-- La barre de l'application remplace celle de Windows (`ui/titlebar.py`) : fenêtre sans
-  cadre pour Qt, mais qui garde les styles Windows (ombre, coins arrondis, ancrage,
-  animations). `WM_NCCALCSIZE` rend toute la fenêtre « client », `WM_NCHITTEST` remet des
-  bords de redimensionnement. Qt retire ces styles en sortant du plein écran : ils sont
-  remis à chaque changement d'état.
-- Taille et position de départ calculées sur l'écran sous la souris (zone libre, barre
-  des tâches exclue), pour rester dans l'écran à 150 %.
+- The app's bar replaces the one of Windows (`ui/titlebar.py`): a frameless window for Qt, which keeps
+  Windows' styles (shadow, rounded corners, snap, animations). `WM_NCCALCSIZE` makes the whole window
+  "client", `WM_NCHITTEST` puts resize borders back. Qt removes these styles when leaving full screen:
+  they are put back at each state change.
+- The first size and position are computed on the screen under the mouse (free area, without the
+  taskbar), to stay inside the screen at 150 %.
 
-## Exécutable
+## Executable
 
-PyInstaller en mode dossier (`JellyPlayer.spec`, `scripts/build.ps1`) avec
-`vendor/libmpv-2.dll` et l'icône. `paths.py` trouve ces fichiers depuis les sources ou
-depuis le dossier `_internal` de l'exécutable. Avant `import mpv`, le dossier `vendor` est
-ajouté aux dossiers de DLL et en tête du `PATH`.
+PyInstaller in folder mode (`JellyPlayer.spec`, `scripts/build.ps1`) with `vendor/libmpv-2.dll` and the
+icon. `paths.py` finds these files from the sources or from the executable's `_internal` folder. Before
+`import mpv`, the `vendor` folder is added to the DLL folders and at the head of `PATH`.
 
-## Version web
+## Web version
 
-Des modules JavaScript chargés tels quels par le navigateur, à partir de `web/js/app.js` :
+JavaScript modules loaded as is by the browser, from `web/js/app.js`:
 
-| Fichier | Rôle |
+| File | Role |
 | --- | --- |
-| `app.js` | démarrage, page à afficher selon l'adresse (`#/home`, `#/item/<id>`…) |
-| `state.js` | ce que les pages partagent : réglages gardés sur l'appareil, client, page en cours |
-| `shell.js` | barre du haut, barre du bas (téléphone), « Médias » |
-| `login.js`, `home.js`, `hero.js`, `grids.js`, `details.js`, `settings.js` | les pages |
-| `player.js`, `profile.js` | lecture, et ce que le navigateur sait lire ; une autre piste audio que celle que le navigateur lit dans le fichier (la piste par défaut, sinon la première : `fileAudioIndex`, pas `DefaultAudioStreamIndex`, que le serveur aligne sur la piste demandée) passe par le flux du serveur (son converti, vidéo copiée). `PlaybackInfo` reçoit toujours `MediaSourceId`, sinon le serveur ignore les pistes demandées ; le menu montre la piste réellement envoyée (`playedAudioIndex`) |
-| `actions.js` | lire un titre, menu rapide d'une affiche, « Surprends-moi » |
-| `ui.js` | affiches, rangées, menus, messages |
-| `nav.js` | télécommande et clavier : curseur et défilement |
-| `api.js`, `labels.js`, `profiles.js`, `update.js` | client Jellyfin, textes et pistes, profils, mise à jour TV |
+| `app.js` | start, page to show for the address (`#/home`, `#/item/<id>`…) |
+| `state.js` | what the pages share: settings kept on the device, client, current page |
+| `shell.js` | top bar, bottom bar (phone), « Médias » |
+| `login.js`, `home.js`, `hero.js`, `grids.js`, `details.js`, `settings.js` | the pages |
+| `player.js`, `profile.js` | playback, and what the browser can read; another audio track than the one the browser plays in the file (the default track, else the first one: `fileAudioIndex`, not `DefaultAudioStreamIndex`, which the server aligns on the requested track) goes through the server's stream (sound converted, video copied). `PlaybackInfo` always gets `MediaSourceId`, otherwise the server ignores the requested tracks; the menu shows the track really sent (`playedAudioIndex`) |
+| `actions.js` | playing a title, quick menu of a poster, « Surprends-moi » |
+| `ui.js` | posters, rows, menus, messages |
+| `nav.js` | remote and keyboard: cursor and scrolling |
+| `api.js`, `labels.js`, `profiles.js`, `update.js` | Jellyfin client, texts and tracks, profiles, update of the TV app |
 
-- `state.js` n'importe aucune page : pas de dépendance circulaire. Les pages appellent
-  `app.route()` et `app.start()`, que `app.js` remplit au démarrage.
-- On change de page avec `history.pushState`, jamais avec `location.hash` : dans l'appli de
-  l'écran d'accueil (iOS 27), un changement de `hash` recharge toute la page.
-- `css/app.css` sert aux trois écrans : `body.tv` pour la box, `body.ios` pour téléphone et
-  tablette. L'ordre compte : une règle plus bas remplace une règle semblable plus haut.
+- `state.js` imports no page: no circular dependency. The pages call `app.route()` and `app.start()`,
+  filled in by `app.js` at the start.
+- Pages change with `history.pushState`, never with `location.hash`: in the Home Screen app (iOS 27), a
+  change of `hash` reloads the whole page.
+- `css/app.css` serves the three screens: `body.tv` for the box, `body.ios` for phone and tablet. The
+  order matters: a rule further down replaces a similar one above.
 
-## Appli TV
+## TV app
 
-- `MainActivity` affiche `web/` dans une WebView et lui donne `window.JellyNative`
-  (lancer la lecture, mettre à jour…). Les images passent par elle : la page est en `https`,
-  le serveur en `http`.
-- `PlayerActivity` lit le film. `Engine` a deux versions : `ExoEngine` (par défaut) et
-  `VlcEngine`. Si aucune image n'arrive, l'appli passe au mode suivant et retient celui qui
-  marche, par film ou par série. Si la piste audio choisie n'est pas lisible, `playingAudio()`
-  donne celle que le lecteur joue vraiment : c'est elle que le menu affiche et que Jellyfin reçoit.
-- `HevcHeaders` corrige à la volée l'en-tête des vidéos HEVC à 16 images B : le décodeur de la
-  box Swisscom ne rend sinon aucune image.
-- `Scrub` et `Previews` : déplacement dans le film avec la télécommande et petites images.
-- `Updater` télécharge la version annoncée par `tv.json` et vérifie sa somme SHA-256.
+- `MainActivity` shows `web/` in a WebView and gives it `window.JellyNative` (start playback, update…).
+  The pictures go through it: the page is `https`, the server `http`.
+- `PlayerActivity` plays the film. `Engine` has two versions: `ExoEngine` (default) and `VlcEngine`. If no
+  picture comes, the app tries the next mode and remembers the one that works, per film or series. If the
+  chosen audio track cannot be played, `playingAudio()` gives the one really played: it is the one shown
+  in the menu and sent to Jellyfin.
+- `HevcHeaders` fixes on the fly the header of HEVC videos with 16 B-frames: the Swisscom box's decoder
+  gives no picture otherwise.
+- `Scrub` and `Previews`: moving in the film with the remote, and small pictures.
+- `Updater` downloads a version, checks its SHA-256 and hands it to Android, which refuses an app signed
+  with another key.
 
-## Où tournent les applis
+## Versions and updates
 
-`scripts/publish_home.py` envoie par SSH l'appli téléphone sur le serveur Jellyfin et l'appli TV
-(avec `tv.json`, lu par « Mettre à jour ») là où la box la trouve. Les adresses et dossiers sont
-dans `scripts/home.local.json`, propre à chacun et jamais commité.
-Sur le serveur, `scripts/web_autoupdate.sh` peut aussi mettre l'appli téléphone à jour toute
-seule à chaque changement de `main` ([docs/mise-a-jour-auto.md](mise-a-jour-auto.md)).
+`ci.yml` publishes a beta (a GitHub pre-release) for each change of `main` that touches the PC or TV app;
+`promote.yml` makes one stable, without building again. `scripts/release.py` gives the number (`VERSION` +
+number of commits), the notes (titles of the pull requests), and says whether there is anything to
+publish.
+
+The apps ask GitHub's API directly (`jellyplayer/update.py`, `web/js/update.js`): `releases/latest` for the
+stable channel, the last ten releases for the beta one. They compare the last number of the tag, and check
+the file against the `digest` given by GitHub. The repository must be public: the apps have no token.
+
+A running Windows program cannot replace its own files. The new version is unpacked in
+`%LOCALAPPDATA%\JellyPlayer\update` and started from there with `--install-update <folder>`: it waits until
+the `_internal` folder can be renamed (the old app is closed), copies itself, and opens the app again. On a
+failure, the old version is put back. Only `JellyPlayer.exe` and `_internal` are replaced.
+
+The phone app has no version to install: `scripts/web_autoupdate.sh` can put it online on your server at
+each change of `main` ([phone-auto-update.md](phone-auto-update.md)).
 
 ## Tests
 
-- `tests/fakes.py` : faux client Jellyfin en mémoire (films, séries, épisodes).
-- `tests/fakes_mpv.py` : faux module python-mpv qui rejoue un scénario d'évènements.
-- `respx` simule le serveur pour `api.py`.
-- Qt en mode `offscreen` (`tests/conftest.py`).
-- `web/tests/` : `node --test`. `android-tv/app/src/test/` : `gradlew testDebugUnitTest`.
+- `tests/fakes.py`: fake Jellyfin client in memory (films, series, episodes).
+- `tests/fakes_mpv.py`: fake python-mpv module that replays a scenario of events.
+- `respx` simulates the server for `api.py`, and GitHub for `update.py`.
+- Qt `offscreen` (`tests/conftest.py`).
+- `web/tests/`: `node --test`. `android-tv/app/src/test/`: `gradlew testDebugUnitTest`.

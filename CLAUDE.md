@@ -29,13 +29,13 @@ jellyplayer/
   api.py          # client HTTP Jellyfin, AUCUNE dépendance Qt
   player.py       # wrapper libmpv + reporting de lecture
   tracks.py       # mapping pistes mpv <-> MediaStreams Jellyfin
+  update.py       # mise à jour de l'appli Windows depuis les releases GitHub
   ui/             # main_window.py (fenêtre), shell.py (appli connectée), une page par fichier, cards.py, theme.py
 web/              # version web (iPhone, iPad), aussi l'interface de l'appli TV
 android-tv/       # appli Android TV (box Swisscom), lecteur natif
-scripts/          # libmpv, exécutable, icône, mise en ligne (publish_home.py)
+scripts/          # libmpv, exécutable, icône, versions (release.py), appli téléphone (publish_home.py)
 docs/ARCHITECTURE.md  # rôle de chaque partie, à tenir à jour
-docs/mise-a-jour-auto.md  # mise à jour automatique de l'appli téléphone sur le serveur
-docs/mise-en-public.md    # rendre le dépôt public, puis protéger main
+docs/phone-auto-update.md # mise à jour automatique de l'appli téléphone sur le serveur
 tests/
 vendor/           # libmpv-2.dll (non commité)
 docs/openapi.json # spec du serveur (non commitée)
@@ -44,7 +44,7 @@ docs/openapi.json # spec du serveur (non commitée)
 ## API Jellyfin — règles strictes
 - **Avant d'écrire api.py** : télécharger `GET /api-docs/openapi.json` dans `docs/` et vérifier chaque endpoint, paramètre et schéma dedans. Ne pas se fier à la mémoire ; en cas de 401/404, relire l'OpenAPI au lieu de deviner.
 - **Auth** : uniquement le header
-  `Authorization: MediaBrowser Client="JellyPlayer", Device="<hostname>", DeviceId="<uuid stable>", Version="0.1.0", Token="<token>"`.
+  `Authorization: MediaBrowser Client="JellyPlayer", Device="<hostname>", DeviceId="<uuid stable>", Version="<version>", Token="<token>"`.
   Les méthodes legacy sont supprimées dans les versions récentes : **pas** de `X-Emby-Token`, `X-Emby-Authorization`, `X-MediaBrowser-Token` ni `?api_key=`.
 - **Login** : `POST /Users/AuthenticateByName` `{"Username": ..., "Pw": ...}` → `AccessToken`, `User.Id`. Stocker token + userId, **jamais le mot de passe**. Bouton « Se déconnecter » → `POST /Sessions/Logout`.
 - Endpoints probables (à confirmer dans l'OpenAPI) :
@@ -87,7 +87,8 @@ docs/openapi.json # spec du serveur (non commitée)
 5. **Packaging** : `dist\JellyPlayer\JellyPlayer.exe` + raccourci Bureau, instructions dans README.md.
 
 ## Conventions
-- Code et identifiants en anglais, textes de l'UI en français.
+- Dépôt public : code, commentaires, documentation, changelog, commits et PR **en anglais** ; textes de l'UI en français. Seul ce fichier reste en français.
+- Versions : chaque fusion dans `main` publie une bêta, « Make a beta stable » (Actions) la rend stable. Ne jamais changer un numéro à la main (détails dans `CONTRIBUTING.md`). Le titre d'une PR est affiché aux utilisateurs dans les nouveautés.
 - Type hints partout ; `ruff check` et `pytest` doivent passer avant de déclarer une phase terminée.
 - `api.py` testé avec `respx` (mock httpx) : les tests ne demandent pas le serveur.
 - Ne jamais logger le token. `.gitignore` : `.venv/`, `vendor/*.dll`, `docs/openapi.json`, `dist/`, `build/`, `config.json`.
@@ -101,7 +102,7 @@ docs/openapi.json # spec du serveur (non commitée)
 ## Pull requests — à chaque fois, avant de l'ouvrir
 Le projet doit être propre et complet après chaque PR, pas seulement après un grand ménage.
 1. **Ménage du dossier** : pas de code, de style ni de fichier devenu inutile ; pas de fichier temporaire ni de capture dans le commit ; pas de fichier fourre-tout (un rôle par fichier) ; dossiers de construction vidés. Demander avant de supprimer un fichier personnel ou une branche.
-2. **Documentation à jour** : `README.md` (ce que voit l'utilisateur), `docs/ARCHITECTURE.md` (modules et choix techniques), `CHANGELOG.md` (« Non publié »), et l'arborescence ci-dessus.
+2. **Documentation à jour** : `README.md` (ce que voit l'utilisateur), `docs/ARCHITECTURE.md` (modules et choix techniques), `CHANGELOG.md` (« Unreleased »), et l'arborescence ci-dessus.
 3. **Complet** : la fonction marche sur les trois applis (PC, web, TV), ou la PR dit laquelle manque et pourquoi ; tests ajoutés ; rien laissé à moitié.
 4. **Vérifié** : `ruff`, `pytest`, `node --test web/tests/*.test.js` et, si `android-tv/` ou `web/` change, `gradlew testDebugUnitTest assembleDebug`.
 

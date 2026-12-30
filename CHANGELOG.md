@@ -1,128 +1,109 @@
 # Changelog
 
-Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
+Based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The notes of each version are on the
+[releases](https://github.com/DelleyAL/jellyplayer/releases) page.
 
-## [Non publié]
+## [Unreleased]
 
-### Retiré
-- Plus aucune adresse ni donnée personnelle dans le dépôt : `publish_home.py` lit les siennes
-  dans `scripts/home.local.json` (non commité) ; le relais pour la box TV n'est plus fourni ;
-  adresse proposée par défaut : `http://jellyfin.local`.
+### Removed
+- `publish_home.py --tv` and `tv.json`: the TV app is updated from GitHub.
+- No personal address or data in the repository: `publish_home.py` reads its own in
+  `scripts/home.local.json` (not committed); the relay for the TV box is no longer provided; default
+  address: `http://jellyfin.local`.
 
-### Ajouté
-- Téléphone : mise à jour automatique possible sur le serveur, au plus 5 minutes après chaque
-  changement de `main` (`scripts/web_autoupdate.sh`, marche à suivre dans `docs/mise-a-jour-auto.md`).
-- PC, téléphone et TV (0.4.2) : en enchaînant deux épisodes, le générique d'ouverture placé au tout début
-  est passé tout seul (une fois ; revenir en arrière permet de le voir).
-- Profils (PC, téléphone, box TV 0.4.0) : un par personne, c'est-à-dire un compte Jellyfin, avec
-  ses reprises, ses vus, sa liste, sa langue et sa page d'accueil. « Qui regarde ? » s'affiche à
-  l'ouverture dès qu'il y en a deux ; le nom en haut permet de changer, sans mot de passe.
-- Connexion par code (Quick Connect) : la TV affiche un code, à taper sur un téléphone déjà
-  connecté dans ••• › Connecter une TV (ou Réglages).
-- Téléphone : la barre du bas reste petite ; toucher l'icône de la page en cours, à gauche, l'ouvre ;
-  la recherche, à droite, s'ouvre directement (masquée dans les réglages).
-- Box TV (0.3.0) : bouton « Mettre à jour » dans l'appli, quand le serveur
-  annonce une version plus récente (fichier vérifié avant l'installation).
-- TV et téléphone : pendant le générique de fin, « Épisode suivant » lance l'épisode d'après et
-  marque celui-ci comme vu ; « Passer le générique de fin » reste quand une scène suit.
-- Appli téléphone sur le serveur Jellyfin ;
-  `scripts/publish_home.py` envoie l'appli téléphone et l'appli TV.
-- Box TV (0.3.1) : à l'ouverture, le curseur est sur « Reprendre » ; seul le bouton où il se trouve
-  est blanc (bouton principal, réglages choisis, saison ouverte).
-- Nouvelle présentation sur toutes les applis (téléphone, iPad, TV, PC), inspirée de VidHub :
-  fond teinté par la couleur du film, bannière, « Reprendre la lecture » avec le temps et un
-  bouton lecture, « Mes médias », notes sur les affiches ; barre flottante sur téléphone.
-- « Ma liste » (les favoris Jellyfin), « Surprends-moi », menu rapide sur une affiche (appui
-  long ou clic droit) : lire, ma liste, vu / non vu, oublier la position.
-- Choix et ordre des rangées de l'accueil dans les réglages.
-- Lecteur : vitesse (0,75× à 2×) et minuteur de sommeil (15 à 90 min, ou fin du film).
-- Fiches : qualité du fichier (4K, HDR, HEVC, Atmos…) et heure de fin ; filtre vu / non vu /
-  en cours dans les grilles.
-- Version web pour iPhone et iPad (`web/`), à ajouter à l'écran d'accueil : même accueil,
-  fiches, pistes et règles VF / VO ; la vidéo est copiée telle quelle par le serveur (HLS),
-  seul le son est converti si besoin.
-- Appli Android TV pour la Swisscom TV box (`android-tv/`) : interface web, lecture native
-  du fichier original (Direct Play), télécommande.
-- Box TV : menu « Image » pour choisir le lecteur vidéo ; journal de lecture (sans jeton)
-  envoyé au serveur Jellyfin.
-- Mac et Linux / Raspberry Pi CM4 : `scripts/install_unix.sh` ; sur Mac, vidéo dessinée par
-  l'API de rendu de mpv (OpenGL).
-- Accueil « vivant » : bannière de titres non vus, « Parce que vous avez regardé… »,
-  rangées de genres.
-- Fiches : accroche, note Rotten Tomatoes, genres cliquables, réalisation, distribution
-  avec photos, « Vous pourriez aussi aimer » ; grilles par genre et par personne.
-- Bandes-annonces YouTube dans le lecteur intégré (`vendor\yt-dlp.exe`,
-  `scripts\fetch_ytdlp.ps1`).
-- Animations : fondu des pages, survol des affiches, apparition des images.
-- Intégration continue (GitHub Actions) : ruff, tests sous Windows avec couverture,
-  construction de `JellyPlayer.exe` ; workflow de release sur tag ; Dependabot.
-- Tests de la boucle de lecture (faux mpv) et de la CLI.
-- Licence MIT.
+### Added
+- PC and TV: updates from the GitHub releases, with a stable and a beta channel. The Windows app has its
+  « Mettre à jour » button, as the TV app does. A beta is published at each change of `main`; one click
+  makes it stable. Both apps now have the same version number.
+- Phone: automatic update on the server, at most 5 minutes after each change of `main`
+  (`scripts/web_autoupdate.sh`, `docs/phone-auto-update.md`).
+- PC, phone and TV (0.4.2): when two episodes are played in a row, an opening placed at the very start is
+  skipped by itself (once; going back shows it).
+- Profiles (PC, phone, TV 0.4.0): one per person, that is a Jellyfin account, with its own resume
+  positions, watched marks, list, language and home page. « Qui regarde ? » is shown at the start when
+  there are two or more; the name at the top changes the profile, without a password.
+- Sign-in with a code (Quick Connect): the TV shows a code, to be typed on a phone already signed in.
+- Phone: the bottom bar stays small; the icon of the current page, on the left, opens it; the search, on
+  the right, opens at once.
+- TV (0.3.0): « Mettre à jour » button in the app (file checked before installing).
+- TV and phone: during the end credits, « Épisode suivant » starts the next one and marks this one as
+  watched; « Passer le générique de fin » stays when a scene follows.
+- Phone app on the Jellyfin server; `scripts/publish_home.py` sends it.
+- TV (0.3.1): at the start, the cursor is on « Reprendre »; only the button under it is white.
+- New look on all the apps, inspired by VidHub: background tinted by the film, banner, resume row with
+  the time and a play button, ratings on the posters; floating bar on phones.
+- « Ma liste » (Jellyfin's favourites), « Surprends-moi », quick menu on a poster (long press or right
+  click).
+- Choice and order of the home rows in the settings.
+- Player: speed (0.75× to 2×) and sleep timer (15 to 90 min, or end of the film).
+- Title pages: quality of the file (4K, HDR, HEVC, Atmos…) and end time; watched / unwatched / in
+  progress filter in the grids.
+- Web version for iPhone and iPad (`web/`): same home, pages, tracks and VF / VO rules; the video is
+  copied as is by the server (HLS), only the sound is converted if needed.
+- Android TV app for the Swisscom box (`android-tv/`): web interface, native playback of the original
+  file (Direct Play), remote.
+- TV: playback log (without token) sent to the Jellyfin server.
+- Mac and Linux / Raspberry Pi CM4: `scripts/install_unix.sh`; on Mac, video drawn by mpv's render API
+  (OpenGL).
+- Home: banner of unwatched titles, "because you watched…", genre rows.
+- Title pages: tagline, Rotten Tomatoes rating, clickable genres, director, cast with photos, similar
+  titles; grids per genre and per person.
+- YouTube trailers in the built-in player (`vendor\yt-dlp.exe`, `scripts\fetch_ytdlp.ps1`).
+- Animations: page fade, posters on hover, pictures fading in.
+- Continuous integration (GitHub Actions): ruff, tests on Windows with coverage, build of
+  `JellyPlayer.exe`; Dependabot.
+- Tests of the playback loop (fake mpv) and of the command-line tool.
+- MIT license.
 
-### Modifié
-- `docs/mise-en-public.md` : quoi faire le jour où le dépôt devient public, dont la règle qui
-  protège `main`.
-- Nouveau dépôt `DelleyAL/jellyplayer`, historique nettoyé, au format git habituel (SHA-1) : les
-  workflows utilisent `actions/checkout`.
-- Issues corrigées par Claude : faites par défaut sur le PC, le téléphone et la TV ; les tests de
-  l'appli TV tournent aussi dans la CI.
-- Issues corrigées par Claude : modèle Opus, vérification des cas d'échec sur les autres applis
-  avant de les dire non touchées, et « Fixes #N » dans la pull request pour fermer l'issue.
-- Grand ménage, sans changement visible : code inutilisé retiré, un fichier par page dans la
-  version web et l'appli PC, documentation à jour.
-- Box TV (0.2.2) : déplacer la barre met le film en pause et montre une petite image de l'endroit
-  (images « Trickplay » de Jellyfin) ; le film ne bouge qu'avec OK, Retour annule.
-- Box TV (0.2.2) : le bouton « Image » du lecteur est remplacé par Réglages > Lecteur vidéo,
-  « Automatique » par défaut. Dans les réglages, la télécommande garde sa place après un choix.
-- Box TV (0.2.1) : la barre du lecteur se déplace avec la télécommande, comme sur Netflix. Les
-  appuis sur ← / → s'additionnent (−10 s / +30 s), la touche maintenue accélère, une bulle montre
-  où le film va reprendre ; OK valide, Retour annule. Avant, le deuxième appui changeait de bouton.
-- Noms des pistes audio et sous-titres en français, sans codec ni « Par défaut » ; autres
-  langues regroupées sous « Autres langues… ».
-- Changement de sous-titre instantané : les sous-titres texte intégrés sont préchargés
-  comme fichiers locaux.
-- Pause immédiate au clic sur la vidéo ; « Changement de langue… » pendant le changement
-  de piste audio.
+### Changed
+- The documentation, the changelog and the issue and pull request templates are in English. The interface
+  stays in French.
+- Public repository, `main` protected by a pull request and a green CI.
+- The tests of the TV app also run in the CI.
+- Big cleanup, without visible change: unused code removed, one file per page in the web version and the PC
+  app, documentation up to date.
+- TV (0.2.2): moving the bar pauses the film and shows a small picture of the place (Jellyfin's Trickplay
+  pictures); the film only moves with OK, Back cancels.
+- TV (0.2.2): the player's « Image » button is replaced by « Réglages » > « Lecteur vidéo », automatic by
+  default. In the settings, the remote keeps its place after a choice.
+- TV (0.2.1): the player's bar moves with the remote. Presses on ← / → add up (−10 s / +30 s), a held key
+  goes faster, a bubble shows where the film will resume.
+- Names of the audio and subtitle tracks in French, without codec or "default"; other languages grouped
+  under « Autres langues… ».
+- Instant subtitle change: embedded text subtitles are preloaded as local files.
+- Immediate pause when clicking on the video; « Changement de langue… » while the audio track changes.
 
-### Corrigé
-- Téléphone : à l'épisode suivant (et en lançant un titre), la langue affichée est toujours celle
-  entendue. Le serveur ignorait la piste demandée, car l'appli ne précisait pas le fichier : le
-  menu disait « Japonais » et le son était en anglais.
-- PC, téléphone et TV : une langue audio choisie à la main (fiche ou lecteur) est gardée pour les
-  épisodes suivants, avant le réglage VF / VO. Si un épisode ne l'a pas, le réglage décide et le menu
-  montre la piste réellement lue.
-- Téléphone : la langue audio choisie sur la fiche (par exemple le japonais) est bien celle
-  entendue, plus seulement celle affichée dans le menu : la piste du fichier est comparée à celle
-  que le navigateur lit, et non à celle que renvoie le serveur. Si elle reste illisible, un message
-  le dit et le menu montre la langue réellement jouée (PC et TV n'avaient pas le problème).
-- Téléphone : choisir une autre langue audio (avant la lecture ou dans le lecteur) joue bien cette
-  langue, au lieu de la piste par défaut du fichier ; le serveur ne convertit que le son.
-- Box TV : si la langue audio choisie n'est pas lisible par la box, un message le dit et le menu
-  Audio affiche la langue vraiment jouée (avant, il affichait la langue choisie).
-- Box TV (0.4.1) : des appuis rapides sur ↑ ou ↓ ne font plus sauter la page en arrière ; un seul
-  mouvement continu suit la télécommande, et l'accueil demande beaucoup moins de travail à la box.
-- Box TV (0.4.0) : depuis la bannière, ↑ monte toujours à la barre du haut (parfois le curseur
-  passait sur le bouton voisin et y restait).
-- La piste « commentaires du réalisateur » n'est plus choisie quand le film a une autre piste
-  (VF sur PC, web et TV), ni ses sous-titres.
-- PC : des réglages abîmés (`config.json` coupé) n'empêchent plus l'appli de s'ouvrir ; le
-  fichier est mis de côté et l'appli redemande la connexion. Un titre sans nom n'arrête plus
-  sa fiche.
-- PC : durées et notes arrondies comme sur les autres applis ; « Reste » affiché aussi pour
-  la dernière minute.
-- Box TV : lecture par ExoPlayer (libVLC en secours), écran noir et image figée corrigés ;
-  si aucune image n'arrive, l'appli passe seule au mode suivant et retient celui qui marche
-  par film ou par série.
-- Box TV : HEVC encodé avec 16 images B (animes) : en-tête corrigé à la volée, le décodeur de
-  la box Swisscom ne rendait aucune image.
-- Box TV : affiches visibles, page à la bonne taille, barre du haut accessible à la
-  télécommande, titre sélectionné mieux mis en évidence.
-- Thème clair : boutons de la fenêtre visibles.
-- Double-clic sur la vidéo : passe de nouveau en plein écran.
+### Fixed
+- Phone: at the next episode (and when starting a title), the language shown is always the one heard. The
+  server ignored the requested track, because the app did not say which file: the menu said « Japonais »
+  and the sound was English.
+- PC, phone and TV: an audio language chosen by hand (title page or player) is kept for the next episodes,
+  before the VF / VO setting. If an episode does not have it, the setting decides and the menu shows the
+  track really played.
+- Phone: the audio language chosen on the title page is the one heard, no longer only the one shown in the
+  menu. If it cannot be played, a message says so and the menu shows the language really played.
+- Phone: choosing another audio language plays it, instead of the file's default track; the server only
+  converts the sound.
+- TV: if the box cannot play the chosen audio language, a message says so and the audio menu shows the one
+  really played.
+- TV (0.4.1): quick presses on ↑ or ↓ no longer make the page jump back; the home page asks much less work
+  of the box.
+- TV (0.4.0): from the banner, ↑ always goes to the top bar.
+- The director's commentary track is no longer chosen when the film has another track, nor its subtitles.
+- PC: damaged settings (`config.json` cut short) no longer prevent the app from opening; the file is put
+  aside and the app asks to sign in again. A title without a name no longer stops its page.
+- PC: lengths and ratings rounded as on the other apps; remaining time also shown for the last minute.
+- TV: playback with ExoPlayer (libVLC as a fallback), black screen and frozen picture fixed; if no picture
+  comes, the app tries the next mode by itself and remembers the one that works per film or series.
+- TV: HEVC encoded with 16 B-frames (anime): header fixed on the fly, the Swisscom box's decoder gave no
+  picture.
+- TV: visible posters, page at the right size, top bar reachable with the remote, selected title easier to
+  see.
+- Light theme: visible window buttons.
+- Double click on the video: goes full screen again.
 
 ## [0.1.0] - 2026-12-18
 
-Première version complète (phases 1 à 5) : lecture en Direct Play via libmpv, reporting et
-reprise synchronisés avec le serveur, interface PySide6 (accueil, bibliothèques, fiches,
-séries), pistes automatiques VF / VO, épisode suivant, « Passer le générique », contrôles
-du lecteur, exécutable PyInstaller.
+First complete version: Direct Play with libmpv, reporting and resume in sync with the server, PySide6
+interface (home, libraries, title pages, series), automatic VF / VO tracks, next episode, skip button,
+player controls, PyInstaller executable.
