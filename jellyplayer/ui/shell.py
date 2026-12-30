@@ -44,6 +44,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from jellyplayer import update
 from jellyplayer.player import PlaybackState
 from jellyplayer.segments import Zone
 from jellyplayer.ui import theme
@@ -70,6 +71,7 @@ from jellyplayer.ui.titlebar import (
     WindowControls,
     make_caption,
 )
+from jellyplayer.ui.update import Installer, ask
 
 log = logging.getLogger(__name__)
 
@@ -130,6 +132,13 @@ class Shell(QWidget):
         self.nav_layout.setSpacing(2)
         top.addLayout(self.nav_layout)
         top.addStretch(1)
+        self.update_button = QPushButton("Mettre à jour")
+        self.update_button.setObjectName("Primary")
+        self.update_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_button.clicked.connect(self.offer_update)
+        self.update_button.hide()
+        self._update: update.Update | None = None
+        top.addWidget(self.update_button)
         self.surprise_button = QPushButton("Surprends-moi")
         self.surprise_button.setObjectName("NavButton")
         self.surprise_button.setToolTip("Un film ou une série pas encore vu, au hasard")
@@ -260,7 +269,28 @@ class Shell(QWidget):
         controls.speed_selected.connect(playback.set_speed)
         controls.sleep_selected.connect(self._set_sleep)
         self.player_page.next_requested.connect(lambda ep: self._skip_to_next(ep, False))
+        session.prefs_changed.connect(self.look_for_update)
         self._load_views()
+        self.look_for_update()
+
+    # -- updates ------------------------------------------------------------------------
+
+    def look_for_update(self) -> None:
+        if not update.supported():
+            return
+        beta = bool(self.session.cfg.prefs.get("beta"))
+        self.session.run(lambda: update.find(beta), self._on_update, owner=self)
+
+    def _on_update(self, found: update.Update | None) -> None:
+        self._update = found
+        self.update_button.setVisible(found is not None)
+
+    def offer_update(self) -> None:
+        if self._update is None or not ask(self._update, self):
+            return
+        installer = Installer(self._update, self)
+        installer.ready.connect(self.window().close)
+        installer.start()
 
     # -- top bar ------------------------------------------------------------------------
 

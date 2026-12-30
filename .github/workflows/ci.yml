@@ -11,7 +11,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # On main, every run goes to its end: it publishes a beta.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint:
@@ -72,14 +73,32 @@ jobs:
             coverage.xml
           retention-days: 14
 
+  # -- main only: a beta release, when the PC or TV app changed. Stable ones: promote.yml ------
+
+  plan:
+    name: Version
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      release: ${{ steps.plan.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: plan
+        run: python3 scripts/release.py plan | tee -a "$GITHUB_OUTPUT"
+
   build:
     name: Package (PyInstaller)
-    needs: [lint, test]
-    if: github.event_name != 'pull_request'
+    needs: [plan, lint, test]
+    if: needs.plan.outputs.release == 'true'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the build number is the number of commits
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
@@ -95,8 +114,61 @@ jobs:
           if (-not (Test-Path dist\JellyPlayer\JellyPlayer.exe)) { throw "JellyPlayer.exe manquant" }
           if (-not (Get-ChildItem -Recurse dist\JellyPlayer -Filter libmpv-2.dll)) { throw "libmpv-2.dll manquante" }
           if (-not (Get-ChildItem -Recurse dist\JellyPlayer -Filter yt-dlp.exe)) { throw "yt-dlp.exe manquant" }
+      - name: Zip
+        run: Compress-Archive -Path dist\JellyPlayer -DestinationPath JellyPlayer-windows-x64.zip
       - uses: actions/upload-artifact@v7
         with:
-          name: JellyPlayer-${{ github.sha }}
-          path: dist/JellyPlayer
+          name: release-pc
+          path: JellyPlayer-windows-x64.zip
           retention-days: 7
+
+  apk:
+    name: Package (Android TV)
+    needs: [plan, web, tv]
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Signing key (without it, the TVs would refuse the update)
+        env:
+          KEYSTORE: ${{ secrets.TV_KEYSTORE }}
+        run: |
+          [ -n "$KEYSTORE" ] || { echo "::error::Secret TV_KEYSTORE missing"; exit 1; }
+          mkdir -p ~/.android
+          echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
+      - name: Build
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          android-tv/gradlew -p android-tv --no-daemon assembleRelease "-PappVersion=$VERSION"
+          mv android-tv/app/build/outputs/apk/release/app-release.apk JellyPlayer-TV.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-tv
+          path: JellyPlayer-TV.apk
+          retention-days: 7
+
+  release:
+    name: Publish the beta
+    needs: [plan, build, apk]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: files
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.plan.outputs.version }}
+        run: |
+          python3 scripts/release.py notes > notes.md
+          gh release create "$TAG" files/* --target "$GITHUB_SHA" --prerelease \
+            --title "JellyPlayer $TAG" --notes-file notes.md

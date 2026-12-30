@@ -1,26 +1,26 @@
-name: Idée
-description: Proposer une amélioration
+name: Idea
+description: Suggest an improvement (English or French)
 labels: [enhancement]
 body:
   - type: textarea
     id: need
     attributes:
-      label: Le besoin
-      description: Ce que tu veux pouvoir faire, et pourquoi.
+      label: The need
+      description: What you want to be able to do, and why.
     validations:
       required: true
   - type: textarea
     id: idea
     attributes:
-      label: Proposition
+      label: Suggestion
   - type: dropdown
     id: apps
     attributes:
-      label: Applis
-      description: Sans choix, la demande est faite sur les trois.
+      label: Apps
+      description: Without a choice, it is done on all three.
       options:
-        - Toutes (PC, téléphone et tablette, TV)
-        - PC seulement
-        - Téléphone et tablette seulement
-        - TV seulement
+        - All (PC, phone and tablet, TV)
+        - PC only
+        - Phone and tablet only
+        - TV only
       default: 0

@@ -1,25 +1,27 @@
-## Quoi et pourquoi
+<!-- The title is shown to users in the notes of the next version. -->
 
-## Ménage
+## What and why
 
-- [ ] Plus de code, de style ni de fichier inutile ; un rôle par fichier
-- [ ] Aucun fichier temporaire, capture ou secret dans les commits
+## Clean
+
+- [ ] No useless code, style or file left; one role per file
+- [ ] No temporary file, screenshot or secret in the commits
 
 ## Documentation
 
-- [ ] `README.md` si l'utilisateur voit un changement
-- [ ] `docs/ARCHITECTURE.md` si un module ou un choix technique change
-- [ ] `CHANGELOG.md`, partie « Non publié »
+- [ ] `README.md` if users see a change
+- [ ] `docs/ARCHITECTURE.md` if a module or a technical choice changes
+- [ ] `CHANGELOG.md`, "Unreleased" part
 
-## Complet
+## Complete
 
-- [ ] Fait sur les trois applis (PC, web, TV), ou expliqué ici
-- [ ] Tests ajoutés ou mis à jour ; rien laissé à moitié
+- [ ] Done on the three apps (PC, web, TV), or explained here
+- [ ] Tests added or updated; nothing half done
 
-## Vérifié
+## Checked
 
 - [ ] `.venv\Scripts\ruff check .`
 - [ ] `.venv\Scripts\pytest -q`
-- [ ] `node --test web/tests/*.test.js` si `web/` change
-- [ ] `gradlew testDebugUnitTest assembleDebug` si `android-tv/` ou `web/` change
-- [ ] Testé dans l'appli (lecture en Direct Play) si le lecteur ou l'interface change
+- [ ] `node --test web/tests/*.test.js` if `web/` changes
+- [ ] `gradlew testDebugUnitTest assembleDebug` if `android-tv/` or `web/` changes
+- [ ] Tried in the app (Direct Play) if the player or the interface changes

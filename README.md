@@ -1,423 +1,404 @@
 # JellyPlayer
 
 [![CI](https://github.com/DelleyAL/jellyplayer/actions/workflows/ci.yml/badge.svg)](https://github.com/DelleyAL/jellyplayer/actions/workflows/ci.yml)
-[![Licence MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
-![Windows · Mac · Linux · Web · Android TV](https://img.shields.io/badge/plateformes-Windows%20·%20Mac%20·%20Linux%20·%20Web%20·%20Android%20TV-0078d4.svg)
+![Windows · Mac · Linux · Web · Android TV](https://img.shields.io/badge/platforms-Windows%20·%20Mac%20·%20Linux%20·%20Web%20·%20Android%20TV-0078d4.svg)
 
-Lecteur [Jellyfin](https://jellyfin.org) pour PC, téléphone, tablette et box Android TV. Sur PC
-([libmpv](https://mpv.io)) et sur la box TV, il lit **tout en Direct Play** : le fichier original
-est envoyé tel quel, le serveur ne transcode jamais. Sur iPhone et iPad, la vidéo est copiée
-telle quelle ([détails](#iphone-et-ipad-version-web)).
+A [Jellyfin](https://jellyfin.org) player for PC, phone, tablet and Android TV boxes. On PC
+([libmpv](https://mpv.io)) and on the TV box, it plays **everything in Direct Play**: the original
+file is sent as is, the server never transcodes. On iPhone and iPad, the video is copied as is
+([details](#iphone-and-ipad-web-version)).
 
-Le lecteur web de Jellyfin fait transcoder le serveur dès que le navigateur ne connaît pas
-un format (HEVC, AV1, DTS, TrueHD, sous-titres PGS…). Sur un serveur modeste, ça saccade.
-JellyPlayer décode tout sur l'appareil et reste synchronisé avec le serveur : position, « vu » et reprise sont partagés avec les autres applications Jellyfin.
+Jellyfin's web player makes the server transcode as soon as the browser does not know a format
+(HEVC, AV1, DTS, TrueHD, PGS subtitles…). On a modest server, playback stutters. JellyPlayer decodes
+everything on the device and stays in sync with the server: position, watched marks and resume are
+shared with the other Jellyfin apps.
 
-## Sommaire
+> **The interface is in French only for now.** The labels quoted « like this » below are the ones
+> shown in the app.
 
-- [Fonctionnalités](#fonctionnalités)
+## Contents
+
+- [Features](#features)
 - [Installation](#installation)
-- [Mode d'emploi](#mode-demploi)
-- [Raccourcis](#raccourcis)
-- [Données enregistrées](#données-enregistrées)
-- [Dépannage](#dépannage)
-- [Outil en ligne de commande](#outil-en-ligne-de-commande)
-- [Mac et Raspberry Pi (CM4)](#mac-et-raspberry-pi-cm4)
-- [iPhone et iPad (version web)](#iphone-et-ipad-version-web)
-- [Swisscom TV box (Android TV)](#swisscom-tv-box-android-tv)
-- [Développement](#développement)
+- [Updates: stable and beta](#updates-stable-and-beta)
+- [User guide](#user-guide)
+- [Shortcuts](#shortcuts)
+- [Stored data](#stored-data)
+- [Troubleshooting](#troubleshooting)
+- [Command-line tool](#command-line-tool)
+- [Mac and Raspberry Pi (CM4)](#mac-and-raspberry-pi-cm4)
+- [iPhone and iPad (web version)](#iphone-and-ipad-web-version)
+- [Android TV](#android-tv)
+- [Development](#development)
 
-## Fonctionnalités
+## Features
 
-**Lecture**
-- Direct Play de tous les formats que lit mpv (H.264, HEVC, AV1, HDR, DTS, TrueHD, ASS,
-  PGS…), décodage matériel, cache de lecture de 512 Mo.
-- Vidéo intégrée à la fenêtre, plein écran, contrôles propres à l'application : barre de
-  progression (partie déjà chargée, temps au survol), ±10 s, volume (mémorisé), pistes,
-  épisode suivant.
-- Vitesse de lecture (0,75× à 2×) et minuteur de sommeil (15 à 90 min, ou fin du film).
-- Reprise : « Reprendre à hh:mm:ss » ou « Depuis le début ».
-- Synchronisation avec le serveur : début, progression toutes les 10 s (et à chaque pause,
-  déplacement ou changement de piste) et position finale. La lecture apparaît en « Direct
-  Play » dans le tableau de bord de Jellyfin.
+**Playback**
+- Direct Play of every format mpv reads (H.264, HEVC, AV1, HDR, DTS, TrueHD, ASS, PGS…), hardware
+  decoding, 512 MB playback cache.
+- Video inside the window, full screen, the app's own controls: progress bar (loaded part, time on
+  hover), ±10 s, volume (remembered), tracks, next episode.
+- Playback speed (0.75× to 2×) and sleep timer (15 to 90 min, or end of the film).
+- Resume: « Reprendre à hh:mm:ss » or « Depuis le début ».
+- Sync with the server: start, progress every 10 s (and at each pause, seek or track change) and
+  final position. Playback shows as "Direct Play" in Jellyfin's dashboard.
 
-**Langues et sous-titres**
-- Une langue audio choisie à la main est gardée pour les épisodes suivants ; si un épisode ne
-  l'a pas, le choix automatique reprend et le menu montre la piste réellement lue.
-- Choix automatique des pistes : **VO** (audio d'origine) ou **VF** (audio français, sinon
-  anglais) ; sous-titres aucun ou automatiques (français forcés en VF, français complets en
-  VO).
-- Pistes modifiables sur chaque fiche avant la lecture, et pendant la lecture. Noms en
-  français construits par l'appli (« Français — forcé », « Anglais — SDH », « Espagnol
-  (Amérique latine) », « Anglais — 7.1 DTS-HD »…), français et anglais en tête, les autres
-  langues sous « Autres langues… » quand il y en a beaucoup.
-- Sous-titres externes (.srt, .ass…) pris en charge. Les sous-titres texte intégrés sont
-  préchargés pour changer de sous-titre instantanément.
+**Languages and subtitles**
+- An audio language chosen by hand is kept for the next episodes; if an episode does not have it,
+  the automatic choice takes over and the menu shows the track really played.
+- Automatic choice of the tracks: **VO** (original audio) or **VF** (French audio, else English);
+  no subtitles, or automatic ones (forced French with VF, full French with VO).
+- Tracks can be changed on each title's page before playback, and during playback. The app builds
+  readable names (« Français — forcé », « Anglais — SDH », « Anglais — 7.1 DTS-HD »…), French and
+  English first, the others under « Autres langues… » when there are many.
+- External subtitles (.srt, .ass…). Embedded text subtitles are preloaded, so changing them is
+  instant.
 
-**Bibliothèque**
-- Accueil : une bannière de titres non vus (image de fond, logo, notes, résumé, Lire /
-  Plus d'infos) qui défile toutes les 8 s sur un fond teinté par le film, puis « Reprendre la
-  lecture », « À suivre », « Mes médias », « Ma liste », les ajouts récents de chaque
-  bibliothèque, « Parce que vous avez regardé… » et 4 rangées de genres tirées au hasard.
-  Rangées et ordre au choix dans les réglages.
-- **Ma liste** (les favoris Jellyfin, communs à tous les appareils) et **Surprends-moi** (un
-  titre pas encore vu, au hasard).
-- Clic droit sur une affiche (appui long sur téléphone) : lire, ma liste, vu / non vu, oublier
-  la position.
-- Grilles de posters avec filtre (texte, vu / non vu / en cours), tri (nom, date d'ajout, année, note) et chargement au fil
-  du défilement ; images en cache sur le disque.
-- Recherche globale (films, séries, épisodes).
-- Fiches : accroche, synopsis, année, durée, notes (★ public, 🍅 Rotten Tomatoes),
-  genres cliquables, réalisation, distribution avec photos (un clic : ses autres titres),
-  « Vous pourriez aussi aimer », version, pistes audio et sous-titres, Lire / Reprendre /
-  Depuis le début, marquer vu / non vu.
-- Bandes-annonces YouTube lues dans le lecteur intégré (via yt-dlp), VF en premier ; rien
-  n'est envoyé au serveur Jellyfin et le jeton n'est jamais transmis à YouTube.
-- Petites animations : fondu entre les pages, affiches qui grossissent au survol, images
-  qui apparaissent en fondu.
+**Library**
+- Home: a banner of unwatched titles on a background tinted by the film, then resume, next up,
+  libraries, my list, latest items, "because you watched…" and 4 random genre rows. The rows and
+  their order are chosen in the settings.
+- **« Ma liste »** (Jellyfin's favourites, shared by all devices) and **« Surprends-moi »** (a random
+  unwatched title).
+- Right click on a poster (long press on a phone): play, my list, watched, forget the position.
+- Poster grids with filter (text, watched, unwatched, in progress), sorting (name, date added, year,
+  rating) and loading while scrolling; pictures are cached on disk.
+- Global search (films, series, episodes).
+- Title pages: tagline, overview, year, length, ratings (★ audience, 🍅 Rotten Tomatoes), clickable
+  genres, director, cast with photos, similar titles, version, audio and subtitle tracks.
+- YouTube trailers in the built-in player (yt-dlp), French ones first; nothing is sent to the
+  Jellyfin server and the token never goes to YouTube.
 
-**Séries**
-- Saisons et épisodes, avec la progression de chacun.
-- Au début du générique de fin : carte « Épisode suivant » avec un compte à rebours de 10 s.
-- Bouton « Passer le générique » / « Passer le récap » (avec le plugin serveur
-  [Intro Skipper](https://github.com/intro-skipper/intro-skipper)).
-
-**Fenêtre**
-- Thème sombre, barre de titre intégrée (ancrage Windows, coins arrondis).
-- Interface jamais bloquée : tout le réseau est fait en arrière-plan.
+**Series**
+- Seasons and episodes, with the progress of each.
+- When the end credits start: a « Épisode suivant » card with a 10 s countdown.
+- « Passer le générique » / « Passer le récap » buttons (with the
+  [Intro Skipper](https://github.com/intro-skipper/intro-skipper) server plugin).
 
 ## Installation
 
-Il faut Windows 10 ou 11 (64 bits) et un serveur Jellyfin accessible depuis le PC.
+Download the files from the [releases](https://github.com/DelleyAL/jellyplayer/releases).
 
-### Version prête à l'emploi
+**Windows 10 or 11 (64 bits)**: unzip `JellyPlayer-windows-x64.zip` in a folder of your own, such as
+Documents (not `Program Files`, where Windows would refuse the updates), and start
+`JellyPlayer.exe`. The program is not signed: Windows may ask for a confirmation the first time.
 
-Quand une version est publiée, récupérer `JellyPlayer-vX.Y.Z-windows-x64.zip` dans les
-[releases](https://github.com/DelleyAL/jellyplayer/releases), le décompresser où l'on veut
-et lancer `JellyPlayer.exe`. Python n'est pas nécessaire. Chaque build de la CI est aussi
-téléchargeable 7 jours depuis l'onglet Actions.
+**Android TV**: install `JellyPlayer-TV.apk` ([how](#android-tv)).
 
-### Depuis les sources
+**iPhone, iPad, browser**: the [web version](#iphone-and-ipad-web-version), on your own server.
 
-Il faut [Python 3.12](https://www.python.org/downloads/). Dans PowerShell, depuis le dossier
-du projet :
+### From the sources
+
+With [Python 3.12](https://www.python.org/downloads/), in PowerShell, from the project's folder:
 
 ```powershell
 py -3.12 -m venv .venv
 .venv\Scripts\pip install -r requirements.txt
-powershell -ExecutionPolicy Bypass -File scripts\fetch_libmpv.ps1   # télécharge vendor\libmpv-2.dll
-powershell -ExecutionPolicy Bypass -File scripts\fetch_ytdlp.ps1    # vendor\yt-dlp.exe (bandes-annonces)
+powershell -ExecutionPolicy Bypass -File scripts\fetch_libmpv.ps1   # vendor\libmpv-2.dll
+powershell -ExecutionPolicy Bypass -File scripts\fetch_ytdlp.ps1    # vendor\yt-dlp.exe (trailers)
 .venv\Scripts\python -m jellyplayer
 ```
 
-Pour construire `JellyPlayer.exe` et un raccourci sur le Bureau :
+To build `dist\JellyPlayer\JellyPlayer.exe` (about 240 MB with libmpv) and a Desktop shortcut:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build.ps1           # -NoShortcut : sans raccourci
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1           # -NoShortcut: no shortcut
 ```
 
-Le résultat est le dossier `dist\JellyPlayer` (environ 240 Mo, libmpv comprise). Il faut
-relancer le script après chaque modification du code.
+## Updates: stable and beta
 
-## Mode d'emploi
+The Windows and TV apps look at the releases on GitHub when they open. When there is a newer version,
+« Mettre à jour » appears at the top: one click downloads, checks and installs it.
 
-### Se connecter
-
-Au premier lancement, indiquer l'adresse du serveur (par exemple
-`http://jellyfin.local` ou `http://192.0.2.10:8096`), le nom d'utilisateur et le mot de
-passe. Seul un jeton de connexion est enregistré, jamais le mot de passe.
-
-### Profils
-
-Un profil par personne : c'est un compte Jellyfin, avec ses reprises, ses vus, sa liste, sa
-langue et sa page d'accueil. Pareil sur PC, téléphone et TV.
-
-1. Créer le compte dans Jellyfin (Tableau de bord → Utilisateurs → **+**), sans droits
-   d'administrateur. Pour un enfant : limite d'âge dans l'onglet Contrôle parental.
-2. L'ajouter une fois sur chaque appareil : menu **☰ → Ajouter un profil…** sur PC,
-   **Réglages → Profils** sur téléphone et TV.
-
-Dès qu'il y a deux profils, « Qui regarde ? » s'affiche à l'ouverture ; ensuite, un clic sur le
-nom en haut change de profil, sans mot de passe.
-
-**Sur la TV, sans taper de mot de passe** : choisir **Se connecter avec un code**, puis taper ce
-code sur un téléphone déjà connecté, dans **••• → Connecter une TV** (ou Réglages). Un administrateur peut
-accepter la TV pour n'importe quel compte, les autres seulement pour eux-mêmes. (C'est le
-« Quick Connect » de Jellyfin, à laisser activé dans Tableau de bord → Général.)
-
-### Parcourir
-
-- Les bibliothèques sont dans la barre du haut ; **Tout voir ›** ouvre une rangée de
-  l'accueil en grille.
-- Dans une grille : le champ **Filtrer…** et le menu de tri, la flèche ↑/↓ inverse l'ordre.
-- Une rangée de l'accueil défile avec ses flèches ‹ › (au survol), Maj+molette ou le pavé
-  tactile.
-- **Ctrl+F** : rechercher. Le bouton **←** de la barre, Alt+← ou le bouton « précédent »
-  de la souris : revenir en arrière.
-
-### Lire
-
-Sur la fiche d'un film ou d'un épisode, choisir si besoin la version, l'audio et les
-sous-titres (pré-remplis selon les réglages), puis **▶ Lire**, **Reprendre** ou **Depuis le
-début**.
-
-Pendant la lecture, bouger la souris pour faire apparaître les contrôles ; ils se masquent
-après 3 s (jamais en pause). Le bouton **Audio et sous-titres** (en bas à droite) change de
-piste, le bouton **…** règle la vitesse et le minuteur. Un changement d'audio fige l'image environ une seconde, le temps que le serveur
-renvoie le fichier depuis la bonne position : « Changement de langue… » s'affiche
-pendant ce temps.
-
-**← Retour**, `q`, Alt+← ou le bouton « précédent » de la souris arrêtent la lecture ; la
-position est envoyée au serveur.
-
-### Séries
-
-À l'arrivée du générique de fin, la carte **Épisode suivant** lance la suite après 10 s :
-**Lire maintenant** (Entrée) ou **Annuler** (Échap, pour regarder le générique). Sans
-repère de générique, la carte apparaît à la fin de l'épisode. Passer à l'épisode suivant
-marque le précédent comme vu.
-
-Quand on enchaîne deux épisodes, un générique d'ouverture placé au tout début (dans les 30
-premières secondes) est passé tout seul, sur PC, téléphone et TV. Revenir en arrière permet de
-le regarder. Un épisode ouvert depuis sa fiche, ou repris en cours, garde le bouton.
-
-Pour que la carte arrive au bon moment et que le bouton **Passer le générique** apparaisse,
-installer le plugin Intro Skipper sur le serveur et laisser sa tâche d'analyse tourner
-une fois. À défaut, JellyPlayer utilise les chapitres nommés « Générique », « Credits »…
-
-### Réglages
-
-Menu **☰ → Réglages…** :
-
-| Réglage | Choix |
+| Channel | What it is |
 | --- | --- |
-| Audio | VO (audio d'origine) ou VF (audio français, sinon anglais) |
-| Sous-titres | Aucun, ou automatiques (français forcés en VF, français complets en VO) |
-| Accueil | Rangées à afficher (cocher) et leur ordre (glisser) |
-| Plein écran | Lancer la lecture en plein écran |
-| Séries | Proposer l'épisode suivant (compte à rebours de 10 s) |
-| Décodage matériel | Automatique (auto-safe), d3d11va, nvdec ou désactivé |
+| **Stable** (default) | A beta that has been used for a while and works |
+| **Beta** | Published automatically after every change: newer, less tested |
 
-## Raccourcis
+To get the betas: « Réglages », then « Recevoir les versions bêta » on PC or « Versions bêta » on TV.
+Going back to stable never installs an older version: the app waits for the next stable one.
 
-**Souris (pendant la lecture)**
+The web version has no channel: it follows the server it is installed on
+([automatic update](docs/phone-auto-update.md)). From the sources (Mac, Linux): `git pull`.
 
-| Action | Effet |
+## User guide
+
+### Signing in
+
+At the first start, give the address of the server (such as `http://jellyfin.local` or
+`http://192.0.2.10:8096`), the user name and the password. Only a sign-in token is stored, never the
+password.
+
+### Profiles
+
+One profile per person: it is a Jellyfin account, with its own resume positions, watched marks, list,
+language and home page. The same on PC, phone and TV.
+
+1. Create the account in Jellyfin (Dashboard → Users → **+**), without administrator rights. For a
+   child: age limit in the Parental control tab.
+2. Add it once on each device: **☰ → « Ajouter un profil… »** on PC, **« Réglages » → « Profils »** on
+   phone and TV.
+
+With two profiles or more, « Qui regarde ? » is shown at the start; afterwards, a click on the name at
+the top changes the profile, without a password.
+
+**On the TV, without typing a password**: choose **« Se connecter avec un code »**, then type this code
+on a phone that is already signed in, in **••• → « Connecter une TV »** (or the settings). An
+administrator can let the TV in for any account, the others only for themselves. (This is Jellyfin's
+Quick Connect, to be left on in Dashboard → General.)
+
+### Browsing
+
+- The libraries are in the top bar; **« Tout voir › »** opens a row of the home page as a grid.
+- In a grid: the **« Filtrer… »** field and the sort menu; the ↑/↓ arrow reverses the order.
+- A home row scrolls with its ‹ › arrows (on hover), Shift+wheel or the touchpad.
+- **Ctrl+F**: search. The **←** button, Alt+← or the mouse's back button: go back.
+
+### Playing
+
+On the page of a film or an episode, choose the version, the audio and the subtitles if needed (filled
+in from the settings), then **« ▶ Lire »**, **« Reprendre »** or **« Depuis le début »**.
+
+During playback, move the mouse to show the controls; they hide after 3 s (never when paused).
+**« Audio et sous-titres »** (bottom right) changes the track, the **…** button sets the speed and the
+timer. Changing the audio freezes the picture for about a second, while the server sends the file from
+the right position again.
+
+**« ← Retour »**, `q`, Alt+← or the mouse's back button stop playback; the position is sent to the
+server.
+
+### Series
+
+When the end credits start, the **« Épisode suivant »** card starts the next one after 10 s:
+**« Lire maintenant »** (Enter) or **« Annuler »** (Esc, to watch the credits). Without a credits marker,
+the card appears at the end of the episode. Going to the next episode marks the previous one as
+watched.
+
+When two episodes are played in a row, an opening placed in the first 30 seconds is skipped by itself.
+Going back lets you watch it. An episode opened from its page, or resumed, keeps the button.
+
+For the card to come at the right time and for **« Passer le générique »** to appear, install the Intro
+Skipper plugin on the server and let its analysis task run once. Otherwise, JellyPlayer uses the
+chapters named "Générique", "Credits"…
+
+### Settings
+
+Menu **☰ → « Réglages… »**:
+
+| Setting | Choices |
 | --- | --- |
-| Clic sur la vidéo | Pause / lecture |
-| Double-clic | Plein écran |
-| Molette | Volume |
-| Clic sur la barre de progression, ou glisser | Aller à cet endroit |
+| Audio | VO (original audio) or VF (French audio, else English) |
+| Sous-titres | None, or automatic (forced French with VF, full French with VO) |
+| Thème | System, dark or light |
+| Accueil | Rows to show (tick) and their order (drag) |
+| Affichage | Start playback in full screen |
+| Séries | Offer the next episode (10 s countdown) |
+| Décodage matériel | Automatic (auto-safe), d3d11va, nvdec or off |
+| Version | The installed version; receive the betas |
 
-**Clavier (pendant la lecture)**
+## Shortcuts
 
-| Touche | Effet |
+**Mouse (during playback)**
+
+| Action | Effect |
 | --- | --- |
-| Espace, `p` | Pause / lecture |
-| ← / → | Reculer / avancer de 5 s |
-| ↓ / ↑ | Reculer / avancer d'1 min |
-| `f` | Plein écran |
-| Échap | Quitter le plein écran ; annuler l'épisode suivant |
-| Entrée | Épisode suivant, ou passer le générique quand le bouton est affiché |
-| `m` | Couper le son |
+| Click on the video | Pause / play |
+| Double click | Full screen |
+| Wheel | Volume |
+| Click or drag on the progress bar | Go there |
+
+**Keyboard (during playback)**
+
+| Key | Effect |
+| --- | --- |
+| Space, `p` | Pause / play |
+| ← / → | Back / forward 5 s |
+| ↓ / ↑ | Back / forward 1 min |
+| `f` | Full screen |
+| Esc | Leave full screen; cancel the next episode |
+| Enter | Next episode, or skip the opening when the button is shown |
+| `m` | Mute |
 | `9` / `0` | Volume − / + |
-| `#` | Piste audio suivante |
-| `j` / `J` | Sous-titre suivant / précédent ; `v` les masque |
-| `z` / `Z` | Décaler les sous-titres de −0,1 / +0,1 s |
-| `[` / `]` | Ralentir / accélérer |
-| `,` / `.` | Image précédente / suivante |
-| `s` | Capture d'écran |
-| `q` | Arrêter la lecture |
+| `#` | Next audio track |
+| `j` / `J` | Next / previous subtitle; `v` hides them |
+| `z` / `Z` | Shift the subtitles by −0.1 / +0.1 s |
+| `[` / `]` | Slower / faster |
+| `,` / `.` | Previous / next frame |
+| `s` | Screenshot |
+| `q` | Stop playback |
 
-**Partout**
+**Everywhere**
 
-| Touche | Effet |
+| Key | Effect |
 | --- | --- |
-| Ctrl+F | Rechercher |
-| Alt+←, bouton « précédent » de la souris | Retour |
+| Ctrl+F | Search |
+| Alt+←, mouse back button | Back |
 
-## Données enregistrées
+## Stored data
 
-| Quoi | Où |
+| What | Where |
 | --- | --- |
-| Serveur, profils (jetons de connexion), réglages | `%APPDATA%\JellyPlayer\config.json` |
-| Cache des images (purgé au-delà de 500 Mo) | `%LOCALAPPDATA%\JellyPlayer\cache` |
-| Journal | `%LOCALAPPDATA%\JellyPlayer\logs\jellyplayer.log` |
+| Server, profiles (sign-in tokens), settings | `%APPDATA%\JellyPlayer\config.json` |
+| Picture cache (trimmed above 500 MB) | `%LOCALAPPDATA%\JellyPlayer\cache` |
+| Log | `%LOCALAPPDATA%\JellyPlayer\logs\jellyplayer.log` |
 
-Le mot de passe et le jeton ne sont jamais écrits dans le journal. La version installée
-et celle lancée depuis les sources partagent ces fichiers.
+The password and the token are never written in the log. The installed app and the one started from the
+sources share these files. An update does not touch them.
 
-## Dépannage
+## Troubleshooting
 
-- **« Serveur injoignable » par intermittence** : souvent un problème de nom (DNS, VPN
-  comme Tailscale). Vérifier avec `ping` ; au besoin, fixer le nom dans
-  `C:\Windows\System32\drivers\etc\hosts`. Un reverse proxy qui route par nom d'hôte
-  renvoie 404 si l'on utilise l'adresse IP seule.
-- **Vérifier le Direct Play** : dans Jellyfin, Tableau de bord → Activité : la session
-  JellyPlayer doit indiquer « Direct Play », sans transcodage.
-- **Image saccadée** : essayer un autre décodage matériel dans les Réglages (d3d11va ou
-  nvdec), puis regarder le journal.
-- **Changer de sous-titre prend un peu de temps** pendant les 10 premières secondes, ou la
-  toute première fois qu'un fichier est lu : le serveur extrait alors les sous-titres
-  (parfois plusieurs minutes pour un gros fichier), ensuite c'est instantané. Les
-  sous-titres image (PGS) ne sont pas préchargés.
-- **Pas de bouton « Passer le générique »** : le serveur n'a pas de segments pour cet
-  épisode (voir [Séries](#séries)).
+- **« Serveur injoignable » now and then**: often a name problem (DNS, a VPN such as Tailscale). Check
+  with `ping`; if needed, set the name in `C:\Windows\System32\drivers\etc\hosts`. A reverse proxy that
+  routes by host name answers 404 to the bare IP address.
+- **Checking Direct Play**: in Jellyfin, Dashboard → Activity: the JellyPlayer session must say
+  "Direct Play", without transcoding.
+- **Stuttering picture**: try another hardware decoding in the settings (d3d11va or nvdec), then look
+  at the log.
+- **Changing the subtitles takes a while** in the first 10 seconds, or the very first time a file is
+  played: the server is extracting them (sometimes several minutes for a big file); afterwards it is
+  instant. Picture subtitles (PGS) are not preloaded.
+- **No « Passer le générique » button**: the server has no segments for this episode
+  (see [Series](#series)).
 
-## Outil en ligne de commande
+## Command-line tool
 
-Pour tester sans l'interface (la vidéo s'ouvre dans une fenêtre mpv séparée) :
+To test without the interface (the video opens in a separate mpv window):
 
 ```powershell
 .venv\Scripts\python -m jellyplayer.cli login --server http://jellyfin.local
-.venv\Scripts\python -m jellyplayer.cli libs                    # bibliothèques et leurs Id
-.venv\Scripts\python -m jellyplayer.cli ls <parentId>           # contenu d'un dossier
-.venv\Scripts\python -m jellyplayer.cli search <titre>
-.venv\Scripts\python -m jellyplayer.cli play <Id ou "titre"> [--fs] [--resume | --from-start]
+.venv\Scripts\python -m jellyplayer.cli libs                    # libraries and their Ids
+.venv\Scripts\python -m jellyplayer.cli ls <parentId>           # contents of a folder
+.venv\Scripts\python -m jellyplayer.cli search <title>
+.venv\Scripts\python -m jellyplayer.cli play <Id or "title"> [--fs] [--resume | --from-start]
 .venv\Scripts\python -m jellyplayer.cli logout
 ```
 
-## Mac et Raspberry Pi (CM4)
+## Mac and Raspberry Pi (CM4)
 
-La même appli que sur Windows tourne sur macOS et sur Linux, Raspberry Pi 4 / Compute
-Module 4 compris, toujours en Direct Play avec libmpv.
+The Windows app also runs on macOS and Linux, Raspberry Pi 4 / Compute Module 4 included, still in
+Direct Play with libmpv.
 
 ```sh
 git clone https://github.com/DelleyAL/jellyplayer.git && cd jellyplayer
 sh scripts/install_unix.sh
 ```
 
-- **Mac** (Apple silicon ou Intel) : le script installe libmpv et yt-dlp avec
-  [Homebrew](https://brew.sh), Python 3.12 dans `.venv`, et crée
-  `~/Applications/JellyPlayer.app`. Sur Mac, mpv ne peut pas dessiner dans la fenêtre d'une
-  autre appli : la vidéo passe par l'API de rendu de mpv dans un widget OpenGL
-  (`jellyplayer/ui/mpv_gl.py`), décodée par VideoToolbox. Pour l'essayer sur un autre
-  système : `JELLYPLAYER_RENDER=gl`.
-- **Raspberry Pi / CM4** (Raspberry Pi OS 64 bits, version Trixie ou plus récente : Qt 6
-  demande une glibc récente) : le script installe `libmpv2` et `yt-dlp` avec apt et ajoute
-  JellyPlayer au menu (Son et vidéo). L'appli utilise `vo=gpu` et le décodeur matériel HEVC
-  du Pi (`hwdec=auto`) ; sous Wayland elle passe par XWayland pour que mpv dessine dans sa
-  fenêtre.
+- **Mac** (Apple silicon or Intel): the script installs libmpv and yt-dlp with
+  [Homebrew](https://brew.sh), Python 3.12 in `.venv`, and creates `~/Applications/JellyPlayer.app`.
+  On a Mac, mpv cannot draw in another app's window: the video goes through mpv's render API in an
+  OpenGL widget (`jellyplayer/ui/mpv_gl.py`), decoded by VideoToolbox. To try it on another system:
+  `JELLYPLAYER_RENDER=gl`.
+- **Raspberry Pi / CM4** (Raspberry Pi OS 64 bits, Trixie or newer: Qt 6 needs a recent glibc): the
+  script installs `libmpv2` and `yt-dlp` with apt and adds JellyPlayer to the menu. The app uses
+  `vo=gpu` and the Pi's HEVC hardware decoder (`hwdec=auto`); under Wayland it goes through XWayland so
+  that mpv draws in its window.
 
-La fenêtre garde la barre de titre du système (boutons du Mac, gestionnaire de fenêtres sous
-Linux) ; le reste est identique : accueil, fiches, pistes, reprise, épisode suivant…
+The window keeps the system's title bar; the rest is the same.
 
-## iPhone et iPad (version web)
+## iPhone and iPad (web version)
 
-Le dossier `web/` contient la même appli en page web, sans installation : accueil avec
-bannière, rangées au choix, Ma liste, fiches, séries, recherche, reprise, épisode suivant, « Passer
-le générique », mêmes noms de pistes et mêmes choix VF / VO que sur le PC. Elle se pilote
-aussi au clavier ou à la télécommande (flèches, OK, Retour).
+The `web/` folder is the same app as a web page, with nothing to install: home, my list, title pages,
+series, search, resume, next episode, same track names and same VF / VO choices as on PC. It also works
+with a keyboard or a remote (arrows, OK, Back).
 
-**Ce que fait le serveur.** Safari ne lit pas le MKV ni le DTS. Pour ces fichiers, le
-serveur **copie la vidéo telle quelle** (HEVC compris) dans un flux HLS et ne convertit que
-le son si besoin : c'est léger, rien à voir avec un transcodage vidéo. Le Tableau de bord
-Jellyfin affiche alors « Direct Stream ». Seuls les sous-titres image (PGS) demandent de
-réencoder la vidéo : l'appli ne les choisit jamais d'elle-même et prévient avant.
+**What the server does.** Safari reads neither MKV nor DTS. For these files, the server **copies the
+video as is** (HEVC included) into an HLS stream and only converts the sound if needed: this is light,
+nothing like a video transcode. Jellyfin's dashboard then says "Direct Stream". Only picture subtitles
+(PGS) need the video to be encoded again: the app never picks them by itself and warns first.
 
-**Affiches sans texte.** Sur téléphone, la bannière utilise les affiches sans titre de TMDB :
-l'appareil les télécharge directement depuis `image.tmdb.org`.
+**Posters without text.** On a phone, the banner uses TMDB's textless posters: the device downloads them
+straight from `image.tmdb.org`.
 
-**Fin d'un épisode.** Pendant le générique, le bouton devient « Épisode suivant » (téléphone et TV) ;
-l'épisode quitté compte comme vu. S'il reste plus de 30 s après le générique, il y a une scène à
-voir : le bouton reste « Passer le générique de fin ». Dans le plein écran de l'iPhone, c'est le
-lecteur d'Apple : aucun bouton de l'appli ne peut s'y afficher.
+**End of an episode.** During the credits, the button becomes « Épisode suivant » (phone and TV); the
+episode left counts as watched. If more than 30 s remain after the credits, there is a scene to see: the
+button stays « Passer le générique de fin ». The iPhone's full screen is Apple's player: no button of the
+app can be shown there.
 
-**Sur son propre serveur** : `python scripts/publish_home.py --web` envoie la page par SSH ; les
-adresses et dossiers viennent de `scripts/home.local.json`, fichier personnel jamais commité
-(modèle dans `scripts/publish_home.py`). Mise à jour automatique à chaque changement de `main` :
-[docs/mise-a-jour-auto.md](docs/mise-a-jour-auto.md).
+**On your own server**: `python scripts/publish_home.py` sends the page over SSH; the address and the
+folder come from `scripts/home.local.json`, a personal file that is never committed (example in
+`scripts/publish_home.py`). Automatic update at each change of `main`:
+[docs/phone-auto-update.md](docs/phone-auto-update.md).
 
-**Ailleurs**, à côté de Jellyfin :
+**Elsewhere**, next to Jellyfin:
 
 ```sh
 docker build -t jellyplayer-web web/
 docker run -d --name jellyplayer-web --restart unless-stopped -p 8097:80 jellyplayer-web
 ```
 
-Puis, sur l'iPhone ou l'iPad : ouvrir `http://<serveur>:8097` dans Safari, se connecter,
-puis **Partager → Sur l'écran d'accueil**. L'appli s'ouvre alors en plein écran, comme une
-appli installée. Le serveur Jellyfin autorise déjà les appels depuis une autre adresse
-(CORS), rien à régler de ce côté.
+Then, on the iPhone or iPad: open `http://<server>:8097` in Safari, sign in, then **Share → Add to Home
+Screen**. The app then opens in full screen. Jellyfin already allows calls from another address (CORS).
 
-Tests de la partie web : `node --test web/tests/*.test.js`.
+## Android TV
 
-## Swisscom TV box (Android TV)
+The `android-tv/` folder is an app for Android TV and Google TV boxes, made on a Swisscom Box (Android
+TV 12).
 
-Le dossier `android-tv/` est une appli Android TV pour la Swisscom Box (Box 21, IP2000,
-TV-Box 5 : Android TV 12 avec Google Play), et toute box Android TV ou Google TV.
+- **Interface**: the web version above, included in the app and driven by the remote.
+- **Playback**: native, with ExoPlayer (and libVLC as a fallback), which reads **the original file** as
+  on PC: HEVC, DTS, TrueHD, PGS… decoded by the box, with nothing asked of the server.
+- **Remote during playback**: OK = pause; ← / → = −10 s / +30 s, the presses add up (3 times → = +1:30);
+  a held key moves faster and faster. Meanwhile the film is paused and a small picture shows the place:
+  OK plays from there, Back cancels. ↓ = buttons (audio, subtitles, options), ↑ = back to the bar.
+- **Small pictures of the bar**: Jellyfin's Trickplay pictures, to be turned on in the server's
+  libraries. Without them, only the time is shown.
+- **Video player**: the app finds the one that works by itself and remembers it for each film or series.
+  To force one: « Réglages » > « Lecteur vidéo ».
+- **Updating**: see [Updates](#updates-stable-and-beta). The first time, Android asks to allow
+  JellyPlayer to install apps. The app closes at the end: open it again.
 
-- **Interface** : la version web ci-dessus, incluse dans l'appli et pilotée à la
-  télécommande (flèches, OK, Retour).
-- **Lecture** : native, avec ExoPlayer (et libVLC en secours), qui lit **le fichier original** comme sur le PC : HEVC,
-  DTS, TrueHD, sous-titres PGS… décodés par la box, sans rien demander au serveur. Position,
-  « vu » et reprise sont envoyés à Jellyfin (Direct Play), « Passer le générique » et
-  l'épisode suivant fonctionnent aussi.
-- **Télécommande pendant la lecture**, comme sur Netflix : OK = pause ; ← / → = −10 s / +30 s,
-  les appuis s'additionnent (3 fois → = +1:30) ; touche maintenue = la barre avance de plus en
-  plus vite. Pendant ce temps le film est en pause et une petite image montre l'endroit : OK lit à
-  cet endroit, Retour annule. ↓ = boutons (audio, sous-titres, options), ↑ = retour à la barre.
-- **Petites images de la barre** : ce sont les images « Trickplay » de Jellyfin. À activer sur le
-  serveur (Bibliothèques > Films / Séries > extraction des images Trickplay) ; il les fabrique
-  chaque nuit pour les nouveaux titres. Sans elles, seule l'heure s'affiche.
-- **Lecteur vidéo** : l'appli trouve seule celui qui marche et le retient pour chaque film ou série.
-  Pour en imposer un : Réglages > Lecteur vidéo.
-- **Mettre à jour** : le bouton apparaît en haut de l'accueil et dans Réglages quand le serveur
-  annonce une version plus récente (`/jellyplayer/tv.json`). La première fois, Android demande d'autoriser
-  JellyPlayer à installer des applis. L'appli se ferme à la fin : la rouvrir.
-- **Serveur sur un autre réseau** : la box doit pouvoir l'atteindre ; sinon il faut un relais
-  (un nginx sur le réseau de la box qui transmet à Jellyfin), à installer soi-même.
+**Installing**: the app is not on Google Play. Turn on the box's developer options (Settings → System →
+About → press "Build" 7 times), allow debugging, then from a PC: `adb connect <address of the box>` and
+`adb install JellyPlayer-TV.apk`.
 
-**Construire l'APK** (Java 17+ et le SDK Android) :
+**Building** (Java 17+ and the Android SDK):
 
 ```sh
 cd android-tv
 ./gradlew assembleRelease     # app/build/outputs/apk/release/app-release.apk
-./gradlew test                # tests du mapping des pistes
 ```
 
-**Publier chez soi** : `python scripts/publish_home.py --tv --notes "Nouveautés"`
-envoie `dist/JellyPlayer-TV.apk` sur le serveur qui sert `/jellyplayer/tv.json` et annonce la version à l'appli TV (« Mettre à jour »).
+An app you build is signed with your own key: Android will not update it with the releases from here.
 
-**Installer sur la box** : l'appli n'est pas sur Google Play. Activer les options pour
-développeurs de la box (Paramètres → Système → À propos → cliquer 7 fois sur « Build »),
-autoriser le débogage, puis depuis le PC : `adb connect <ip-de-la-box>` et
-`adb install app-release.apk`. Elle apparaît ensuite dans les applis de la box.
-
-## Développement
+## Development
 
 ```powershell
-.venv\Scripts\ruff check .     # lint
-.venv\Scripts\pytest -q        # tests (~30 s), --cov pour la couverture
+.venv\Scripts\ruff check .        # lint
+.venv\Scripts\pytest -q           # tests, --cov for the coverage
+node --test web/tests/*.test.js   # tests of the web version
 ```
 
-Les tests n'ont besoin ni du serveur ni de libmpv : faux client Jellyfin, faux mpv, Qt en
-mode `offscreen`, `respx` pour le client HTTP.
+The tests need neither a server nor libmpv: fake Jellyfin client, fake mpv, Qt `offscreen`.
 
 ```
 jellyplayer/
-  api.py        client HTTP Jellyfin (sans Qt)
-  player.py     libmpv : lecture, évènements, reporting
-  tracks.py     correspondance pistes mpv ↔ flux Jellyfin, choix VO / VF
-  segments.py   intro, récap et générique (segments ou chapitres)
-  config.py     configuration et réglages
-  cli.py        outil en ligne de commande
-  ui/           interface PySide6 (fenêtre, pages, lecteur, contrôles)
-web/            version web (iPhone, iPad), aussi l'interface de l'appli TV
-android-tv/     appli Android TV : lecteur natif
-tests/          tests pytest de l'appli PC et des scripts
-scripts/        libmpv, exécutable, icône, mise en ligne (publish_home.py)
+  api.py        Jellyfin HTTP client (no Qt)
+  player.py     libmpv: playback, events, reporting
+  tracks.py     mpv tracks ↔ Jellyfin streams, VO / VF choice
+  segments.py   opening, recap and credits (segments or chapters)
+  config.py     configuration and settings
+  update.py     updates of the Windows app
+  cli.py        command-line tool
+  ui/           PySide6 interface (window, pages, player, controls)
+web/            web version (iPhone, iPad), also the interface of the TV app
+android-tv/     Android TV app: native player
+tests/          pytest tests of the PC app and of the scripts
+scripts/        libmpv, build, icon, releases, sending the web version
 ```
 
-- Fonctionnement interne : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- Règles et conventions : [CONTRIBUTING.md](CONTRIBUTING.md)
-- Historique des versions : [CHANGELOG.md](CHANGELOG.md)
-- Rendre le dépôt public (et protéger `main`) : [docs/mise-en-public.md](docs/mise-en-public.md)
+- How it works inside: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Rules, conventions and releases: [CONTRIBUTING.md](CONTRIBUTING.md)
+- What changed: [CHANGELOG.md](CHANGELOG.md)
 
-GitHub Actions lance le lint et les tests à chaque push et pull request, puis construit
-l'exécutable sur `main`. Pousser un tag `vX.Y.Z` publie une release avec le zip.
+## License
 
-## Licence
-
-[MIT](LICENSE)
+JellyPlayer's own code is under the [MIT license](LICENSE). The released files also contain other
+projects, each under its own license, among which
+[mpv / libmpv](https://github.com/mpv-player/mpv) and FFmpeg (GPL),
+[Qt for Python](https://doc.qt.io/qtforpython/) (LGPL), [yt-dlp](https://github.com/yt-dlp/yt-dlp)
+(Unlicense), [libVLC](https://www.videolan.org/vlc/libvlc.html) (LGPL),
+[AndroidX Media3](https://github.com/androidx/media) (Apache 2.0) and
+[Jellyfin's FFmpeg module](https://github.com/jellyfin/jellyfin-androidx-media) (GPL-3).
+JellyPlayer is not affiliated with the Jellyfin project.

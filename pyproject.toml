@@ -1,7 +1,7 @@
 [project]
 name = "jellyplayer"
-version = "0.1.0"
-description = "Lecteur Jellyfin (Windows, Mac, Linux) qui lit tout en Direct Play via libmpv"
+version = "0.5.0"
+description = "Jellyfin player (Windows, Mac, Linux) that plays everything in Direct Play with libmpv"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

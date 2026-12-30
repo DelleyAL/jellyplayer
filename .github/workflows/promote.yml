@@ -1,0 +1,39 @@
+name: Make a beta stable
+
+# Actions > Make a beta stable > Run workflow. The files stay the ones that were tested as a beta.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Beta to promote, such as v0.5.146 (empty: the newest one)"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency: promote
+
+jobs:
+  promote:
+    name: Promote
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Choose the beta
+        run: |
+          [ -n "$TAG" ] || TAG=$(gh release list --exclude-drafts --limit 50 --json tagName,isPrerelease \
+            --jq 'map(select(.isPrerelease)) | max_by(.tagName | split(".")[2] | tonumber) | .tagName // empty')
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::No beta to promote"; exit 1; }
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "STABLE=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+      - name: Promote it, with everything new since the last stable version
+        run: |
+          python3 scripts/release.py notes "$STABLE" > notes.md
+          gh release edit "$TAG" --prerelease=false --latest --notes-file notes.md

@@ -1,43 +1,45 @@
 name: Bug
-description: Quelque chose ne marche pas
+description: Something does not work (English or French)
 labels: [bug]
 body:
   - type: textarea
     id: what
     attributes:
-      label: Ce qui se passe
-      description: Et ce qui devrait se passer à la place.
+      label: What happens
+      description: And what should happen instead.
     validations:
       required: true
   - type: dropdown
     id: apps
     attributes:
-      label: Applis
-      description: Où tu vois le problème. Dans le doute, laisser « Toutes ».
+      label: Apps
+      description: Where you see the problem. If in doubt, leave "All".
       options:
-        - Toutes (PC, téléphone et tablette, TV)
-        - PC seulement
-        - Téléphone et tablette seulement
-        - TV seulement
+        - All (PC, phone and tablet, TV)
+        - PC only
+        - Phone and tablet only
+        - TV only
       default: 0
   - type: textarea
     id: steps
     attributes:
-      label: Étapes pour reproduire
-      placeholder: "1. Ouvrir la fiche de …\n2. Lire …\n3. …"
+      label: Steps to reproduce
+      placeholder: "1. Open the page of …\n2. Play …\n3. …"
   - type: input
     id: media
     attributes:
-      label: Fichier concerné
-      description: Conteneur, codecs vidéo / audio / sous-titres (visibles dans la fiche ou `cli play`).
+      label: File
+      description: Container, video / audio / subtitle codecs (shown on the title's page).
   - type: textarea
     id: log
     attributes:
-      label: Journal
-      description: Sur PC, extrait de %LOCALAPPDATA%\JellyPlayer\logs\jellyplayer.log (aucun token n'y est écrit).
+      label: Log
+      description: >-
+        On PC, an extract of %LOCALAPPDATA%\JellyPlayer\logs\jellyplayer.log (no token in it, but it
+        can contain the address of your server; issues are public).
       render: text
   - type: input
     id: version
     attributes:
       label: Version
-      description: Version de l'appli (Réglages sur la TV), version du serveur Jellyfin.
+      description: Version of the app (in its settings), version of the Jellyfin server.

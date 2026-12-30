@@ -5,12 +5,14 @@ from __future__ import annotations
 import logging
 import os
 import sys
+import threading
 from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from jellyplayer import config, paths
+from jellyplayer import config, paths, update
 from jellyplayer.ui import theme, workers
 from jellyplayer.ui.main_window import MainWindow
 
@@ -52,9 +54,14 @@ def prepare_platform() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    argv = argv if argv is not None else sys.argv
     setup_logging()
+    if update.supported():
+        if len(argv) == 3 and argv[1] == update.INSTALL_FLAG:
+            return update.run_installer(Path(argv[2]))
+        threading.Thread(target=update.clean, daemon=True).start()
     prepare_platform()
-    app = QApplication(argv if argv is not None else sys.argv)
+    app = QApplication(argv)
     app.setApplicationName(config.APP_NAME)
     app.setApplicationDisplayName(config.APP_NAME)
     if paths.icon_path().exists():

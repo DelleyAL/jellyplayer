@@ -13,8 +13,10 @@ android {
         applicationId = "ch.jellyplayer.tv"
         minSdk = 24
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.4.2"
+        // Releases: -PappVersion=0.5.146 (scripts/release.py), the last number is the build.
+        val appVersion = providers.gradleProperty("appVersion").getOrElse("0.0.1")
+        versionCode = appVersion.substringAfterLast(".").toInt()
+        versionName = appVersion
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86_64") }
     }
 
@@ -26,7 +28,8 @@ android {
         }
         release {
             isMinifyEnabled = false
-            // Signed with the debug key so the APK installs as is (personal sideload).
+            // Signed with the debug key so the APK installs as is. The releases use the owner's one
+            // (secret of the repository): Android refuses an update signed by another key.
             signingConfig = signingConfigs.getByName("debug")
         }
     }

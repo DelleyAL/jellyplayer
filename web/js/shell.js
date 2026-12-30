@@ -59,7 +59,7 @@ export function shell() {
     tab("search", "Recherche"),
   );
   document.body.replaceChildren(nav, h("main#page"), h("div.status-blur"), tabs);
-  findUpdate(store.serverUrl).then((u) => {
+  findUpdate().then((u) => {
     if (u) nav.querySelector(".surprise").before(h("button.nav.update-pill", { on: { click: () => offerUpdate(u) } }, "⬇ Mettre à jour"));
   });
   const c = app.client;

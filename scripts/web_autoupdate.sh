@@ -1,9 +1,9 @@
 #!/bin/sh
 # Runs on the Jellyfin server, every 5 minutes (systemd timer): when main changed on GitHub,
-# puts web/ in the site, as `publish_home.py --web` does. Setup: docs/mise-a-jour-auto.md.
+# puts web/ in the site, as `publish_home.py` does. Setup: docs/phone-auto-update.md.
 set -eu
 
-REPO="${JELLYPLAYER_REPO:-$HOME/.cache/jellyplayer/repo.git}"  # bare clone, read-only key
+REPO="${JELLYPLAYER_REPO:-$HOME/.cache/jellyplayer/repo.git}"  # bare clone
 APP="${JELLYPLAYER_APP:?JELLYPLAYER_APP: folder served by nginx}"
 FILES="index.html manifest.webmanifest css js icons"           # the app, without its tests
 

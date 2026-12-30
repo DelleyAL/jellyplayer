@@ -5,7 +5,7 @@ import httpx
 import pytest
 import respx
 
-from jellyplayer import api
+from jellyplayer import __version__, api
 
 BASE = "http://jellyfin.test"
 
@@ -20,14 +20,15 @@ def client() -> api.JellyfinClient:
 def test_auth_header_with_token(client: api.JellyfinClient) -> None:
     assert client.auth_header() == (
         'MediaBrowser Client="JellyPlayer", Device="PC", DeviceId="dev-1", '
-        'Version="0.1.0", Token="tok"'
+        f'Version="{__version__}", Token="tok"'
     )
 
 
 def test_auth_header_without_token() -> None:
     c = api.JellyfinClient(BASE, device_id="dev-1", device_name='P"C')
     assert c.auth_header() == (
-        'MediaBrowser Client="JellyPlayer", Device="PC", DeviceId="dev-1", Version="0.1.0"'
+        'MediaBrowser Client="JellyPlayer", Device="PC", DeviceId="dev-1", '
+        f'Version="{__version__}"'
     )
 
 
