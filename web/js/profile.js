@@ -84,3 +84,13 @@ export function playMethod(source) {
   );
   return videoEncoded ? "Transcode" : "DirectStream";
 }
+
+/** Jellyfin Index of the audio a plain <video> plays from the original file: the track
+ *  flagged default, else the first one; null without audio. Not the source's
+ *  DefaultAudioStreamIndex: the server sets it to the track asked for in PlaybackInfo
+ *  (or to the account's language), which the file itself does not play. */
+export function fileAudioIndex(streams) {
+  const audio = (streams || []).filter((s) => s.Type === "Audio" && !s.IsExternal).sort((a, b) => a.Index - b.Index);
+  const chosen = audio.find((s) => s.IsDefault) || audio[0];
+  return chosen ? chosen.Index : null;
+}
