@@ -85,6 +85,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   de piste audio.
 
 ### Corrigé
+- Téléphone : à l'épisode suivant (et en lançant un titre), la langue affichée est toujours celle
+  entendue. Le serveur ignorait la piste demandée, car l'appli ne précisait pas le fichier : le
+  menu disait « Japonais » et le son était en anglais.
+- PC, téléphone et TV : une langue audio choisie à la main (fiche ou lecteur) est gardée pour les
+  épisodes suivants, avant le réglage VF / VO. Si un épisode ne l'a pas, le réglage décide et le menu
+  montre la piste réellement lue.
 - Téléphone : la langue audio choisie sur la fiche (par exemple le japonais) est bien celle
   entendue, plus seulement celle affichée dans le menu : la piste du fichier est comparée à celle
   que le navigateur lit, et non à celle que renvoie le serveur. Si elle reste illisible, un message

@@ -85,6 +85,10 @@ sa fenêtre (`MainWindow._end_session`), puis en ouvre une autre. La version web
   (global). Jellyfin numérote les sous-titres **externes en premier** : pour une piste
   intégrée, `Index = ff-index + nombre de flux externes` (vérifié sur le type ; sinon
   correspondance par rang). Voir `tracks.py` et `tests/test_tracks.py`.
+- Langue choisie à la main : `PlayRequest.audio_like` garde la piste choisie (fiche, menu ou touche
+  `#` de mpv, si ce n'est pas le choix automatique) et passe à l'épisode suivant, où
+  `same_language_audio` cherche la même langue avant d'appliquer VF / VO. Sur le web et la TV, c'est
+  `audioLike` (`web/js/player.js`) ; le lecteur natif rend la piste choisie par `jellyNativeDone`.
 - Sous-titres externes : `/Videos/{id}/{source}/Subtitles/{index}/Stream.{srt|ass|…}`,
   chargés par `sub-add` et retrouvés par leur nom de fichier (`external-filename`).
 - Changer de piste **audio** oblige mpv à relire le fichier depuis la position courante
@@ -134,7 +138,7 @@ Des modules JavaScript chargés tels quels par le navigateur, à partir de `web/
 | `state.js` | ce que les pages partagent : réglages gardés sur l'appareil, client, page en cours |
 | `shell.js` | barre du haut, barre du bas (téléphone), « Médias » |
 | `login.js`, `home.js`, `hero.js`, `grids.js`, `details.js`, `settings.js` | les pages |
-| `player.js`, `profile.js` | lecture, et ce que le navigateur sait lire ; une autre piste audio que celle que le navigateur lit dans le fichier (la piste par défaut, sinon la première : `fileAudioIndex`, pas `DefaultAudioStreamIndex`, que le serveur aligne sur la piste demandée) passe par le flux du serveur (son converti, vidéo copiée) |
+| `player.js`, `profile.js` | lecture, et ce que le navigateur sait lire ; une autre piste audio que celle que le navigateur lit dans le fichier (la piste par défaut, sinon la première : `fileAudioIndex`, pas `DefaultAudioStreamIndex`, que le serveur aligne sur la piste demandée) passe par le flux du serveur (son converti, vidéo copiée). `PlaybackInfo` reçoit toujours `MediaSourceId`, sinon le serveur ignore les pistes demandées ; le menu montre la piste réellement envoyée (`playedAudioIndex`) |
 | `actions.js` | lire un titre, menu rapide d'une affiche, « Surprends-moi » |
 | `ui.js` | affiches, rangées, menus, messages |
 | `nav.js` | télécommande et clavier : curseur et défilement |
