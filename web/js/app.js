@@ -1,6 +1,6 @@
 // JellyPlayer web: the same app as on the PC, for iPhone, iPad and the TV box.
 // Starts the app and shows the page of the address (hash routes): #/home, #/library/<id>,
-// #/item/<id>, #/genre/<name>, #/person/<id>, #/favorites, #/search, #/settings, #/play/<id>.
+// #/item/<id>, #/genre/<name>, #/person/<id>, #/favorites, #/search, #/requests, #/discover/<category>, #/request/<movie|tv>/<id>, #/settings, #/play/<id>.
 // One module per page; what they share is in state.js.
 
 import { renderItem } from "./details.js";
@@ -11,6 +11,7 @@ import { alreadyChosen, refreshMe, renderLogin, showProfiles } from "./login.js"
 import { installNav } from "./nav.js";
 import { isIOS, native, playItem } from "./player.js";
 import { several } from "./profiles.js";
+import { findSeerr, renderDiscover, renderRequest, renderRequests } from "./requests.js";
 import { renderSettings } from "./settings.js";
 import { markNav, onError, renderLibraries, shell } from "./shell.js";
 import { app, focusFirst, go, makeClient, page, session, setTint, store } from "./state.js";
@@ -71,6 +72,9 @@ async function route() {
     else if (name === "person") await renderPerson(arg);
     else if (name === "favorites") renderFavorites();
     else if (name === "search") renderSearch();
+    else if (name === "requests") await renderRequests();
+    else if (name === "discover") await renderDiscover(arg);
+    else if (name === "request") await renderRequest(arg);
     else if (name === "settings") renderSettings();
     else if (name === "play") await renderPlay(arg);
     else await renderHome();
@@ -94,6 +98,12 @@ function start() {
   window.onpopstate = route;
   if (!location.hash || location.hash === "#/") history.replaceState(null, "", "#/home");
   route();
+  const c = app.client;
+  findSeerr().then((found) => {
+    if (!found || c !== app.client || app.stopPlayback) return; // the next start shows it
+    shell();
+    route();
+  });
 }
 
 if (native()) {

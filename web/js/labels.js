@@ -191,19 +191,25 @@ export const HOME_ROWS = [
   ["nextup", "À suivre"],
   ["media", "Mes médias"],
   ["favorites", "Ma liste"],
+  ["requests", "Demandes récentes"], // only with Seerr
   ["latest", "Ajouts récents (films, séries)"],
   ["because", "Parce que vous avez regardé…"],
   ["genres", "Genres au hasard"],
 ];
 
-/** Saved order and choices [{id, on}] completed with the rows added since. */
+/** Saved order and choices [{id, on}], completed with the rows added since: each one after the
+ *  row it follows by default. */
 export function homeRows(saved) {
   const known = new Map(HOME_ROWS);
   const rows = (Array.isArray(saved) ? saved : [])
     .filter((r) => r && known.has(r.id))
     .filter((r, i, all) => all.findIndex((x) => x.id === r.id) === i)
     .map((r) => ({ id: r.id, on: r.on !== false }));
-  for (const [id] of HOME_ROWS) if (!rows.some((r) => r.id === id)) rows.push({ id, on: true });
+  HOME_ROWS.forEach(([id], i) => {
+    if (rows.some((r) => r.id === id)) return;
+    const before = i ? rows.findIndex((r) => r.id === HOME_ROWS[i - 1][0]) : -1;
+    rows.splice(before + 1, 0, { id, on: true });
+  });
   return rows.map((r) => ({ ...r, label: known.get(r.id) }));
 }
 

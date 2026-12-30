@@ -6,6 +6,7 @@ import { homeRows } from "./labels.js";
 import { avatar, changeProfile, connectTV } from "./login.js";
 import { native } from "./player.js";
 import { several } from "./profiles.js";
+import { homeRequests } from "./requests.js";
 import { ICONS, onError, videoViews } from "./shell.js";
 import { app, focusFirst, go, page, save, session, store } from "./state.js";
 import { choose, h, row, setTitle } from "./ui.js";
@@ -127,6 +128,7 @@ export async function renderHome() {
   });
   slots.resume?.append(row("Reprendre la lecture", "thumb", ctx, c.resumeItems(), { context: "resume" }));
   slots.nextup?.append(row("À suivre", "thumb", ctx, c.nextUp()));
+  if (slots.requests) homeRequests(slots.requests).catch(() => {}); // Seerr may be off
   slots.favorites?.append(
     row(
       "Ma liste",

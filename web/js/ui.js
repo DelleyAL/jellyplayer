@@ -163,8 +163,9 @@ export function card(item, kind, ctx, context = "default") {
   return el;
 }
 
-/** A titled horizontal row; `load` is a promise of items (row removed when empty). */
-export function row(title, kind, ctx, load, { more, context } = {}) {
+/** A titled horizontal row; `load` is a promise of items (row removed when empty).
+ *  `make`: another card than card(). */
+export function row(title, kind, ctx, load, { more, context, make = (it) => card(it, kind, ctx, context) } = {}) {
   const track = h("div.row-track", h("div.loading", "Chargement…"));
   const tv = document.body.classList.contains("tv");
   // TV: the row has its final height at once, so that nothing moves under the remote.
@@ -181,7 +182,7 @@ export function row(title, kind, ctx, load, { more, context } = {}) {
   Promise.resolve(load)
     .then((items) => {
       if (!items || !items.length) return el.remove();
-      track.replaceChildren(...items.map((it) => card(it, kind, ctx, context)));
+      track.replaceChildren(...items.map((it) => make(it)));
       if (all) all.disabled = false;
       if (tv) loadWhenNear(el, [...track.querySelectorAll("img")]);
     })

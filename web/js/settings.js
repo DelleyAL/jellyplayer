@@ -1,10 +1,12 @@
 // Settings page.
 
 import { homeRows } from "./labels.js";
+import { canRequest, seerrSettings } from "./requests.js";
 import { changeProfile, connectTV, renderLogin, signOut } from "./login.js";
 import { native } from "./player.js";
 import { several } from "./profiles.js";
 import { app, page, save, store } from "./state.js";
+import { shell } from "./shell.js";
 import { h, setTitle } from "./ui.js";
 import { findUpdate, offerUpdate } from "./update.js";
 
@@ -30,7 +32,7 @@ export function renderSettings() {
       },
     }, label);
   const videoModes = native()?.videoModes ? JSON.parse(native().videoModes()) : [];
-  const rows = homeRows(store.prefs.home);
+  const rows = homeRows(store.prefs.home).filter((r) => r.id !== "requests" || canRequest());
   const saveRows = (focus) => {
     store.prefs.home = rows.map(({ id, on }) => ({ id, on }));
     redraw(focus);
@@ -69,6 +71,10 @@ export function renderSettings() {
       h("h3", "Page d'accueil"),
       h("p.meta.small", "Choisis les rangées affichées et leur ordre."),
       homeEditor,
+      seerrSettings(() => {
+        shell(); // the « Demandes » tab comes or goes
+        app.route();
+      }),
       h("h3", "Profils"),
       h("p.meta", `${store.userName || ""} sur ${store.serverUrl}`),
       h("p.meta.small", "Un profil par personne : chacun a ses reprises, ses épisodes vus et sa liste."),

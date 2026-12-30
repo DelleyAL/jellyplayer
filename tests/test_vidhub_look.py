@@ -65,6 +65,10 @@ def test_home_rows_keep_the_saved_order() -> None:
     rows = labels.home_rows([{"id": "genres"}, {"id": "gone"}, {"id": "resume", "on": False}])
     assert rows[:2] == [("genres", True), ("resume", False)]
     assert len(rows) == len(labels.HOME_ROWS)
+    # a row added since comes after the one it follows by default, not at the end
+    old = [{"id": r} for r, _ in reversed(labels.HOME_ROWS) if r != "requests"]
+    ids = [r for r, _ in labels.home_rows(old)]
+    assert ids.index("requests") == ids.index("favorites") + 1
 
 
 def test_settings_save_the_home_rows(qapp, cfg_path: Path) -> None:  # noqa: F811

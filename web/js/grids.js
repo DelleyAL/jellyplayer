@@ -1,6 +1,7 @@
 // Grids of posters: library, genre, person, « Ma liste », search.
 
 import { cardCtx } from "./actions.js";
+import { requestResults } from "./requests.js";
 import { onError } from "./shell.js";
 import { app, page, save, store } from "./state.js";
 import { card, choose, h, row, setTitle } from "./ui.js";
@@ -188,6 +189,8 @@ export function renderSearch() {
       if (mine !== round) return;
       const rows = GROUPS.map(([label, , kind], n) => (found[n].length ? row(label, kind, { ...ctx, open }, found[n]) : null)).filter(Boolean);
       results.replaceChildren(...(rows.length ? rows : [h("div.status", `Aucun résultat pour « ${q} ».`)]));
+      const more = await requestResults(q).catch(() => null); // Seerr is slower, and may be off
+      if (more && mine === round) results.append(more);
     } catch (e) {
       if (mine === round) onError(e);
     }

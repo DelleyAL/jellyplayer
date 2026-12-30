@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 
 Item = dict[str, Any]
 DISK_LIMIT = 500 * 1024**2
+TMDB = "Tmdb"  # image type of the pictures of Seerr: `item_id` is their path there
 _UNSAFE = re.compile(r"[^A-Za-z0-9_-]")
 
 
@@ -55,6 +56,10 @@ def _tag(item: Item, image_type: str) -> str | None:
 
 def poster_ref(item: Item, max_height: int) -> ImageRef | None:
     """2:3 poster: the item's own Primary, or its series' poster for episodes/seasons."""
+    if item.get("Type") == "Request":
+        path = item.get("Poster")
+        width = 342 if max_height <= 513 else 500  # two of the sizes of TMDB
+        return ImageRef(path, TMDB, "", max_width=width) if path else None
     own = _tag(item, "Primary")
     series_tag = item.get("SeriesPrimaryImageTag")
     if item.get("Type") == "Episode" and item.get("SeriesId") and series_tag:

@@ -194,6 +194,11 @@ class JellyfinClient:
         """The account signed in: name, picture, rights."""
         return self._request("GET", "/Users/Me").json()
 
+    def approve_code(self, code: str) -> None:
+        """Lets the device or service showing `code` in as this person (Quick Connect)."""
+        self._request("POST", "/QuickConnect/Authorize",
+                      params={"code": code, "userId": self._require_user()})
+
     def logout(self) -> None:
         self._request("POST", "/Sessions/Logout")
         self.token = None

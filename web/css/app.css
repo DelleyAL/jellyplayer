@@ -154,6 +154,7 @@ input.search { margin: 0 var(--pad) 16px; width: calc(100% - 2 * var(--pad)); fo
 .card:hover { border: none; }
 .card-poster { width: 150px; }
 .card-thumb { width: 280px; }
+.card-tile { width: 240px; }
 .card-person { width: 110px; align-items: center; text-align: center; }
 .art {
   position: relative; overflow: hidden; border-radius: 14px; background: rgba(0,0,0,.24);
@@ -161,7 +162,7 @@ input.search { margin: 0 var(--pad) 16px; width: calc(100% - 2 * var(--pad)); fo
 }
 /* width: older Android WebViews (seen on 91) collapse a flex item that only has a ratio. */
 .art-poster { width: 100%; aspect-ratio: 2 / 3; }
-.art-thumb { width: 100%; aspect-ratio: 16 / 9; }
+.art-thumb, .art-tile { width: 100%; aspect-ratio: 16 / 9; }
 .art-person, body.ios .art-person { border-radius: 50%; }
 .art-person { width: 110px; height: 110px; }
 .card:hover .art, .card:focus-visible .art { transform: scale(1.04); box-shadow: 0 0 0 2px rgba(255,255,255,.8); }
@@ -411,7 +412,7 @@ body.ios .tabbar.mini .tab-item.keep {
   background: var(--glass); border-color: var(--glass-edge); box-shadow: 0 6px 20px rgba(0,0,0,.35);
   backdrop-filter: saturate(170%) blur(22px); -webkit-backdrop-filter: saturate(170%) blur(22px);
 }
-body.ios .tabbar.mini .tab-item > span:last-child { display: none; }
+body.ios .tabbar.mini .tab-item > span:not(.tab-icon, .waiting-count) { display: none; }
 body.ios #page { padding-bottom: calc(104px + env(safe-area-inset-bottom)); min-height: 100vh; }
 body.ios #page > * { animation: none; }
 
@@ -471,6 +472,7 @@ body.ios .settings h3 { color: var(--muted); font-size: 13px; text-transform: up
   body.ios .row-track { gap: 10px; padding: 4px var(--pad) 8px; }
   body.ios .card-poster { width: 112px; }
   body.ios .card-thumb { width: 260px; }
+  body.ios .card-tile { width: 180px; }
   body.ios .card-person { width: 84px; }
   body.ios .art-person { width: 84px; height: 84px; }
   body.ios .card-person .card-title, body.ios .card-person .card-sub { max-width: 84px; }
@@ -689,7 +691,7 @@ body.tv .rating { font-size: 16px; }
 @supports not (aspect-ratio: 1 / 1) {
   .art-poster { height: 0; padding-top: 150%; }
   .details-poster { height: 345px; padding-top: 0; }
-  .art-thumb, .library-art { height: 0; padding-top: 56.25%; }
+  .art-thumb, .art-tile, .library-art { height: 0; padding-top: 56.25%; }
 }
 @supports not (inset: 0) {
   .art img, .placeholder, .hero-bg img, .hero-shade, .details-bg img, .details-poster img, .library-art img,
@@ -709,3 +711,54 @@ body.ios .explore .chips { justify-content: flex-start; }
 body:not(.ios) .hero-bg { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
 body.tv::-webkit-scrollbar, .tv ::-webkit-scrollbar { display: none; }
 html { scrollbar-width: thin; }
+
+/* one more tab: smaller names, so that none is cut */
+body.ios .tabbar.six .tab-item { font-size: 9.5px; letter-spacing: -.02em; }
+
+/* -- « Demandes » (Seerr) ------------------------------------------------------------------ */
+.req-state { display: inline-block; padding: 3px 9px; border-radius: 999px; background: #565d63; color: #fff; font-size: 12px; font-weight: 700; line-height: 1.4; }
+.req-state.available { background: #23804a; }
+.req-state.download, .req-state.accepted { background: #0b6f9c; }
+.req-state.pending, .req-state.partial { background: #8a5a10; }
+.req-state.declined { background: #a33a3a; }
+.art .req-state { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); }
+.req-line { margin: 8px 0; }
+.season-list { display: grid; gap: 8px; max-width: 520px; margin: 14px 0; }
+.season { display: flex; align-items: center; gap: 10px; text-align: left; }
+.season small { color: var(--muted); flex: 1; }
+.season-check { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; border: 2px solid var(--border); color: transparent; font-size: 14px; font-weight: 700; }
+.season.on .season-check { background: #fff; border-color: #fff; color: #111; }
+.season:disabled { opacity: 1; background: none; }
+.season:disabled .season-check { visibility: hidden; }
+/* number of requests to decide, on the tab */
+.waiting-count { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; margin-left: 7px; border-radius: 10px; background: #d9363e; color: #fff; font-size: 12px; font-weight: 700; }
+body.ios .tab-item .waiting-count { position: absolute; top: 4px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; margin: 0; font-size: 11px; }
+.waiting { padding: 0 var(--pad) 8px; display: grid; gap: 10px; max-width: 900px; }
+.waiting h2 { font-size: 20px; }
+.answer { display: grid; gap: 8px; margin: 4px 0 16px; max-width: 420px; }
+.answer .decision-buttons button { flex: 1; }
+.decision { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 10px 14px 10px 10px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border); }
+.decision-title { display: flex; align-items: center; gap: 14px; flex: 1 1 240px; min-width: 0; padding: 0; background: none; border: none; text-align: left; }
+.decision-art { position: relative; flex: none; width: 54px; height: 81px; border-radius: 8px; overflow: hidden; background: var(--surface-2); }
+.decision-art img { width: 100%; height: 100%; object-fit: cover; }
+.decision-text { display: grid; gap: 2px; min-width: 0; }
+.decision-text strong { font-size: 16px; }
+.decision-text span { color: var(--muted); font-size: 13px; }
+.decision-buttons { display: flex; gap: 8px; }
+@media (max-width: 560px) { .decision-buttons { flex: 1 1 100%; } .decision-buttons button { flex: 1; } }
+/* home page: ✓ and ✕ on the poster of a request that waits, under « En attente » */
+.quick { position: relative; flex: none; }
+.quick .card:hover .art, .quick .card:focus-visible .art { transform: none; } /* the buttons do not grow */
+.quick .art .req-state { bottom: 52px; }
+.quick-buttons { position: absolute; top: 0; left: 0; right: 0; aspect-ratio: 2 / 3; display: flex; align-items: flex-end; gap: 6px; padding: 6px; pointer-events: none; }
+.quick-buttons button { flex: 1; height: 40px; padding: 0; font-size: 17px; font-weight: 700; line-height: 1; color: #fff; pointer-events: auto; }
+.quick-yes { background: #23804a; border-color: #2f9a5b; }
+.quick-no { background: rgba(20,21,22,.86); }
+/* genres, studios, networks: the name or the logo is on the picture */
+.art-tile { background: var(--surface-2); border: 1px solid var(--border); }
+.art-tile span { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: grid; place-items: center; padding: 8px 12px; color: #fff; text-align: center; font-size: 19px; font-weight: 700; line-height: 1.15; }
+.art-tile img ~ span { background: rgba(0,0,0,.55); }
+.art-tile.logo img { object-fit: contain; padding: 14% 16%; }
+.grid.tiles, body.ios .grid.tiles { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; }
+@media (min-width: 701px) { .grid.tiles, body.ios .grid.tiles { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); } }
+body.tv .grid.tiles { gap: 26px 22px; }

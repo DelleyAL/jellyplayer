@@ -21,6 +21,8 @@ from PySide6.QtWidgets import (
 
 from jellyplayer.api import JellyfinError
 from jellyplayer.ui.cards import POSTER, CardView, ItemsModel
+from jellyplayer.ui.request_cards import missing_cards
+from jellyplayer.ui.sections import Section
 
 Item = dict[str, Any]
 PAGE_SIZE = 120
@@ -135,6 +137,16 @@ class GridPage(QWidget):
         self.view.near_end.connect(self._fetch_more)
         layout.addWidget(self.view, 1)
 
+        seerr = session.seerr
+        if search_term and seerr is not None:
+            self.missing = Section(session, "Pas dans ta médiathèque", POSTER, hide_when_empty=True)
+            self.missing.hide()
+            self.missing.item_activated.connect(self.item_activated)
+            layout.addWidget(self.missing)
+            session.run(lambda: missing_cards(seerr, search_term), self.missing.set_items,
+                        lambda _e: None, owner=self.missing)
+            layout.addStretch(0)  # under the row when the library has nothing
+
         self._filter_timer = QTimer(self)
         self._filter_timer.setSingleShot(True)
         self._filter_timer.setInterval(300)
@@ -212,6 +224,7 @@ class GridPage(QWidget):
         self.model.append_items(items)
         n = self._total
         self.count_label.setText(f"{n} élément{'s' if n > 1 else ''}")
+        self.view.setVisible(self.search_term is None or self.model.rowCount() > 0)
         if self.model.rowCount() == 0:
             self._set_status("Aucun résultat." if self._query(0)["search_term"] else "Vide.")
         else:

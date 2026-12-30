@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from jellyplayer import tracks
+from jellyplayer import catalogue, seerr, tracks
 from jellyplayer.ui import labels
 
 NODE = shutil.which("node")
@@ -273,6 +273,43 @@ def test_home_rows_are_the_same() -> None:
         assert labels.home_rows(rows) == [(r["id"], r["on"]) for r in web], rows
 
 
+def test_states_of_the_requests_are_the_same() -> None:
+    rng = random.Random(8)
+    status = [None, 1, 2, 3, 4, 5, 6, 7]
+
+    def request() -> dict[str, Any]:
+        out: dict[str, Any] = {"status": rng.choice([1, 2, 3, 4, 5]),
+                               "seasons": [{"seasonNumber": rng.randrange(5)}
+                                           for _ in range(rng.randrange(4))]}
+        maybe(rng, out, "requestedBy", [None, {}, {"displayName": "Léa"}, {"username": "sam"},
+                                        {"displayName": "", "username": "sam"}])
+        return out
+
+    titles = []
+    for _ in range(CASES):
+        info: dict[str, Any] = {"status": rng.choice(status)}
+        maybe(rng, info, "requests", [None, [], [request() for _ in range(3)], [request()]])
+        maybe(rng, info, "downloadStatus", [None, [], [
+            {"size": rng.choice([0, 200, 1000]), "sizeLeft": rng.randrange(200)}
+            for _ in range(rng.randrange(4))]])
+        maybe(rng, info, "seasons", [None, [{"seasonNumber": rng.randrange(5),
+                                            "status": rng.choice(status)} for _ in range(3)]])
+        title: dict[str, Any] = {"seasons": [{"seasonNumber": n, "episodeCount": n * 3}
+                                             for n in range(5)]}
+        maybe(rng, title, "mediaInfo", [None, info])
+        titles.append(title)
+    infos = [t.get("mediaInfo") for t in titles]
+    assert [seerr.state_of(i) for i in infos] == js([("stateOf", [i]) for i in infos])
+    assert [seerr.seasons_of(t) for t in titles] == js([("seasonsOf", [t]) for t in titles])
+    requests = [r for i in infos if i for r in i.get("requests") or []]
+    kinds = [rng.choice(["movie", "tv"]) for _ in requests]
+    pairs = list(zip(requests, kinds, strict=True))
+    assert [seerr.asked_by(r) for r in requests] == js([("askedBy", [r]) for r in requests])
+    assert [seerr.asked_for(r, k) for r, k in pairs] == js([("askedFor", [r, k]) for r, k in pairs])
+    rights = [{"permissions": n} for n in range(64)] + [{}]
+    assert [seerr.decides(m) for m in rights] == js([("decides", [m]) for m in rights])
+
+
 @pytest.mark.parametrize("pref", ["vf", "vo"])
 def test_commentary_is_never_chosen_when_the_film_has_another_track(pref: str) -> None:
     def audio(index: int, title: str, **extra: Any) -> dict[str, Any]:
@@ -286,3 +323,23 @@ def test_commentary_is_never_chosen_when_the_film_has_another_track(pref: str) -
     english = [{"Index": 0, "Type": "Audio", "Language": "eng"}, *streams[2:]]
     assert tracks.choose_streams(english, pref) == (0, 4)
     assert js([("chooseStreams", [english, pref])]) == [[0, 4]]
+
+
+def test_categories_are_the_same() -> None:
+    names = ["ROWS", "STUDIOS", "NETWORKS"]
+    lists = json.loads(json.dumps([getattr(catalogue, n) for n in names]))
+    assert lists == js([("catalogue", [n]) for n in names])
+    keys = [key for key, _ in catalogue.ROWS]
+    assert [seerr.is_tiles(k) for k in keys] == js([("isTiles", [k]) for k in keys])
+    genres = [{"id": 1, "name": "A", "backdrops": ["/1", "/2"]}, {"id": 2, "name": "B"},
+              {"id": 3, "name": "C", "backdrops": ["/1", "/2"]},
+              {"id": 4, "name": "D", "backdrops": ["/1"]}]
+    for key in ("genreslider/movie", "genreslider/tv"):
+        assert [seerr.genre_tiles(key, genres)] == js([("genreTiles", [key, genres])])
+    for key in ("studios", "networks"):
+        assert [seerr.company_tiles(key)] == js([("companyTiles", [key])])
+    answers = [{}, {"genre": {"name": "Drame"}}, {"studio": {"name": "Pixar"}},
+               {"network": {"name": "HBO"}}, {"genre": None, "studio": None}]
+    pairs = [(a, k) for a in answers for k in ("movies/genre/1", "tv/genre/1")]
+    names = [seerr.category_name(a, k) for a, k in pairs]
+    assert names == js([("categoryName", [a, k]) for a, k in pairs])

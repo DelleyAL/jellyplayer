@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import copy
+import json
 import threading
 from typing import Any
+
+import httpx
 
 from jellyplayer.api import AuthError, PlaybackInfo
 
@@ -346,3 +349,125 @@ class FakeClient:
 
     def report_stopped(self, *a: Any, **kw: Any) -> None:
         self._log("report_stopped", a, kw)
+
+
+class FakeSeerr:
+    """Answers like Seerr (`httpx.MockTransport`): u1 is its administrator, u2 (Léa) may only
+    ask. One film of hers waits for a decision."""
+
+    def __init__(self) -> None:
+        self.users = {
+            "u1": {"id": 1, "displayName": "Sam", "permissions": 2, "jellyfinUserId": "u1"},
+            "u2": {"id": 2, "displayName": "Léa", "permissions": 32, "jellyfinUserId": "u2"},
+        }
+        self.sessions: dict[str, str] = {}
+        self.sign_ins = 0
+        self.approved = ""
+        self.urls: list[str] = []
+        self.sent: list[Any] = []
+        self.next_answer: httpx.Response | None = None
+        self.titles = {
+            ("movie", 7): {"id": 7, "title": "Film 7", "releaseDate": "2024-05-01"},
+            ("movie", 8): {"id": 8, "title": "Film 8", "releaseDate": "2025-05-01"},
+            ("tv", 3): {"id": 3, "name": "Série 3", "firstAirDate": "2023-01-01",
+                        "seasons": [{"seasonNumber": n, "episodeCount": 8} for n in range(4)]},
+        }
+        self.requests: list[dict[str, Any]] = []
+        self._add("u2", {"mediaType": "movie", "mediaId": 7})
+
+    def jellyfin(self, user_id: str) -> FakeClient:
+        client = FakeClient(user_id=user_id)
+        client.approve_code = lambda _code: setattr(self, "approved", user_id)  # type: ignore
+        return client
+
+    def _add(self, user: str, body: dict[str, Any]) -> None:
+        self.requests.append({
+            "id": len(self.requests) + 1, "type": body["mediaType"],
+            "status": 2 if user == "u1" else 1, "requestedBy": self.users[user],
+            "seasons": [{"seasonNumber": n} for n in body.get("seasons", [])],
+            "media": {"tmdbId": body["mediaId"], "mediaType": body["mediaType"]},
+        })
+
+    def _title(self, kind: str, tmdb_id: int) -> dict[str, Any]:
+        mine = [r for r in self.requests
+                if (r["type"], r["media"]["tmdbId"]) == (kind, tmdb_id)]
+        title = {**self.titles[kind, tmdb_id], "mediaType": kind}
+        if mine:
+            title["mediaInfo"] = {"status": {1: 2, 2: 3, 3: 1}[mine[-1]["status"]],
+                                  "requests": mine}
+        return title
+
+    def _category(self, path: str, page: int) -> dict[str, Any]:
+        """Two pages, the second one starting with the last title of the first one."""
+        titles = [self._title(*key) for key in self.titles]
+        only = {"movies": "movie", "tv": "tv"}.get(path.split("/")[2])
+        found = [t for t in titles if only in (None, t["mediaType"])]
+        more = {"id": 100, "mediaType": only or "tv", "name": "Encore", "title": "Encore"}
+        answer = {"page": page, "totalPages": 2,
+                  "results": found if page == 1 else [found[-1], more]}
+        if "/genre/" in path:
+            answer["genre"] = {"id": 28, "name": "Action"}
+        return answer
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        self.urls.append(str(request.url))
+        path = request.url.path.removeprefix("/api/v1")
+        params = dict(request.url.params)
+        body = json.loads(request.content) if request.content else {}
+        if path.endswith("/initiate"):
+            return httpx.Response(200, json={"code": "123456", "secret": "s"})
+        cookie = request.headers.get("Cookie", "").removeprefix("connect.sid=")
+        if path.endswith("/authenticate"):
+            assert body == {"secret": "s"}
+            self.sign_ins += 1
+            sid = cookie if cookie in self.sessions else f"s{self.sign_ins}"
+            self.sessions[sid] = self.approved  # as Seerr does: an open session changes hands
+            return httpx.Response(200, json=self.users[self.approved],
+                                  headers={"Set-Cookie": f"connect.sid={sid}; Path=/; HttpOnly"})
+        user = self.sessions.get(cookie)
+        if user is None:
+            return httpx.Response(403, json={"status": 403, "error": "no permission"})
+        if self.next_answer is not None:
+            answer, self.next_answer = self.next_answer, None
+            return answer
+        return self._signed_in(user, request.method, path, params, body)
+
+    def _signed_in(
+        self, user: str, method: str, path: str, params: dict[str, str], body: Any
+    ) -> httpx.Response:
+        admin = user == "u1"
+        if path == "/auth/me":
+            return httpx.Response(200, json=self.users[user])
+        if path == "/request/count":
+            waiting = [r for r in self.requests if r["status"] == 1]
+            return httpx.Response(200, json={"pending": len(waiting)})
+        if path.startswith("/discover/genreslider/"):
+            return httpx.Response(200, json=[
+                {"id": 28, "name": "Action", "backdrops": ["/a.jpg", "/b.jpg"]},
+                {"id": 35, "name": "Comédie", "backdrops": ["/a.jpg", "/b.jpg"]}])
+        if path.startswith("/discover/"):
+            return httpx.Response(200, json=self._category(path, int(params["page"])))
+        if path == "/search":
+            term = params.get("query", "").lower()
+            found = [self._title(*key) for key, t in self.titles.items()
+                     if term in (t.get("title") or t.get("name") or "").lower()]
+            return httpx.Response(200, json={"results": [*found, {"mediaType": "person"}]})
+        if path == "/request" and method == "POST":
+            self.sent.append(body)
+            self._add(user, body)
+            return httpx.Response(201, json={})
+        if path == "/request":
+            mine = str(self.users[user]["id"])
+            who = params.get("requestedBy") or (None if admin else mine)
+            found = [r for r in self.requests if who in (None, str(r["requestedBy"]["id"]))
+                     and (params.get("filter") != "pending" or r["status"] == 1)]
+            if params.get("sortDirection") != "asc":
+                found.reverse()
+            return httpx.Response(200, json={"results": found})
+        parts = path.strip("/").split("/")
+        if parts[0] == "request":
+            if not admin:
+                return httpx.Response(403, json={"status": 403, "error": "no permission"})
+            self.requests[int(parts[1]) - 1]["status"] = 2 if parts[2] == "approve" else 3
+            return httpx.Response(200, json={})
+        return httpx.Response(200, json=self._title(parts[0], int(parts[1])))

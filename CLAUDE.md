@@ -27,6 +27,8 @@ jellyplayer/
   cli.py          # outil de test en ligne de commande (phase 1)
   config.py       # %APPDATA%\JellyPlayer\config.json : url, userId, token, deviceId, prefs
   api.py          # client HTTP Jellyfin, AUCUNE dépendance Qt
+  seerr.py        # client HTTP Seerr (« Demandes »), aucune dépendance Qt
+  catalogue.py    # catégories proposées dans « Demandes »
   player.py       # wrapper libmpv + reporting de lecture
   tracks.py       # mapping pistes mpv <-> MediaStreams Jellyfin
   update.py       # mise à jour de l'appli Windows depuis les releases GitHub

@@ -11,8 +11,9 @@ from PySide6.QtCore import QObject, Signal
 
 from jellyplayer import config
 from jellyplayer.api import AuthError, JellyfinClient
+from jellyplayer.seerr import SeerrClient, fetch_picture
 from jellyplayer.ui import workers
-from jellyplayer.ui.images import ImageCache, ImageRef
+from jellyplayer.ui.images import TMDB, ImageCache, ImageRef
 from jellyplayer.ui.playback import PlaybackController, PlayRequest
 
 log = logging.getLogger(__name__)
@@ -22,6 +23,9 @@ class Session(QObject):
     auth_failed = Signal(str)  # token refused: back to the login screen
     item_changed = Signal(str)  # an item's user data changed (played, position)
     prefs_changed = Signal()  # Réglages saved
+    requests_changed = Signal()  # a title was requested, accepted or refused
+    title_changed = Signal(object)  # a title of Seerr as it is now, after that
+    notice = Signal(str)  # one line for the person, at the bottom of the window
 
     def __init__(
         self,
@@ -30,6 +34,7 @@ class Session(QObject):
         *,
         cache_dir: Path | None = None,
         playback: PlaybackController | None = None,
+        seerr_factory: Callable[..., SeerrClient] | None = None,
     ) -> None:
         super().__init__()
         self.cfg = cfg
@@ -37,13 +42,42 @@ class Session(QObject):
         self.images = ImageCache(self._fetch_image, cache_dir)
         self.playback = playback or PlaybackController(client)
         self._closed = False
+        self._new_seerr = seerr_factory or SeerrClient
+        self.seerr: SeerrClient | None = None  # None: no address in the settings
+        self.set_up_seerr()
         # The volume set in the player is kept for the next playback.
         self._volume: float | None = None
         self.playback.property_changed.connect(self._on_property)
         self.playback.finished.connect(self._save_volume)
         self.playback.failed.connect(self._save_volume)
 
+    def set_up_seerr(self) -> None:
+        """Follows the address of the settings."""
+        address = str(self.cfg.prefs.get("seerr") or "")
+        if self.seerr is not None and self.seerr.base_url == address:
+            return
+        # The session is kept with its address: it never goes to another server.
+        kept_for, _, cookie = self.cfg.seerr_session.partition(" ")
+        self.seerr = (
+            self._new_seerr(address, self.client, cookie=cookie if kept_for == address else "")
+            if address else None
+        )
+
+    def keep_seerr(self) -> None:
+        """Saves the session, so that the next start does not sign in again."""
+        if self._closed or self.seerr is None or not self.seerr.cookie:
+            return
+        kept = f"{self.seerr.base_url} {self.seerr.cookie}"
+        if kept != self.cfg.seerr_session:
+            self.cfg.seerr_session = kept
+            try:
+                self.cfg.save()
+            except OSError as e:
+                log.warning("Session Seerr non enregistrée : %s", e)
+
     def _fetch_image(self, ref: ImageRef) -> bytes:
+        if ref.image_type == TMDB:
+            return fetch_picture(ref.item_id, ref.max_width or 342)
         url = self.client.image_url(
             ref.item_id,
             ref.image_type,
