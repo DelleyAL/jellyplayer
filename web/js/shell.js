@@ -54,7 +54,7 @@ export function shell() {
     several(store) ? h("button.nav.who", { title: "Changer de profil", on: { click: changeProfile } }, avatar(store), h("span", store.userName)) : null,
   );
   const tabs = h(
-    `nav.tabbar.mini${canRequest() ? ".six" : ""}`,
+    `nav.tabbar${ROOMY.matches ? "" : ".mini"}${canRequest() ? ".six" : ""}`,
     tab("home", "Accueil"),
     tab("favorites", "Ma liste"),
     tab("libraries", "Médias"),
@@ -82,7 +82,14 @@ export function shell() {
 export const videoViews = (views) => views.filter((v) => !["music", "books", "photos", "livetv"].includes(v.CollectionType));
 
 const TABS_OPEN_MS = 5000;
+/** iPad, in both directions: room for all the tabs, the bar never folds. A phone on its side is as
+ *  wide but lower; a narrow Split View is a phone. */
+const ROOMY = matchMedia("(min-width: 701px) and (min-height: 501px)");
 let foldTabs = () => {};
+ROOMY.addEventListener("change", () => {
+  foldTabs();
+  document.querySelector(".tabbar")?.classList.toggle("mini", !ROOMY.matches);
+});
 
 /** Phone: the tab bar rests as two round buttons, the current tab and the search. A press on the
  *  first opens it; a choice, a press elsewhere, a scroll or a few seconds fold it again. */

@@ -329,6 +329,9 @@ video as is** (HEVC included) into an HLS stream and only converts the sound if 
 nothing like a video transcode. Jellyfin's dashboard then says "Direct Stream". Only picture subtitles
 (PGS) need the video to be encoded again: the app never picks them by itself and warns first.
 
+**Bottom bar.** On an iPad it always shows all its tabs. On a phone, or in a narrow Split View, it rests as
+two round buttons: the current tab, which opens the bar, and the search.
+
 **Posters without text.** On a phone, the banner uses TMDB's textless posters: the device downloads them
 straight from `image.tmdb.org`.
 

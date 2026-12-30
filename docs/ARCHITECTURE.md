@@ -152,7 +152,7 @@ JavaScript modules loaded as is by the browser, from `web/js/app.js`:
 | --- | --- |
 | `app.js` | start, page to show for the address (`#/home`, `#/item/<id>`…) |
 | `state.js` | what the pages share: settings kept on the device, client, current page |
-| `shell.js` | top bar, bottom bar (phone), « Médias » |
+| `shell.js` | top bar, bottom bar (phone: folded; iPad: always open, `ROOMY` is the only rule), « Médias » |
 | `login.js`, `home.js`, `hero.js`, `grids.js`, `details.js`, `settings.js` | the pages |
 | `player.js`, `profile.js` | playback, and what the browser can read; another audio track than the one the browser plays in the file (the default track, else the first one: `fileAudioIndex`, not `DefaultAudioStreamIndex`, which the server aligns on the requested track) goes through the server's stream (sound converted, video copied). `PlaybackInfo` always gets `MediaSourceId`, otherwise the server ignores the requested tracks; the menu shows the track really sent (`playedAudioIndex`) |
 | `actions.js` | playing a title, quick menu of a poster, « Surprends-moi » |
