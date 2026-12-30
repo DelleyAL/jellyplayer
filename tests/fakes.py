@@ -126,6 +126,7 @@ class FakeClient:
             for season in self.seasons_by_series[s["Id"]]:
                 for ep in self.episodes_by_season[season["Id"]]:
                     ep["UserData"].update(PlaybackPositionTicks=0, PlayedPercentage=None)
+        self.tracks: dict[str, dict[str, Any]] = {}  # series id -> tracks chosen by hand
         self.segments: dict[str, list[dict[str, Any]]] = {}  # item id -> media segments
         self.views = [
             {"Id": "lib-movies", "Name": "Films", "CollectionType": "movies"},
@@ -309,6 +310,13 @@ class FakeClient:
         from tests.fakes_images import fake_image
 
         return fake_image(url)
+
+    def series_tracks(self, series_id: str) -> dict[str, Any]:
+        return dict(self.tracks.get(series_id, {}))
+
+    def keep_series_tracks(self, series_id: str, changes: dict[str, Any]) -> None:
+        self._log("keep_series_tracks", series_id, changes)
+        self.tracks[series_id] = {**self.tracks.get(series_id, {}), **changes}
 
     def playback_info(self, item_id: str) -> PlaybackInfo:
         full = self.item(item_id)

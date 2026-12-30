@@ -38,8 +38,10 @@ public class PlayerActivity extends Activity {
     static final String EXTRA_ENDED = "ended";
     static final String EXTRA_NEXT = "next";
     static final String EXTRA_ITEM_ID = "itemId";
-    /** Audio chosen by hand in the menu (absent: none), kept by the page for the next episode. */
+    /** Tracks chosen by hand in the menus (absent: none), kept by the page for the series. */
     static final String EXTRA_AUDIO = "audioIndex";
+    static final String EXTRA_SUBTITLE = "subtitleIndex"; // NO_SUBTITLE: turned off
+    static final int NO_SUBTITLE = -1;
 
     private static final long PROGRESS_EVERY_MS = 10_000;
     private static final long OVERLAY_MS = 5_000;
@@ -88,6 +90,7 @@ public class PlayerActivity extends Activity {
     private Integer audioIndex;
     private Integer pickedAudio; // chosen in the menu
     private Integer subtitleIndex;
+    private boolean pickedSubtitle; // chosen in the menu, or turned off
     private boolean tracksApplied;
     private boolean started;
     private boolean ended;
@@ -657,7 +660,9 @@ public class PlayerActivity extends Activity {
                         if (v != null && player.selectAudio(v)) audioIndex = pickedAudio = v;
                         else Toast.makeText(this, "Piste non lisible avec ce lecteur", Toast.LENGTH_LONG).show();
                     } else {
-                        subtitleIndex = player.selectSubtitle(v) ? v : null;
+                        boolean shown = player.selectSubtitle(v);
+                        subtitleIndex = shown ? v : null;
+                        if (shown || v == null) pickedSubtitle = true;
                     }
                     report("/Sessions/Playing/Progress");
                     showOverlay();
@@ -809,6 +814,7 @@ public class PlayerActivity extends Activity {
         data.putExtra(EXTRA_NEXT, watched);
         data.putExtra(EXTRA_ITEM_ID, itemId);
         if (pickedAudio != null) data.putExtra(EXTRA_AUDIO, pickedAudio.intValue());
+        if (pickedSubtitle) data.putExtra(EXTRA_SUBTITLE, subtitleIndex == null ? NO_SUBTITLE : subtitleIndex);
         setResult(RESULT_OK, data);
         finish();
     }

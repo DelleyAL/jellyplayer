@@ -539,9 +539,30 @@ export function chooseSubtitle(streams, audioIndex) {
   return chosen ? chosen.Index : null;
 }
 
-/** [audio, subtitle] indexes. `like`: audio track chosen by hand in the previous episode, its
- *  language comes before the preference. */
-export function chooseStreams(streams, pref, subtitles = "auto", like = null) {
-  const audio = sameLanguageAudio(streams, like) ?? chooseAudio(streams, pref);
+/** Index of the subtitles most like `like`, chosen in another episode: same language, and
+ *  forced or not as it was. null when this file has none. */
+export function sameSubtitle(streams, like) {
+  const known = [FRENCH, ENGLISH].find((names) => names.has(lang(like))) || new Set([lang(like)]);
+  const distance = (s) =>
+    4 * ((s.Title || "") !== (like.Title || "")) + 2 * isCommentary(s) + (!!s.IsHearingImpaired !== !!like.IsHearingImpaired);
+  const same = byType(streams, "Subtitle").filter((s) => known.has(lang(s)) && isForced(s) === isForced(like));
+  return same.sort((a, b) => distance(a) - distance(b))[0]?.Index ?? null;
+}
+
+/** The track `index` as it is kept for the series; null for no subtitles. */
+export function memo(streams, index) {
+  const s = streams.find((x) => x.Index === index);
+  if (!s) return null;
+  return Object.fromEntries(["Language", "Title", "IsForced", "IsHearingImpaired"].filter((k) => s[k]).map((k) => [k, s[k]]));
+}
+
+/** [audio, subtitle] indexes. `kept`: tracks chosen by hand for this series, see `memo`
+ *  ({audio, subtitle}, either may be missing). They come before the preference;
+ *  `subtitle: null` means no subtitles. */
+export function chooseStreams(streams, pref, subtitles = "auto", kept = null) {
+  const audio = sameLanguageAudio(streams, kept?.audio) ?? chooseAudio(streams, pref);
+  if (kept?.subtitle === null) return [audio, null];
+  const same = kept?.subtitle ? sameSubtitle(streams, kept.subtitle) : null;
+  if (same !== null) return [audio, same];
   return [audio, subtitles === "none" ? null : chooseSubtitle(streams, audio)];
 }

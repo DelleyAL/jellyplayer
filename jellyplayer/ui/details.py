@@ -62,7 +62,7 @@ from jellyplayer.ui.labels import (
     tech_chips,
     trailers,
 )
-from jellyplayer.ui.playback import PlayRequest, trailer_request
+from jellyplayer.ui.playback import PlayRequest, series_tracks, trailer_request
 from jellyplayer.ui.sections import Section
 
 Item = dict[str, Any]
@@ -418,6 +418,8 @@ class DetailsPage(InfoPage):
     def __init__(self, session: Any, item: Item, parent: QWidget | None = None) -> None:
         super().__init__(session, item, parent)
         self.sources: list[Item] = list(item.get("MediaSources") or [])
+        self._kept: dict[str, Any] = {}  # tracks chosen by hand for this series
+        self._shown: tuple[Any, Any] = (None, None)  # the automatic choice, in the menus
 
         self.play_button = self._primary("▶  Lire")
         self.restart_button = QPushButton("Depuis le début")
@@ -462,15 +464,16 @@ class DetailsPage(InfoPage):
     def _load_full(self) -> None:
         client, item_id = self.session.client, self.item["Id"]
 
-        def work() -> Item:
+        def work() -> tuple[Item, dict[str, Any]]:
             full = client.item(item_id)
             if not full.get("MediaSources") and full.get("Type") in PLAYABLE_TYPES:
                 full["MediaSources"] = client.playback_info(item_id).media_sources
-            return full
+            return full, series_tracks(client, full)
 
         self.session.run(work, self._on_full, self._on_full_error, owner=self)
 
-    def _on_full(self, full: Item) -> None:
+    def _on_full(self, result: tuple[Item, dict[str, Any]]) -> None:
+        full, self._kept = result
         keep = self._current_choice()
         self.item.update(full)
         self._render_header()
@@ -481,16 +484,20 @@ class DetailsPage(InfoPage):
         self.tracks_status.setText("Pistes indisponibles : la lecture utilisera celles par défaut.")
         self._error(exc)
 
-    def _current_choice(self) -> tuple[Any, Any, Any] | None:
+    def _current_choice(self) -> tuple[Any, dict[str, Any]] | None:
         if self.source_combo.count() == 0:
             return None
-        return (
-            self.source_combo.currentData(),
-            self.audio_combo.currentData(),
-            self.subtitle_combo.currentData(),
-        )
+        return self.source_combo.currentData(), self._picked()
 
-    def _set_sources(self, sources: list[Item], keep: tuple[Any, Any, Any] | None = None) -> None:
+    def _picked(self) -> dict[str, Any]:
+        """What was changed by hand in the menus."""
+        now = {"audio": self.audio_combo.currentData(),
+               "subtitle": self.subtitle_combo.currentData()}  # fmt: skip
+        return {k: v for (k, v), auto in zip(now.items(), self._shown, strict=True) if v != auto}
+
+    def _set_sources(
+        self, sources: list[Item], keep: tuple[Any, dict[str, Any]] | None = None
+    ) -> None:
         self.sources = sources
         self.source_combo.blockSignals(True)
         self.source_combo.clear()
@@ -506,8 +513,10 @@ class DetailsPage(InfoPage):
         self.source_label.setVisible(multiple)
         self._fill_tracks()
         if keep is not None:
-            for combo, value in ((self.audio_combo, keep[1]), (self.subtitle_combo, keep[2])):
-                i = combo.findData(value)
+            combos = {"audio": self.audio_combo, "subtitle": self.subtitle_combo}
+            for kind, value in keep[1].items():
+                combo = combos[kind]
+                i = combo.findData(value) if value is not None else 0
                 if i >= 0:
                     combo.setCurrentIndex(i)
         if sources:
@@ -545,11 +554,14 @@ class DetailsPage(InfoPage):
         prefs = self.session.cfg.prefs
         lang = "vf" if prefs.get("lang") == "vf" else "vo"
         subtitles = "auto" if prefs.get("subtitles") == "auto" else "none"
-        audio, sub = choose_streams(src.get("MediaStreams") or [], lang, subtitles)
+        audio, sub = choose_streams(
+            src.get("MediaStreams") or [], lang, subtitles, self._kept
+        )
         a = self.audio_combo.findData(audio)
         self.audio_combo.setCurrentIndex(max(a, 0))
         s = self.subtitle_combo.findData(sub) if sub is not None else 0
         self.subtitle_combo.setCurrentIndex(max(s, 0))
+        self._shown = (self.audio_combo.currentData(), self.subtitle_combo.currentData())
         self.audio_combo.setEnabled(self.audio_combo.count() > 1)
         self.subtitle_combo.setEnabled(self.subtitle_combo.count() > 1)
 
@@ -585,6 +597,7 @@ class DetailsPage(InfoPage):
                 audio_index=self.audio_combo.currentData(),
                 subtitle_index=self.subtitle_combo.currentData(),
                 start=start,
+                picked=tuple(self._picked()),
             )
         self._start(req)
 
@@ -615,12 +628,20 @@ class DetailsPage(InfoPage):
             return
         client, my_id = self.session.client, self.item["Id"]
 
-        def done(full: Item) -> None:
+        def work() -> tuple[Item, dict[str, Any]]:
+            full = client.item(my_id)
+            return full, series_tracks(client, full)
+
+        def done(result: tuple[Item, dict[str, Any]]) -> None:
+            full, kept = result
             self.item["UserData"] = full.get("UserData") or {}
             self._render_state()
             self._render_favorite()
+            if kept != self._kept:  # another track was chosen while watching
+                self._kept = kept
+                self._fill_tracks()
 
-        self.session.run(lambda: client.item(my_id), done, owner=self)
+        self.session.run(work, done, owner=self)
 
 
 class SeriesPage(InfoPage):

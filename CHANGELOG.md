@@ -12,6 +12,8 @@ Based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The notes of 
   address: `http://jellyfin.local`.
 
 ### Added
+- PC, phone and TV: the audio and subtitles chosen by hand are kept for the whole series, for each
+  profile and on every device.
 - PC and TV: updates from the GitHub releases, with a stable and a beta channel. The Windows app has its
   « Mettre à jour » button, as the TV app does. A beta is published at each change of `main`; one click
   makes it stable. Both apps now have the same version number.

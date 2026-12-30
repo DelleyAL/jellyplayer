@@ -234,10 +234,16 @@ def test_language_kept_from_the_previous_episode_is_the_same(pref: str) -> None:
     rng = random.Random(pref + "like")
     lists = [make_source(rng)["MediaStreams"] for _ in range(CASES)]
     likes = [rng.choice(rng.choice(lists) or [None]) for _ in lists]
-    calls = [("chooseStreams", [s, pref, "auto", k]) for s, k in zip(lists, likes, strict=True)]
-    for streams, like, chosen in zip(lists, likes, js(calls), strict=True):
-        ours = tracks.choose_streams(streams, pref, "auto", like)
-        assert list(ours) == chosen, (streams, like)
+    kept: list[dict[str, Any]] = []
+    for like in likes:
+        index = (like or {}).get("Index")
+        memo = tracks.memo([like] if like else [], index)
+        assert js([("memo", [[like] if like else [], index])]) == [memo] if len(kept) < 5 else True
+        kept.append(rng.choice([{"audio": memo or {}}, {"subtitle": memo},
+                                {"audio": memo or {}, "subtitle": memo}]))
+    calls = [("chooseStreams", [s, pref, "auto", k]) for s, k in zip(lists, kept, strict=True)]
+    for streams, k, chosen in zip(lists, kept, js(calls), strict=True):
+        assert list(tracks.choose_streams(streams, pref, "auto", k)) == chosen, (streams, k)
 
 
 def test_file_details_are_the_same() -> None:

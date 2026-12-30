@@ -7,6 +7,7 @@ docs/openapi.json (Jellyfin 12.4.0). Authentication uses only the
 
 from __future__ import annotations
 
+import json
 import logging
 import socket
 import time
@@ -22,6 +23,7 @@ CLIENT_NAME = "JellyPlayer"
 TICKS_PER_SECOND = 10_000_000
 DEFAULT_TIMEOUT = httpx.Timeout(15.0, connect=5.0)
 CONNECT_RETRY_DELAYS: tuple[float, ...] = (0.5, 1.5)
+TRACKS_KEY = "tracks"  # in the display preferences of a series
 SUBTITLE_FORMATS = {"subrip": "srt", "srt": "srt", "ass": "ass", "ssa": "ssa", "webvtt": "vtt"}
 
 log = logging.getLogger(__name__)
@@ -50,6 +52,19 @@ def seconds_to_ticks(seconds: float | None) -> int:
 def _quote(value: str) -> str:
     """Make a value safe inside a double-quoted MediaBrowser header field."""
     return value.replace("\\", "").replace('"', "").replace(",", " ")
+
+
+def _read_tracks(prefs: dict[str, Any]) -> dict[str, Any]:
+    try:
+        kept = json.loads((prefs.get("CustomPrefs") or {}).get(TRACKS_KEY) or "{}")
+    except ValueError:
+        return {}
+    if not isinstance(kept, dict):
+        return {}
+    out = {"audio": kept["audio"]} if isinstance(kept.get("audio"), dict) else {}
+    if "subtitle" in kept and isinstance(kept["subtitle"], dict | None):
+        out["subtitle"] = kept["subtitle"]
+    return out
 
 
 @dataclass
@@ -367,6 +382,26 @@ class JellyfinClient:
         (once: it reads the whole file, which can take minutes), hence the long timeout."""
         path = urlsplit(self.subtitle_url(item_id, media_source_id, stream)).path
         return self._request("GET", path, timeout=timeout).content
+
+    # -- tracks chosen by hand, kept per series ----------------------------------------
+    # In the user's own space on the server (one per item and per app), so that every device
+    # follows. Same format as web/js/api.js.
+
+    def _series_prefs(self, method: str, series_id: str, body: Any = None) -> httpx.Response:
+        params = {"userId": self._require_user(), "client": CLIENT_NAME}
+        return self._request(
+            method, f"/DisplayPreferences/{series_id}", params=params, json=body, timeout=5
+        )
+
+    def series_tracks(self, series_id: str) -> dict[str, Any]:
+        """{"audio": track, "subtitle": track or None}, with only what was chosen by hand."""
+        return _read_tracks(self._series_prefs("GET", series_id).json())
+
+    def keep_series_tracks(self, series_id: str, changes: dict[str, Any]) -> None:
+        prefs = self._series_prefs("GET", series_id).json()
+        custom = dict(prefs.get("CustomPrefs") or {})
+        custom[TRACKS_KEY] = json.dumps({**_read_tracks(prefs), **changes})
+        self._series_prefs("POST", series_id, {**prefs, "CustomPrefs": custom})
 
     # -- playback -----------------------------------------------------------------
 

@@ -210,6 +210,29 @@ def test_forced_detected_from_title_and_no_subtitles_mode() -> None:
     assert tr.choose_streams(streams, "vo", "none") == (2, None)
 
 
+def test_subtitles_chosen_by_hand_come_before_the_preference() -> None:
+    def sub(index: int, lang: str, title: str = "", **extra: object) -> tr.Stream:
+        return {"Index": index, "Type": "Subtitle", "Language": lang, "Title": title, **extra}
+
+    audio = {"Index": 1, "Type": "Audio", "Language": "fre"}
+    streams = [audio, sub(2, "fre", IsForced=True), sub(3, "fre", "SDH", IsHearingImpaired=True),
+               sub(4, "fra"), sub(5, "eng")]
+
+    def choose(kept: tr.Stream | None, among: list[tr.Stream] = streams) -> int | None:
+        return tr.choose_streams(among, "vf", "none", {"subtitle": kept})[1]
+
+    assert choose(tr.memo(streams, 4)) == 4
+    assert choose(tr.memo(streams, 3)) == 3
+    assert choose(tr.memo(streams, 2)) == 2
+    assert choose(sub(9, "en")) == 5  # « en » is « eng »
+    assert choose(sub(9, "ger")) is None  # not in this episode: the usual rule
+    # turned off by hand: even the automatic ones
+    assert tr.choose_streams(streams, "vf", "auto") == (1, 2)
+    assert tr.choose_streams(streams, "vf", "auto", {"subtitle": None}) == (1, None)
+    assert tr.memo(streams, None) is None
+    assert tr.memo(streams, 3) == {"Language": "fre", "Title": "SDH", "IsHearingImpaired": True}
+
+
 def test_language_chosen_by_hand_comes_before_the_preference() -> None:
     def audio(index: int, lang: str, title: str = "", **extra: object) -> tr.Stream:
         return {"Index": index, "Type": "Audio", "Language": lang, "Title": title, **extra}
@@ -218,9 +241,9 @@ def test_language_chosen_by_hand_comes_before_the_preference() -> None:
     subs = {"Index": 5, "Type": "Subtitle", "Language": "fre"}
     moved = [audio(1, "jpn"), audio(2, "eng", IsDefault=True), audio(3, "fre"), subs]
     assert tr.choose_streams(moved, "vf") == (3, None)
-    assert tr.choose_streams(moved, "vf", like=japanese) == (1, 5)
+    assert tr.choose_streams(moved, "vf", kept={"audio": japanese}) == (1, 5)
     # not in this episode: the usual rule
-    assert tr.choose_streams(moved[1:], "vf", like=japanese) == (3, None)
+    assert tr.choose_streams(moved[1:], "vf", kept={"audio": japanese}) == (3, None)
     assert tr.same_language_audio(moved, {"Index": 1, "Type": "Audio"}) is None  # unknown
     # same title first, « fra » is « fre », never another commentary
     french = [audio(1, "fre", "Commentaires"), audio(2, "fre", "VFF"), audio(3, "fre", "VFQ")]

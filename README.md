@@ -46,8 +46,9 @@ shared with the other Jellyfin apps.
   final position. Playback shows as "Direct Play" in Jellyfin's dashboard.
 
 **Languages and subtitles**
-- An audio language chosen by hand is kept for the next episodes; if an episode does not have it,
-  the automatic choice takes over and the menu shows the track really played.
+- The audio and the subtitles chosen by hand in an episode (or no subtitles) are kept for the whole
+  series, for each profile and on every device. If an episode does not have them, the automatic choice
+  takes over and the menu shows the track really played.
 - Automatic choice of the tracks: **VO** (original audio) or **VF** (French audio, else English);
   no subtitles, or automatic ones (forced French with VF, full French with VO).
 - Tracks can be changed on each title's page before playback, and during playback. The app builds
