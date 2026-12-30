@@ -1,8 +1,9 @@
 // « Demandes »: films and series that are not in the library, requested through Seerr.
 
-import { AuthError } from "./api.js";
-import { decides, isWaiting, nameOf, picture, seasonsOf, SeerrClient, stateOf, yearOf } from "./seerr.js";
-import { app, go, page, store } from "./state.js";
+import { normalizeUrl } from "./api.js";
+import { native } from "./player.js";
+import { askedBy, askedFor, decides, guessAddress, isWaiting, nameOf, nativeFetch, picture, seasonsOf, SeerrClient, stateOf, yearOf } from "./seerr.js";
+import { app, go, page, save, store } from "./state.js";
 import { choose, h, lazyImg, setTitle, toast } from "./ui.js";
 
 let current = null; // {userId, url, client, me}
@@ -10,10 +11,54 @@ let current = null; // {userId, url, client, me}
 /** Is Seerr set up on this device? */
 export const canRequest = () => !!store.seerrUrl;
 
+const clientAt = (url) => new SeerrClient({ baseUrl: url, fetchImpl: native()?.seerr ? nativeFetch(native(), url) : undefined });
+
+/** Phone: the site may pass Seerr on at /seerr (web/nginx.conf). True when it was just found. */
+export async function findSeerr() {
+  if (native() || store.seerrUrl !== undefined) return false; // chosen, or switched off, in the settings
+  const url = guessAddress(store.serverUrl, false);
+  if (!(await clientAt(url).version().catch(() => null))) return false;
+  store.seerrUrl = url;
+  save();
+  return true;
+}
+
+/** Settings: the address of Seerr on this device; `changed()` once it is saved. */
+export function seerrSettings(changed) {
+  const input = h("input", { inputmode: "url", autocapitalize: "off", autocorrect: "off", spellcheck: "false", "aria-label": "Adresse de Seerr", value: store.seerrUrl || guessAddress(store.serverUrl, !!native()) });
+  const message = h("p.meta.small");
+  const set = (url) => {
+    store.seerrUrl = url;
+    save();
+    changed();
+  };
+  const connect = async () => {
+    const text = input.value.trim().replace(/\/+$/, "");
+    const url = text.startsWith("/") ? text : normalizeUrl(text);
+    message.textContent = "Recherche de Seerr…";
+    try {
+      if (!url) throw new Error("Il manque l'adresse.");
+      await clientAt(url).version();
+      set(url);
+    } catch (e) {
+      message.textContent = e.message;
+    }
+  };
+  return [
+    h("h3", "Demandes (Seerr)"),
+    h("p.meta.small", "Pour demander un film ou une série qui n'est pas dans la médiathèque."),
+    canRequest() ? h("p.meta", `Connecté à ${store.seerrUrl}`) : input,
+    message,
+    h("div.buttons", canRequest()
+      ? h("button", { on: { click: () => set("") } }, "Désactiver les demandes")
+      : h("button", { on: { click: connect } }, "Activer les demandes")),
+  ];
+}
+
 /** Seerr, signed in as the person watching. */
 async function seerr() {
   if (current?.userId !== store.userId || current.url !== store.seerrUrl) {
-    const client = new SeerrClient({ baseUrl: store.seerrUrl });
+    const client = clientAt(store.seerrUrl);
     current = { userId: store.userId, url: store.seerrUrl, client };
     current.me = client.open(app.client);
     current.me.catch(() => (current = null)); // tried again at the next page
@@ -31,8 +76,6 @@ export async function markWaiting() {
     if (n) a.append(h("span.waiting-count", { title: `${n} à valider` }, String(n)));
   }
 }
-
-const askedBy = (r) => r.requestedBy?.displayName || r.requestedBy?.username || "quelqu'un";
 
 /** Accepts or refuses `r` while `buttons` are off; `decided()` once it is done. */
 async function decide(client, r, accept, buttons, decided) {
@@ -68,13 +111,6 @@ function quickCard(client, t, decided) {
     to.focus();
   };
   return h("div.quick", { on: { keydown: onKey } }, poster, h("div.quick-buttons", buttons));
-}
-
-/** « Film », « Saisons 1, 2 »: what a request is about. */
-function askedFor(r, kind) {
-  if (kind === "movie") return "Film";
-  const numbers = (r.seasons || []).map((s) => s.seasonNumber).sort((a, b) => a - b);
-  return numbers.length > 1 ? `Saisons ${numbers.join(", ")}` : `Saison ${numbers[0] ?? "?"}`;
 }
 
 /** « Accepter » and « Refuser » for a request; `decided()` once it is done. */
@@ -140,9 +176,6 @@ export async function homeRequests(slot) {
   await draw();
 }
 
-const failed = (e) =>
-  h("div.status.error", e instanceof AuthError ? "Seerr n'a pas accepté ce profil." : e.message);
-
 export async function renderRequests() {
   setTitle("Demandes");
   const input = h("input.search", { type: "search", placeholder: "Un film ou une série à demander…", autocapitalize: "off" });
@@ -156,7 +189,7 @@ export async function renderRequests() {
     try {
       nodes = await load(await seerr());
     } catch (e) {
-      nodes = [failed(e)];
+      nodes = [h("div.status.error", e.message)];
     }
     if (mine === round) results.replaceChildren(...nodes.filter(Boolean));
   };

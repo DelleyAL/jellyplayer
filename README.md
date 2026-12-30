@@ -72,6 +72,13 @@ shared with the other Jellyfin apps.
 - YouTube trailers in the built-in player (yt-dlp), French ones first; nothing is sent to the
   Jellyfin server and the token never goes to YouTube.
 
+**Requests** (with [Seerr](https://github.com/seerr-team/seerr), optional)
+- « Demandes »: search for films and series that are not in the library, ask for them (season by
+  season), and follow them: « En attente », « Acceptée », ⬇ 63 %, « Disponible ».
+- Seerr decides who may do what: its administrator accepts or refuses the requests of the others, on
+  the « Demandes » page, on the page of the title, or with ✓ and ✕ on the posters of the home page.
+- Nobody types a password: each profile signs in to Seerr by itself (Jellyfin's Quick Connect).
+
 **Series**
 - Seasons and episodes, with the progress of each.
 - When the end credits start: a « Épisode suivant » card with a 10 s countdown.
@@ -194,10 +201,21 @@ Menu **☰ → « Réglages… »**:
 | Sous-titres | None, or automatic (forced French with VF, full French with VO) |
 | Thème | System, dark or light |
 | Accueil | Rows to show (tick) and their order (drag) |
+| Demandes | Address of Seerr; empty: no requests (see [Requests](#requests)) |
 | Affichage | Start playback in full screen |
 | Séries | Offer the next episode (10 s countdown) |
 | Décodage matériel | Automatic (auto-safe), d3d11va, nvdec or off |
 | Version | The installed version; receive the betas |
+
+### Requests
+
+1. In Jellyfin, Quick Connect must be on (it is by default), and Seerr must use this Jellyfin.
+2. Give the address of Seerr: on the PC in **Réglages → Demandes**; on the TV in **Réglages → Demandes
+   (Seerr)**, once per device.
+3. On the phone, the web server must pass Seerr on: see the commented part of
+   [web/nginx.conf](web/nginx.conf). The app then finds it by itself.
+
+To validate the requests of the others, leave « Auto-Approve » off for them in Seerr (Users).
 
 ## Shortcuts
 
@@ -241,7 +259,7 @@ Menu **☰ → « Réglages… »**:
 
 | What | Where |
 | --- | --- |
-| Server, profiles (sign-in tokens), settings | `%APPDATA%\JellyPlayer\config.json` |
+| Server, profiles (sign-in tokens, Seerr session), settings | `%APPDATA%\JellyPlayer\config.json` |
 | Picture cache (trimmed above 500 MB) | `%LOCALAPPDATA%\JellyPlayer\cache` |
 | Log | `%LOCALAPPDATA%\JellyPlayer\logs\jellyplayer.log` |
 

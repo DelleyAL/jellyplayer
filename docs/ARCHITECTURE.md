@@ -23,11 +23,12 @@ UI (PySide6, main thread)
  └─ ui/playback.py    one thread per playback: PlaybackInfo, mpv loop, reporting
        └─ player.py   libmpv (python-mpv); its callbacks run in mpv's thread
 api.py                Jellyfin HTTP client (httpx), no Qt
+seerr.py              Seerr HTTP client and the state of the requests, no Qt
 ```
 
 In `ui/`: `main_window.py` is the window (sign-in, « Qui regarde ? », or the app), `shell.py` the app
 once signed in (top bar, page history, playback), then one file per page (`home.py`, `grid.py`,
-`details.py`, `player_page.py`, `settings.py`…). `cards.py` draws the posters, the same everywhere.
+`details.py`, `requests.py`, `player_page.py`, `settings.py`…). `cards.py` draws the posters, the same everywhere.
 
 Rule: mpv's callbacks never touch Qt; they push events into a queue emptied by the loop of
 `player.play()`, or emit `Signal`s. No network call in the interface's thread. Closing the app closes mpv
@@ -48,6 +49,21 @@ A profile is a Jellyfin account. `config.py` keeps the token and the settings of
 there is never a password. Changing the profile closes the session and its window
 (`MainWindow._end_session`), then opens another one. The web version does the same (`profiles.js`,
 `login.js`).
+
+## Requests (Seerr)
+
+`seerr.py` on the PC, `web/js/seerr.js` on the phone and the TV: same rules, compared by
+`tests/test_web_parity.py`. The pages are `ui/requests.py` and `web/js/requests.js`.
+
+- Sign-in: Seerr starts a Quick Connect, and the app approves the code at once with the person's Jellyfin
+  session. The session is a cookie; it is only used by the person and for the address it was made for.
+  Signing in with somebody else's cookie would give *their* session to the new person: never send it.
+- Seerr answers 403 both without a session and without the right to do something: `/auth/me` tells which.
+  Its errors are never `JellyfinError`s, which could sign the person out of Jellyfin.
+- Seerr allows no call from another site (no CORS). The PC asks it directly; the TV through
+  `JellyNative.seerr` (`Seerr.java`, which keeps the cookie and only asks `/api/v1/`); the phone through
+  its own web server, at `/seerr` (`web/nginx.conf`), looked for at the start.
+- Seerr only names the pictures: they come from `image.tmdb.org`.
 
 ## Playback
 
@@ -136,6 +152,7 @@ JavaScript modules loaded as is by the browser, from `web/js/app.js`:
 | `actions.js` | playing a title, quick menu of a poster, « Surprends-moi » |
 | `ui.js` | posters, rows, menus, messages |
 | `nav.js` | remote and keyboard: cursor and scrolling |
+| `requests.js`, `seerr.js` | « Demandes »: the pages, and the client of Seerr |
 | `api.js`, `labels.js`, `profiles.js`, `update.js` | Jellyfin client, texts and tracks, profiles, update of the TV app |
 
 - `state.js` imports no page: no circular dependency. The pages call `app.route()` and `app.start()`,
@@ -156,6 +173,7 @@ JavaScript modules loaded as is by the browser, from `web/js/app.js`:
 - `HevcHeaders` fixes on the fly the header of HEVC videos with 16 B-frames: the Swisscom box's decoder
   gives no picture otherwise.
 - `Scrub` and `Previews`: moving in the film with the remote, and small pictures.
+- `Seerr` asks Seerr for the page: see [Requests](#requests-seerr).
 - `Updater` downloads a version, checks its SHA-256 and hands it to Android, which refuses an app signed
   with another key.
 
@@ -180,7 +198,7 @@ each change of `main` ([phone-auto-update.md](phone-auto-update.md)).
 
 ## Tests
 
-- `tests/fakes.py`: fake Jellyfin client in memory (films, series, episodes).
+- `tests/fakes.py`: fake Jellyfin client in memory (films, series, episodes), and a fake Seerr.
 - `tests/fakes_mpv.py`: fake python-mpv module that replays a scenario of events.
 - `respx` simulates the server for `api.py`, and GitHub for `update.py`.
 - Qt `offscreen` (`tests/conftest.py`).

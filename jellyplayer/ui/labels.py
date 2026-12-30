@@ -140,6 +140,8 @@ def card_subtitle(item: Item, context: str = "default") -> str:
     kind = item.get("Type")
     if kind in PERSON_TYPES:
         return item.get("Role") or ""
+    if kind == "Request":
+        return item.get("Subtitle") or ""
     if kind == "Episode":
         if context == "season":
             return fmt_runtime(item.get("RunTimeTicks"))
@@ -299,6 +301,7 @@ HOME_ROWS: list[tuple[str, str]] = [
     ("nextup", "À suivre"),
     ("media", "Mes médias"),
     ("favorites", "Ma liste"),
+    ("requests", "Demandes récentes"),
     ("latest", "Ajouts récents (films, séries)"),
     ("because", "Parce que vous avez regardé…"),
     ("genres", "Genres au hasard"),
@@ -306,15 +309,21 @@ HOME_ROWS: list[tuple[str, str]] = [
 
 
 def home_rows(saved: Any) -> list[tuple[str, bool]]:
-    """Saved order and choices, completed with the rows added since."""
+    """Saved order and choices, completed with the rows added since: each one after the row
+    it follows by default."""
     known = {row_id for row_id, _ in HOME_ROWS}
     rows: dict[str, bool] = {}
     for row in saved if isinstance(saved, list) else []:
         if isinstance(row, dict) and row.get("id") in known:
             rows.setdefault(row["id"], row.get("on") is not False)
+    out = list(rows.items())
+    before = None
     for row_id, _ in HOME_ROWS:
-        rows.setdefault(row_id, True)
-    return list(rows.items())
+        if row_id not in rows:
+            at = next((i + 1 for i, (r, _on) in enumerate(out) if r == before), 0)
+            out.insert(at, (row_id, True))
+        before = row_id
+    return out
 
 
 def ratings(item: Item) -> list[str]:

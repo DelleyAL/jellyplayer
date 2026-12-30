@@ -16,6 +16,7 @@ from jellyplayer.ui import theme
 from jellyplayer.ui.cards import POSTER, THUMB, CardKind
 from jellyplayer.ui.hero import HeroBanner
 from jellyplayer.ui.labels import home_rows, is_played
+from jellyplayer.ui.requests import home_cards, quick_answer
 from jellyplayer.ui.sections import Section
 
 Item = dict[str, Any]
@@ -144,6 +145,7 @@ class HomePage(QScrollArea):
     item_activated = Signal(object)
     tint_changed = Signal(object)  # QColor
     favorites_requested = Signal()
+    requests_requested = Signal()  # « Tout voir » of the requests
     resume_requested = Signal(object)  # item
     library_requested = Signal(object)  # view
     genre_requested = Signal(str)
@@ -195,6 +197,15 @@ class HomePage(QScrollArea):
             "favorites", "Ma liste", POSTER, hide_when_empty=True, with_see_all=True
         )
         self.favorites.see_all.connect(self.favorites_requested)
+        self.requests = self._add_section(
+            "requests", "Demandes récentes", POSTER, hide_when_empty=True, with_see_all=True
+        )
+        self.requests.hide()  # until there are some
+        self.requests.see_all.connect(self.requests_requested)
+        self.requests.quick.connect(
+            lambda item, accept: quick_answer(self.requests, session, item, accept)
+        )
+        session.requests_changed.connect(self._load_requests)
         self.because = self._add_section(
             "because", "Parce que vous avez regardé…", POSTER, hide_when_empty=True
         )
@@ -291,6 +302,14 @@ class HomePage(QScrollArea):
         self.because.title.setText(f"Parce que vous avez regardé {name}")
         self.because.set_items(items)
 
+    def _load_requests(self) -> None:
+        seerr = self.session.seerr
+        if seerr is None:
+            self.requests.set_items([])
+        elif "requests" in self._on:  # no row when Seerr is off: the « Demandes » page tells why
+            self.session.run(lambda: home_cards(seerr), self.requests.set_items,
+                             lambda _e: self.requests.set_items([]), owner=self.requests)
+
     def refresh(self, _item_id: str | None = None) -> None:
         client = self.session.client
         if "resume" in self._on:
@@ -299,6 +318,7 @@ class HomePage(QScrollArea):
             self._load(self.next_up, lambda: client.next_up(limit=24))
         if "favorites" in self._on:
             self._load(self.favorites, lambda: favorite_items(client))
+        self._load_requests()
         if "because" in self._on:
             self.session.run(lambda: because_watched(client), self._set_because,
                              lambda _e: self.because.set_items([]), owner=self.because)

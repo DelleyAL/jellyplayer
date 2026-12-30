@@ -32,6 +32,7 @@ DEFAULT_PREFS: dict[str, Any] = {
     "fullscreen": False,  # start playback fullscreen
     "hwdec": "auto-safe",  # mpv hardware decoding
     "theme": "system",  # "system": follow Windows; "dark"; "light"
+    "seerr": "",  # address of Seerr, for the requests; empty: no « Demandes »
     "beta": False,  # also offer the beta versions as updates
     "home": [],  # home page rows, in order: [{"id": "resume", "on": true}, …]
     "autoplay_next": True,  # offer the next episode with a countdown
@@ -39,7 +40,8 @@ DEFAULT_PREFS: dict[str, Any] = {
 
 # What belongs to a person; the rest (theme, decoding, full screen, volume, beta) is the PC's.
 PROFILE_PREFS = ("lang", "subtitles", "home", "autoplay_next")
-IDENTITY = ("user_id", "user_name", "token", "server_url", "device_id", "image")
+IDENTITY = ("user_id", "user_name", "token", "server_url", "device_id", "image",
+            "seerr_session")
 PROFILE_COLORS = (
     "#1e88c9", "#d9534f", "#3a9d5d", "#8e5bd0", "#d98a1f", "#c2478f", "#2aa3a3", "#6b7785",
 )
@@ -58,6 +60,7 @@ class Config:
     prefs: dict[str, Any] = field(default_factory=lambda: dict(DEFAULT_PREFS))
     user_name: str = ""
     image: str = ""  # tag of the person's picture on the server
+    seerr_session: str = ""  # as private as the token
     profiles: list[dict[str, Any]] = field(default_factory=list)
 
     def __repr__(self) -> str:
@@ -130,7 +133,7 @@ class Config:
     def clear_auth(self) -> None:
         """The current person leaves this PC."""
         self.profiles = [p for p in self.profiles if p["user_id"] != self.user_id]
-        self.user_id = self.token = self.image = ""
+        self.user_id = self.token = self.image = self.seerr_session = ""
 
     def expire(self) -> None:
         """The server refuses the current session: the person stays, without a token."""
@@ -188,6 +191,7 @@ def load(path: Path | None = None) -> Config:
         prefs=prefs,
         user_name=data.get("user_name") or "",
         image=data.get("image") or "",
+        seerr_session=data.get("seerr_session") or "",
         profiles=profiles,
     )
     cfg.remember()  # a file from before the profiles: its account is the first one

@@ -15,6 +15,7 @@ Item = dict[str, Any]
 class Section(QWidget):
     item_activated = Signal(object)
     see_all = Signal()
+    quick = Signal(object, bool)  # ✓ or ✕ on the poster of a request
 
     def __init__(
         self,
@@ -50,6 +51,7 @@ class Section(QWidget):
         self.model = ItemsModel(session.images, kind, context=context, parent=self)
         self.view = CardView(self.model, horizontal=True)
         self.view.item_activated.connect(self.item_activated)
+        self.view.quick.connect(self.quick)
         self.view.hide()
         lay.addWidget(self.view)
 

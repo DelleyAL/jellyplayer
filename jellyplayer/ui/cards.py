@@ -18,6 +18,7 @@ from PySide6.QtCore import (
     QEvent,
     QModelIndex,
     QPersistentModelIndex,
+    QPoint,
     QPointF,
     QPropertyAnimation,
     QRect,
@@ -76,6 +77,10 @@ HOVER_GROWTH = 0.035  # a hovered card's image grows by 3.5 %
 HOVER_MS = 140
 IMAGE_FADE_MS = 220  # an image that arrives from the network fades in
 FRAME_MS = 16
+# State of a request (`State` of the item): its colour.
+STATE_COLORS = {"available": "#23804a", "download": "#0b6f9c", "accepted": "#0b6f9c",
+                "pending": "#8a5a10", "partial": "#8a5a10", "declined": "#a33a3a"}
+QUICK_H = 36
 
 
 @dataclass(frozen=True)
@@ -349,6 +354,51 @@ def draw_progress(painter: QPainter, img: QRectF, fraction: float, clock: str) -
                          clock)
 
 
+def draw_state(painter: QPainter, img: QRectF, state: dict[str, str], bottom: float) -> None:
+    """« En attente », « Disponible »… at the bottom left of a poster."""
+    _small_bold(painter)
+    w = QFontMetrics(painter.font()).horizontalAdvance(state["label"]) + 18
+    rect = QRectF(img.left() + 6, bottom - 28, min(w, img.width() - 12), 22)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(STATE_COLORS[state["key"]]))
+    painter.drawRoundedRect(rect, 11, 11)
+    painter.setPen(QColor("white"))
+    painter.drawText(rect, int(Qt.AlignmentFlag.AlignCenter), state["label"])
+
+
+def quick_rects(img: QRectF) -> tuple[QRectF, QRectF]:
+    """✓ and ✕ at the bottom of the poster of a request that waits."""
+    w = (img.width() - 18) / 2
+    top = img.bottom() - 6 - QUICK_H
+    return (QRectF(img.left() + 6, top, w, QUICK_H),
+            QRectF(img.left() + 12 + w, top, w, QUICK_H))
+
+
+def draw_quick(painter: QPainter, img: QRectF, hovered: bool | None) -> None:
+    for rect, accept in zip(quick_rects(img), (True, False), strict=True):
+        color = QColor("#23804a") if accept else QColor(20, 21, 22, 225)
+        painter.setPen(QPen(QColor(255, 255, 255, 230 if hovered is accept else 70), 1.5))
+        painter.setBrush(color)
+        painter.drawRoundedRect(rect, 10, 10)
+        c = rect.center()
+        path = QPainterPath()
+        if accept:
+            path.moveTo(c + QPointF(-7, 0.5))
+            path.lineTo(c + QPointF(-2, 5.5))
+            path.lineTo(c + QPointF(7, -5))
+        else:
+            path.moveTo(c + QPointF(-5.5, -5.5))
+            path.lineTo(c + QPointF(5.5, 5.5))
+            path.moveTo(c + QPointF(5.5, -5.5))
+            path.lineTo(c + QPointF(-5.5, 5.5))
+        pen = QPen(QColor("white"), 2.4)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawPath(path)
+
+
 class CardDelegate(QStyledItemDelegate):
     def __init__(self, kind: CardKind, parent: Any = None) -> None:
         super().__init__(parent)
@@ -365,7 +415,7 @@ class CardDelegate(QStyledItemDelegate):
         state = option.state  # type: ignore[attr-defined]
         k = self.kind
         x = rect.x() + (rect.width() - k.image_w) / 2
-        img = QRectF(x, rect.y() + PAD, k.image_w, k.image_h)
+        base = img = QRectF(x, rect.y() + PAD, k.image_w, k.image_h)
         view = self.parent()
         grow = view.hover_amount(index.row()) if isinstance(view, CardView) else 0.0
         if grow > 0:
@@ -403,6 +453,13 @@ class CardDelegate(QStyledItemDelegate):
         elif k.name == "poster" and rating_badge(item):
             draw_rating(painter, img, rating_badge(item))
         painter.setClipping(False)
+        if item.get("State"):
+            above = QUICK_H + 6 if item.get("Quick") else 0
+            draw_state(painter, base if above else img, item["State"],
+                       (base if above else img).bottom() - above)
+        if item.get("Quick"):  # they do not grow with the picture: easier to aim at
+            on = view.quick_hover if isinstance(view, CardView) else (-1, None)
+            draw_quick(painter, base, on[1] if on[0] == index.row() else None)
         if context == "resume":
             draw_play_ring(painter, img.center())
         if is_favorite(item):
@@ -468,6 +525,7 @@ class CardView(QListView):
     `expanding=True` grows to show every card (no own scrollbar, inside a page)."""
 
     item_activated = Signal(object)
+    quick = Signal(object, bool)  # item, accepted (✓) or refused (✕)
     near_end = Signal()
 
     def __init__(
@@ -520,6 +578,8 @@ class CardView(QListView):
         # Hover growth (row -> 0..1) and image fade-in, animated by one timer.
         self._hover_row = -1
         self._hover: dict[int, float] = {}
+        self.quick_hover: tuple[int, bool | None] = (-1, None)
+        self._quick_pressed: tuple[int, bool | None] = (-1, None)
         self._frame = QTimer(self)
         self._frame.setInterval(FRAME_MS)
         self._frame.timeout.connect(self._animate)
@@ -532,7 +592,37 @@ class CardView(QListView):
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         index = self.indexAt(event.position().toPoint())
         self._set_hover_row(index.row() if index.isValid() else -1)
+        over = self.quick_at(event.position().toPoint())
+        if over != self.quick_hover:
+            self.quick_hover = over
+            self.viewport().update()
         super().mouseMoveEvent(event)
+
+    def quick_at(self, pos: QPoint) -> tuple[int, bool | None]:
+        """(row, ✓ or ✕) of the button at `pos`, (-1, None) elsewhere."""
+        index = self.indexAt(pos)
+        if index.isValid() and (index.data(ITEM_ROLE) or {}).get("Quick"):
+            rect, k = self.visualRect(index), self.kind
+            img = QRectF(rect.x() + (rect.width() - k.image_w) / 2, rect.y() + PAD,
+                         k.image_w, k.image_h)
+            for area, accept in zip(quick_rects(img), (True, False), strict=True):
+                if area.contains(QPointF(pos)):
+                    return index.row(), accept
+        return -1, None
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        self._quick_pressed = (-1, None)
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._quick_pressed = self.quick_at(event.position().toPoint())
+        if self._quick_pressed[1] is None:
+            super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        (row, accept), self._quick_pressed = self._quick_pressed, (-1, None)
+        if accept is None:
+            super().mouseReleaseEvent(event)
+        elif self.quick_at(event.position().toPoint()) == (row, accept):
+            self.quick.emit(self.model().index(row, 0).data(ITEM_ROLE), accept)
 
     def _set_hover_row(self, row: int) -> None:
         if row != self._hover_row:

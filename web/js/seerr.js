@@ -1,8 +1,6 @@
 // Client of Seerr, where films and series that are not in the library can be requested.
 // Every endpoint was checked against seerr-api.yml of Seerr 3.5.2.
 
-import { AuthError, JellyfinError } from "./api.js";
-
 const TIMEOUT_MS = 20_000;
 const PICTURES = "https://image.tmdb.org/t/p";
 
@@ -18,13 +16,58 @@ const DECLINED = 3;
 const ADMIN = 2;
 const MANAGE_REQUESTS = 16;
 
+/** Not a JellyfinError: a refusal of Seerr must never sign the person out of Jellyfin. */
+export class SeerrError extends Error {}
+
+/** Where Seerr probably is: behind the site itself (phone), or next to Jellyfin (TV). */
+export function guessAddress(serverUrl, isNative) {
+  if (!isNative) return "/seerr";
+  const { protocol, hostname } = new URL(serverUrl);
+  return hostname.startsWith("jellyfin.") ? `${protocol}//seerr.${hostname.slice(9)}` : `http://${hostname}:5055`;
+}
+
+const answers = new Map(); // number of the call → what waits for it
+let calls = 0;
+
+/** `fetch` of the TV app: a page may not ask another site, the app asks for it and keeps the
+ *  session. Answers come back through jellySeerr(). */
+export function nativeFetch(native, server) {
+  globalThis.jellySeerr = (call, status, text) => {
+    answers.get(call)?.({ status, ok: status >= 200 && status < 300, text: async () => text });
+    answers.delete(call);
+  };
+  return (url, { method, body, signal }) => new Promise((resolve, reject) => {
+    const call = ++calls;
+    answers.set(call, (r) => (r.status ? resolve(r) : reject(new Error("no answer"))));
+    signal.addEventListener("abort", () => answers.delete(call) && reject(new Error("too late")));
+    native.seerr(call, server, method, url.slice(server.length), body || "");
+  });
+}
+
 export class SeerrClient {
   constructor({ baseUrl, fetchImpl } = {}) {
     this.baseUrl = baseUrl.replace(/\/+$/, "");
+    this.jellyfin = null; // whoever signed in, to sign in again when the session ends
+    this.sessions = 0; // how many times
     this._fetch = fetchImpl || ((...a) => fetch(...a));
   }
 
-  async request(method, path, { params = {}, json } = {}) {
+  async request(method, path, options) {
+    const used = this.sessions;
+    try {
+      return await this.ask(method, path, options);
+    } catch (e) {
+      if (!e.refused || !this.jellyfin) throw e;
+      if (this.sessions === used) { // else another question has just signed in again
+        this.again ||= this.open(this.jellyfin).finally(() => (this.again = null));
+        await this.again;
+        if (this.sessions === used) throw e; // still signed in: it is the right that is missing
+      }
+      return this.ask(method, path, options);
+    }
+  }
+
+  async ask(method, path, { params = {}, json } = {}) {
     // Seerr refuses « + » for a space: no URLSearchParams.
     const q = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
     const abort = new AbortController();
@@ -39,40 +82,54 @@ export class SeerrClient {
         signal: abort.signal,
       });
     } catch {
-      throw new JellyfinError("Seerr ne répond pas");
+      throw new SeerrError("Seerr ne répond pas.");
     } finally {
       clearTimeout(timer);
     }
-    if (resp.status === 401 || (resp.status === 403 && path === "/auth/me")) throw new AuthError("Non connecté à Seerr");
     const text = await resp.text();
-    let data = {};
+    let data = null;
     try {
       data = text ? JSON.parse(text) : {};
     } catch {
-      /* an error page */
+      /* a page, not an answer of Seerr */
     }
-    if (!resp.ok) throw new JellyfinError(data.message || `Erreur de Seerr (${resp.status})`);
+    // The same answer without a session and without the right to do something.
+    if ([401, 403].includes(resp.status)) throw Object.assign(new SeerrError(data?.message || "Seerr refuse : ce compte n'en a pas le droit."), { refused: true });
+    if (!resp.ok || !data) throw Object.assign(new SeerrError(data?.message || `Erreur de Seerr (${resp.status})`), { status: resp.status });
     return data;
   }
 
+  /** Its version; fails when something else, or nothing, is at this address. */
+  async version() {
+    const { version } = await this.ask("GET", "/status", { params: { checkUpdateAvailable: false } }).catch((e) => {
+      if (e.status) return {};
+      throw e;
+    });
+    if (!version) throw new SeerrError("Seerr n'est pas à cette adresse.");
+    return version;
+  }
+
   me() {
-    return this.request("GET", "/auth/me");
+    return this.ask("GET", "/auth/me");
   }
 
   /** The session left by the last visit when it is this person's, else a new one. */
   async open(jellyfin) {
     const plain = (id) => (id || "").replace(/-/g, "").toLowerCase();
     const me = await this.me().catch(() => null); // somebody else's, or none
-    if (me && plain(me.jellyfinUserId) === plain(jellyfin.userId)) return me;
-    return this.signIn(jellyfin);
+    const who = me && plain(me.jellyfinUserId) === plain(jellyfin.userId) ? me : await this.signIn(jellyfin);
+    this.jellyfin = jellyfin;
+    return who;
   }
 
   /** Signs in without a password: Seerr asks Jellyfin for a code, which the person signed in
    *  here accepts at once (Quick Connect). `jellyfin`: a JellyfinClient. */
   async signIn(jellyfin) {
-    const { code, secret } = await this.request("POST", "/auth/jellyfin/quickconnect/initiate");
+    const { code, secret } = await this.ask("POST", "/auth/jellyfin/quickconnect/initiate");
     await jellyfin.approveCode(code, jellyfin.userId);
-    return this.request("POST", "/auth/jellyfin/quickconnect/authenticate", { json: { secret } });
+    const me = await this.ask("POST", "/auth/jellyfin/quickconnect/authenticate", { json: { secret } });
+    this.sessions += 1;
+    return me;
   }
 
   async search(query) {
@@ -139,6 +196,15 @@ export const picture = (path, width = "w342") => (path ? `${PICTURES}/${width}${
 export const nameOf = (t) => t.title || t.name || "";
 export const yearOf = (t) => (t.releaseDate || t.firstAirDate || "").slice(0, 4);
 
+export const askedBy = (r) => r.requestedBy?.displayName || r.requestedBy?.username || "quelqu'un";
+
+/** « Film », « Saisons 1, 2 »: what a request is about. */
+export function askedFor(r, kind) {
+  if (kind === "movie") return "Film";
+  const numbers = (r.seasons || []).map((s) => s.seasonNumber).sort((a, b) => a - b);
+  return numbers.length > 1 ? `Saisons ${numbers.join(", ")}` : `Saison ${numbers[0] ?? "?"}`;
+}
+
 /** Download progress in %, or null when nothing is downloading. */
 export function downloaded(info) {
   const files = (info?.downloadStatus || []).filter((d) => d.size > 0);
@@ -155,7 +221,7 @@ export function stateOf(info) {
   if (status === PROCESSING) return { key: "accepted", label: "Acceptée" };
   if (status === PENDING) return { key: "pending", label: "En attente" };
   if (status === PARTIAL) return { key: "partial", label: "En partie" };
-  const last = (info?.requests || []).at(-1);
+  const last = (info?.requests || []).slice(-1)[0]; // no at(): Chrome 91 on some boxes
   if (last?.status === DECLINED) return { key: "declined", label: "Refusée" };
   return null;
 }

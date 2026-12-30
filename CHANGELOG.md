@@ -12,6 +12,10 @@ Based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The notes of 
   address: `http://jellyfin.local`.
 
 ### Added
+- PC, phone and TV: « Demandes », films and series that are not in the library, requested through
+  [Seerr](https://github.com/seerr-team/seerr): search, state of each request, and « Accepter » /
+  « Refuser » for those who may decide, also on the posters of the home page. No password to type. Off
+  until the address of Seerr is given in the settings; the phone needs a relay (`web/nginx.conf`).
 - PC, phone and TV: the audio and subtitles chosen by hand are kept for the whole series, for each
   profile and on every device.
 - PC and TV: updates from the GitHub releases, with a stable and a beta channel. The Windows app has its

@@ -82,7 +82,7 @@ def test_home_library_details_play_and_mark_played(
     # Home rows load asynchronously; the music library is not shown.
     wait_until(lambda: home.resume.model.rowCount() == 2 and len(home.libraries) == 2)
     wait_until(lambda: all(s.model.rowCount() > 0 for _, s in home.libraries))
-    assert [b.text() for b in shell.nav_group.buttons()] == [
+    assert [b.text() for b in shell.nav_group.buttons() if b.isVisible()] == [
         "Accueil", "Films", "Séries", "Ma liste",
     ]
     # Banner and discovery rows

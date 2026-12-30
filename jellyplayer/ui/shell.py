@@ -65,6 +65,7 @@ from jellyplayer.ui.playback import PlayRequest
 from jellyplayer.ui.player_controls import SLEEP_AT_END
 from jellyplayer.ui.player_page import PlayerPage
 from jellyplayer.ui.profiles import avatar, initial
+from jellyplayer.ui.requests import RequestPage, RequestsPage
 from jellyplayer.ui.session import Session
 from jellyplayer.ui.settings import SettingsDialog
 from jellyplayer.ui.titlebar import (
@@ -79,6 +80,7 @@ Item = dict[str, Any]
 SEARCH_TYPES = ["Movie", "Series", "Episode"]
 PAGE_FADE_MS = 160
 FAVORITES = "favorites"  # nav button of « Ma liste »
+REQUESTS = "requests"  # nav button of « Demandes »
 PERSON_ICON = 28
 
 
@@ -195,6 +197,14 @@ class Shell(QWidget):
         self.nav_group.setExclusive(True)
         self.home_button = self._nav_button("Accueil")
         self.home_button.clicked.connect(self.go_home)
+        self.requests_button = self._nav_button("Demandes")
+        self.requests_button.setProperty("view_id", REQUESTS)
+        self.requests_button.clicked.connect(self.open_requests)
+        self.requests_button.hide()  # until the libraries are there: see _on_views
+        self.waiting_label = QLabel(self)
+        self.waiting_label.setObjectName("WaitingCount")
+        self.waiting_label.setToolTip("Demandes à valider")
+        self.waiting_label.hide()
 
         self.stack = QStackedWidget()
         lay.addWidget(self.stack, 1)
@@ -233,8 +243,10 @@ class Shell(QWidget):
         self.home.play_requested.connect(self.play_title)
         self.home.resume_requested.connect(lambda item: self.play_title(item, resume=True))
         self.home.favorites_requested.connect(self.open_favorites)
+        session.prefs_changed.connect(session.set_up_seerr)  # before the pages use it
         session.prefs_changed.connect(self.home.on_prefs_changed)
         session.prefs_changed.connect(self._update_tint)
+        session.prefs_changed.connect(self.show_requests)
         self._show_root(self.home)
         self.home_button.setChecked(True)
         self.home.refresh()
@@ -270,6 +282,9 @@ class Shell(QWidget):
         controls.sleep_selected.connect(self._set_sleep)
         self.player_page.next_requested.connect(lambda ep: self._skip_to_next(ep, False))
         session.prefs_changed.connect(self.look_for_update)
+        self.home.requests_requested.connect(self.open_requests)
+        session.notice.connect(lambda text: self._show_footer(text, hide_after_ms=5000))
+        session.requests_changed.connect(self.count_waiting)
         self._load_views()
         self.look_for_update()
 
@@ -361,7 +376,38 @@ class Shell(QWidget):
         mine = self._nav_button("Ma liste")
         mine.clicked.connect(self.open_favorites)
         mine.setProperty("view_id", FAVORITES)
+        # After the libraries.
+        self.nav_layout.addWidget(self.requests_button)
+        self.nav_layout.addWidget(self.waiting_label, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.show_requests()
         self.home.set_libraries(views)
+
+    def show_requests(self) -> None:
+        """« Demandes » is there once Seerr is set up."""
+        self.requests_button.setVisible(self.session.seerr is not None)
+        self.waiting_label.hide()
+        self.count_waiting()
+
+    def count_waiting(self) -> None:
+        """The number of requests to decide, next to « Demandes ». Nothing for the others."""
+        seerr = self.session.seerr
+        if seerr is None:
+            return
+
+        def done(count: int) -> None:
+            self.session.keep_seerr()
+            self.waiting_label.setText(str(count))
+            self.waiting_label.setVisible(count > 0 and self.session.seerr is seerr)
+
+        self.session.run(seerr.waiting_count, done, lambda _e: None, owner=self)
+
+    def open_requests(self) -> None:
+        if self.session.seerr is None:
+            return
+        page = RequestsPage(self.session)
+        self._wire(page)
+        self._show_root(page)
+        self._check_nav(REQUESTS)
 
     def _check_nav(self, view_id: str | None) -> None:
         for b in self.nav_group.buttons():
@@ -548,6 +594,8 @@ class Shell(QWidget):
         kind = item.get("Type")
         if kind in PERSON_TYPES:
             self.open_person(item)
+        elif kind == "Request":
+            self.push(RequestPage(self.session, item["Seerr"]))
         elif kind == "Series":
             self.push(SeriesPage(self.session, item))
         elif kind == "Season" and item.get("SeriesId"):

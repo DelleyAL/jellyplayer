@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFormLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QListWidgetItem,
     QRadioButton,
@@ -20,6 +21,8 @@ from PySide6.QtWidgets import (
 )
 
 from jellyplayer import __version__, config, update
+from jellyplayer.api import normalize_url
+from jellyplayer.seerr import guess_address
 from jellyplayer.ui.labels import HOME_ROWS, home_rows
 
 HWDEC_CHOICES: list[tuple[str, str]] = [
@@ -92,6 +95,8 @@ class SettingsDialog(QDialog):
         self.rows.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
         names = dict(HOME_ROWS)
         for row_id, on in home_rows(prefs.get("home")):
+            if row_id == "requests" and not prefs.get("seerr"):
+                continue
             entry = QListWidgetItem(names[row_id])
             entry.setData(Qt.ItemDataRole.UserRole, row_id)
             # No drop on a row, only between two rows: a drop on a row would replace it.
@@ -99,7 +104,7 @@ class SettingsDialog(QDialog):
                            & ~Qt.ItemFlag.ItemIsDropEnabled)
             entry.setCheckState(Qt.CheckState.Checked if on else Qt.CheckState.Unchecked)
             self.rows.addItem(entry)
-        self.rows.setFixedHeight(self.rows.sizeHintForRow(0) * len(names) + 10)
+        self.rows.setFixedHeight(self.rows.sizeHintForRow(0) * self.rows.count() + 10)
         rows = QVBoxLayout()
         rows.setSpacing(4)
         rows.addWidget(self.rows)
@@ -107,6 +112,18 @@ class SettingsDialog(QDialog):
         rows_hint.setObjectName("Muted")
         rows.addWidget(rows_hint)
         form.addRow("Accueil", rows)
+
+        self.seerr = QLineEdit(str(prefs.get("seerr") or ""))
+        self.seerr.setPlaceholderText(guess_address(cfg.server_url))
+        seerr = QVBoxLayout()
+        seerr.setSpacing(4)
+        seerr.addWidget(self.seerr)
+        seerr_hint = QLabel("Adresse de Seerr, pour demander un film ou une série. "
+                            "Vide : pas de demandes.")
+        seerr_hint.setObjectName("Muted")
+        seerr_hint.setWordWrap(True)
+        seerr.addWidget(seerr_hint)
+        form.addRow("Demandes", seerr)
 
         self.fullscreen = QCheckBox("Lancer la lecture en plein écran")
         self.fullscreen.setChecked(bool(prefs.get("fullscreen")))
@@ -159,6 +176,7 @@ class SettingsDialog(QDialog):
                     }
                     for entry in (self.rows.item(i) for i in range(self.rows.count()))
                 ],
+                "seerr": normalize_url(self.seerr.text()),
                 "hwdec": self.hwdec.currentData(),
                 "beta": self.beta.isChecked(),
             }

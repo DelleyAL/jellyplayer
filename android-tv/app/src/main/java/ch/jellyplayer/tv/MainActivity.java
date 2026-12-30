@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private volatile String server = "";
+    private Seerr seerr;
     private String[] update; // {address, checksum} waiting for the permission to install
 
     @SuppressLint({"SetJavaScriptEnabled", "JavascriptInterface"})
@@ -63,6 +64,7 @@ public class MainActivity extends Activity {
         }
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0)
             WebView.setWebContentsDebuggingEnabled(true); // debug builds only
+        seerr = new Seerr(getSharedPreferences("seerr", MODE_PRIVATE));
         web = new WebView(this);
         setContentView(web);
 
@@ -259,6 +261,15 @@ public class MainActivity extends Activity {
                 update = new String[]{address, sha256};
                 startUpdate();
             });
+        }
+
+        /** One question to Seerr (js/seerr.js); the answer comes back through {@code jellySeerr(...)}. */
+        @JavascriptInterface
+        public void seerr(int call, String server, String method, String path, String body) {
+            seerr.ask(server, method, path, body, (status, text) -> runOnUiThread(() -> {
+                if (!isDestroyed())
+                    web.evaluateJavascript("jellySeerr(" + call + "," + status + "," + JSONObject.quote(text) + ")", null);
+            }));
         }
 
         /** Names of the video players, for the settings page. */

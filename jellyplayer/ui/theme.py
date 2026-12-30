@@ -103,6 +103,12 @@ QPushButton#SeeAll {{
     background: transparent; border: none; color: {c.muted}; padding: 2px 8px;
 }}
 QPushButton#SeeAll:hover {{ color: {c.text}; }}
+#WaitingCount {{
+    background: #d9363e; color: white; border-radius: 9px; padding: 1px 6px;
+    font-size: 9pt; font-weight: 700;
+}}
+#Decision {{ background: {c.surface_2}; border: 1px solid {c.border}; border-radius: 12px; }}
+#DecisionTitle {{ font-size: 12pt; font-weight: 700; }}
 #Status {{ color: {c.muted}; padding: 24px; font-size: 11pt; }}
 
 QPushButton {{

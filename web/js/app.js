@@ -11,7 +11,7 @@ import { alreadyChosen, refreshMe, renderLogin, showProfiles } from "./login.js"
 import { installNav } from "./nav.js";
 import { isIOS, native, playItem } from "./player.js";
 import { several } from "./profiles.js";
-import { renderRequest, renderRequests } from "./requests.js";
+import { findSeerr, renderRequest, renderRequests } from "./requests.js";
 import { renderSettings } from "./settings.js";
 import { markNav, onError, renderLibraries, shell } from "./shell.js";
 import { app, focusFirst, go, makeClient, page, session, setTint, store } from "./state.js";
@@ -97,6 +97,12 @@ function start() {
   window.onpopstate = route;
   if (!location.hash || location.hash === "#/") history.replaceState(null, "", "#/home");
   route();
+  const c = app.client;
+  findSeerr().then((found) => {
+    if (!found || c !== app.client || app.stopPlayback) return; // the next start shows it
+    shell();
+    route();
+  });
 }
 
 if (native()) {
