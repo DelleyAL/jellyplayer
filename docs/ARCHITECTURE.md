@@ -157,7 +157,7 @@ JavaScript modules loaded as is by the browser, from `web/js/app.js`:
 | `player.js`, `profile.js` | playback, and what the browser can read; another audio track than the one the browser plays in the file (the default track, else the first one: `fileAudioIndex`, not `DefaultAudioStreamIndex`, which the server aligns on the requested track) goes through the server's stream (sound converted, video copied). `PlaybackInfo` always gets `MediaSourceId`, otherwise the server ignores the requested tracks; the menu shows the track really sent (`playedAudioIndex`) |
 | `actions.js` | playing a title, quick menu of a poster, « Surprends-moi » |
 | `ui.js` | posters, rows, menus, messages |
-| `nav.js` | remote and keyboard: cursor and scrolling |
+| `nav.js` | remote and keyboard: cursor and scrolling. `nextTo` takes the nearest element, middle to middle, but ↑ and ↓ never jump over one that lies straight in the way |
 | `requests.js`, `discover.js`, `seerr.js`, `catalogue.js` | « Demandes »: the pages, the suggestions and their categories, the client of Seerr, the list of the categories |
 | `api.js`, `labels.js`, `profiles.js`, `update.js` | Jellyfin client, texts and tracks, profiles, update of the TV app |
 
@@ -183,6 +183,8 @@ JavaScript modules loaded as is by the browser, from `web/js/app.js`:
   picture comes, the app tries the next mode and remembers the one that works, per film or series. If the
   chosen audio track cannot be played, `playingAudio()` gives the one really played: it is the one shown
   in the menu and sent to Jellyfin.
+- The keyboard of the box opens as soon as a field has the focus, and then takes the arrows. The address of
+  Seerr, in the middle of the settings, is therefore read-only until OK is pressed on it (`seerrSettings`).
 - `HevcHeaders` fixes on the fly the header of HEVC videos with 16 B-frames: the Swisscom box's decoder
   gives no picture otherwise.
 - `Scrub` and `Previews`: moving in the film with the remote, and small pictures.

@@ -213,7 +213,7 @@ Menu **☰ → « Réglages… »**:
 
 1. In Jellyfin, Quick Connect must be on (it is by default), and Seerr must use this Jellyfin.
 2. Give the address of Seerr: on the PC in **Réglages → Demandes**; on the TV in **Réglages → Demandes
-   (Seerr)**, once per device.
+   (Seerr)**, once per device (OK on the address to change it, then **Activer les demandes**).
 3. On the phone, the web server must pass Seerr on: see the commented part of
    [web/nginx.conf](web/nginx.conf). The app then finds it by itself.
 
