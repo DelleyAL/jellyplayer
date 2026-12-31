@@ -780,6 +780,22 @@ class Shell(QWidget):
         )
         if not self.session.play(req):
             self._leave_player()
+            return
+        self._follow(episode)
+
+    def _follow(self, episode: Item) -> None:
+        """The player was opened on an episode's page: « Retour » shows the new episode's."""
+        page = self.current
+        if (
+            isinstance(page, DetailsPage)
+            and page.item.get("Type") == "Episode"
+            and page.item.get("SeriesId") == episode.get("SeriesId")
+        ):
+            self._drop(self.history.pop())
+            page = DetailsPage(self.session, episode)
+            self._wire(page)
+            self.history.append(page)
+            self.stack.addWidget(page)
 
     def _on_playback_finished(self, item: Item, state: PlaybackState) -> None:
         if item.get("Type") == "Trailer":
