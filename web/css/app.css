@@ -392,6 +392,7 @@ body.ios .tabbar::before { /* the glass; apart, so that it can fade when the bar
   backdrop-filter: saturate(170%) blur(22px); -webkit-backdrop-filter: saturate(170%) blur(22px);
 }
 body.ios.playing .tabbar { display: none; }
+body.ios .toast { bottom: calc(100px + env(safe-area-inset-bottom)); } /* above the bar */
 .tab-item {
   position: relative; flex: 1 1 0; min-width: 0; height: 100%; border-radius: 29px;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
@@ -401,8 +402,12 @@ body.ios.playing .tabbar { display: none; }
 }
 .tab-item.active { background: rgba(28, 32, 33, .62); }
 .tab-icon svg { width: 27px; height: 27px; fill: currentColor; display: block; }
-/* folded: two round buttons, the current tab and the search */
-body.ios .tabbar.mini { pointer-events: none; justify-content: flex-start; }
+/* folded (phone, see ROOMY in shell.js): two round buttons near the edges of the screen, the current tab
+   and the search */
+body.ios .tabbar.mini {
+  left: max(20px, env(safe-area-inset-left)); right: max(20px, env(safe-area-inset-right)); width: auto; transform: none;
+  pointer-events: none; justify-content: flex-start;
+}
 body.ios .tabbar.mini::before { opacity: 0; }
 /* The hidden tabs take no room: the current one is always at the left, the search at the right. */
 body.ios .tabbar.mini .tab-item { flex: 0 0 0; opacity: 0; border-width: 0; }
@@ -522,7 +527,6 @@ body.ios .settings h3 { color: var(--muted); font-size: 13px; text-transform: up
   body.ios .episode-overview { font-size: 13px; margin-top: 6px; -webkit-line-clamp: 3; }
 
   body.ios input.search { margin-bottom: 12px; }
-  body.ios .toast { bottom: calc(100px + env(safe-area-inset-bottom)); }
 }
 
 /* -- iPad ---------------------------------------------------------------------------------- */
