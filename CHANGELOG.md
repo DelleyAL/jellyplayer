@@ -82,6 +82,9 @@ Based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The notes of 
 - Immediate pause when clicking on the video; « Changement de langue… » while the audio track changes.
 
 ### Fixed
+- TV and phone: « Épisode suivant » goes straight to the next episode, on a black screen while it loads: the
+  title page is no longer seen in between. PC, phone and TV: « Retour » then shows the page of the
+  episode being watched, not of the first one played.
 - iPad: the bottom bar always shows all its tabs, instead of two buttons in the middle of the screen; one press
   changes tab. Phone on its side: the two buttons are near the edges. Short messages show above the bar.
 - Phone: at the next episode (and when starting a title), the language shown is always the one heard. The

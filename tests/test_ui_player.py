@@ -217,6 +217,34 @@ def test_episode_end_offers_the_next_one(qapp, wait_until, tmp_path: Path, cfg_p
     win.close()
 
 
+def test_back_shows_the_page_of_the_last_episode_played(
+    qapp, wait_until, tmp_path: Path, cfg_path: Path  # noqa: F811
+) -> None:
+    from jellyplayer.ui.details import DetailsPage
+
+    client = FakeClient()
+    win = make_window(logged_cfg(), client, tmp_path, FakePlay(reached_end=True))
+    shell = win.shell
+    assert shell is not None
+    shell.open_item(client.episodes_by_season[f"{client.series[0]['Id']}-season1"][3])
+    first = shell.current
+    assert isinstance(first, DetailsPage)
+    depth = len(shell.history)
+    first.play_button.click()
+    page = shell.player_page
+    for code in ("S01E05", "S02E01"):  # two episodes in a row
+        wait_until(lambda c=code: page.offering_next and c in page.surface.up_next.name.text())
+        page.surface.up_next.play_button.click()
+        assert shell.in_player
+    wait_until(lambda: page.offering_next and "S02E02" in page.surface.up_next.name.text())
+    page.surface.up_next.cancel_button.click()
+    last = shell.current
+    assert isinstance(last, DetailsPage) and shell.stack.currentWidget() is last
+    assert "season2-ep1" in last.item["Id"]
+    assert len(shell.history) == depth
+    win.close()
+
+
 def test_countdown_starts_the_next_episode(qapp, wait_until) -> None:
     from jellyplayer.ui.player_page import PlayerPage
 

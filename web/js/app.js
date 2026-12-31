@@ -14,7 +14,7 @@ import { several } from "./profiles.js";
 import { findSeerr, renderDiscover, renderRequest, renderRequests } from "./requests.js";
 import { renderSettings } from "./settings.js";
 import { markNav, onError, renderLibraries, shell } from "./shell.js";
-import { app, focusFirst, go, makeClient, page, session, setTint, store } from "./state.js";
+import { app, focusFirst, go, makeClient, page, returnFromPlayer, session, setTint, store } from "./state.js";
 import { choose, h } from "./ui.js";
 
 async function renderPlay(id) {
@@ -63,7 +63,10 @@ async function route() {
   window.scrollTo(0, 0);
   document.body.dataset.page = name || "home";
   if (name && !["home", "item", "play"].includes(name)) setTint("");
-  page().replaceChildren(h("div.status", "Chargement…"));
+  // On the way to the player, and from one episode to the next: already its black screen.
+  const opening = name === "play" && !!session.pendingPlay && !native();
+  document.body.classList.toggle("playing", opening);
+  page().replaceChildren(opening ? h("div.player", h("div.player-status", "Chargement…")) : h("div.status", "Chargement…"));
   try {
     if (name === "library") await renderLibrary(arg);
     else if (name === "libraries") await renderLibraries();
@@ -79,6 +82,8 @@ async function route() {
     else if (name === "play") await renderPlay(arg);
     else await renderHome();
   } catch (e) {
+    document.body.classList.remove("playing");
+    native()?.showLoading(false);
     // Left meanwhile for the sign-in or « Qui regarde ? », or somebody else watches by now.
     if (c !== app.client || !page()) return;
     onError(e);
@@ -95,7 +100,10 @@ function start() {
   shell();
   refreshMe();
   // Back / forward (and an address typed by hand) come as popstate.
-  window.onpopstate = route;
+  window.onpopstate = () => {
+    returnFromPlayer();
+    route();
+  };
   if (!location.hash || location.hash === "#/") history.replaceState(null, "", "#/home");
   route();
   const c = app.client;

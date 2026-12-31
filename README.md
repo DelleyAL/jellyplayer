@@ -336,9 +336,9 @@ two round buttons: the current tab, which opens the bar, and the search.
 straight from `image.tmdb.org`.
 
 **End of an episode.** During the credits, the button becomes « Épisode suivant » (phone and TV); the
-episode left counts as watched. If more than 30 s remain after the credits, there is a scene to see: the
-button stays « Passer le générique de fin ». The iPhone's full screen is Apple's player: no button of the
-app can be shown there.
+episode left counts as watched, and « Retour » from the new one shows its own page. If more than 30 s
+remain after the credits, there is a scene to see: the button stays « Passer le générique de fin ». The
+iPhone's full screen is Apple's player: no button of the app can be shown there.
 
 **On your own server**: `python scripts/publish_home.py` sends the page over SSH; the address and the
 folder come from `scripts/home.local.json`, a personal file that is never committed (example in

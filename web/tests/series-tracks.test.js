@@ -70,14 +70,14 @@ test("TV: what was chosen in the native player goes to the next episode and to t
   client.episodes = async () => [item, { ...episode, Id: "e2" }];
   client.mediaSegments = async () => [];
   let sent;
-  globalThis.JellyNative = { play: (json) => (sent = JSON.parse(json)) };
+  globalThis.JellyNative = { play: (json) => (sent = JSON.parse(json)), showLoading() {} };
   const went = [];
-  const app = { client, prefs: { lang: "vf", subtitles: "none" }, back: () => went.push("back"), replace: (route, opts) => went.push([route, opts.kept]) };
+  const app = { client, prefs: { lang: "vf", subtitles: "none" }, back: () => went.push("back"), playNext: (id, next, opts) => went.push([id, next, opts.kept]) };
   await playItem(app, item);
   assert.deepEqual([sent.audioIndex, sent.subtitleIndex], [1, null]);
   await jellyNativeDone({ itemId: "e1", ended: true, next: true, audioIndex: 2, subtitleIndex: 3 });
   const kept = { audio: { Language: "jpn" }, subtitle: { Language: "fre" } };
-  assert.deepEqual(went, [["#/play/e2", kept]]);
+  assert.deepEqual(went, [["e1", "e2", kept]]);
 
   await playItem(app, item, { kept });
   assert.deepEqual([sent.audioIndex, sent.subtitleIndex], [2, 3]);

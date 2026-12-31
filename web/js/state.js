@@ -24,6 +24,7 @@ export const session = {
   surprise: null, // id of the title drawn by « Surprends-moi »
   homeCache: null, // banner and genre picks stay the same while the app is open
   pendingPlay: null, // options of the « Lecture » button just pressed
+  followed: null, // {from, to}: episode the player was opened on, and the one it went on to
   backHere: null, // where « Retour » goes from the sign-in pages
 };
 
@@ -41,9 +42,11 @@ export const app = {
     else go("#/home");
     return true;
   },
-  replace(route, opts) {
-    if (route.startsWith("#/play/")) session.pendingPlay = opts || session.pendingPlay || {};
-    go(route, { replace: true });
+  /** The player goes on from the episode `id` to `next`. */
+  playNext(id, next, opts) {
+    session.followed = { from: session.followed?.to === id ? session.followed.from : id, to: next };
+    session.pendingPlay = opts;
+    go(`#/play/${next}`, { replace: true });
   },
   open(item) {
     if (PERSON_TYPES.has(item.Type)) go(`#/person/${item.Id}`);
@@ -52,6 +55,14 @@ export const app = {
     else go(`#/item/${item.Id}`);
   },
 };
+
+/** « Retour » from the player: the page of the episode it was opened on becomes the one of the
+ *  last episode played. */
+export function returnFromPlayer() {
+  const { from, to } = session.followed || {};
+  session.followed = null;
+  if (from && location.hash === `#/item/${from}`) history.replaceState(null, "", `#/item/${to}`);
+}
 
 /** Page background: the colour of the film shown, or the default one. */
 export function setTint(color) {

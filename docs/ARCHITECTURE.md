@@ -165,6 +165,9 @@ JavaScript modules loaded as is by the browser, from `web/js/app.js`:
   filled in by `app.js` at the start.
 - Pages change with `history.pushState`, never with `location.hash`: in the Home Screen app (iOS 27), a
   change of `hash` reloads the whole page.
+- From one episode to the next, `app.playNext` replaces the address and remembers the episode the player was
+  opened on (`session.followed`): « Retour » turns the page of that one into the page of the last episode
+  (`returnFromPlayer`). On the PC, `Shell._follow` replaces the page under the player.
 - `css/app.css` serves the three screens: `body.tv` for the box, `body.ios` for phone and tablet. The
   order matters: a rule further down replaces a similar one above.
 
@@ -172,6 +175,10 @@ JavaScript modules loaded as is by the browser, from `web/js/app.js`:
 
 - `MainActivity` shows `web/` in a WebView and gives it `window.JellyNative` (start playback, update…).
   The pictures go through it: the page is `https`, the server `http`.
+- « Épisode suivant » closes `PlayerActivity`, and the page asks the server for the next episode before opening
+  another one. Meanwhile `MainActivity` covers the page with a black « Chargement… » screen, put up in
+  `onActivityResult` (before the page can be seen) or by the page (`showLoading`), and removed when the next player
+  covers it, on Back, or when the page has an error to show.
 - `PlayerActivity` plays the film. `Engine` has two versions: `ExoEngine` (default) and `VlcEngine`. If no
   picture comes, the app tries the next mode and remembers the one that works, per film or series. If the
   chosen audio track cannot be played, `playingAudio()` gives the one really played: it is the one shown
