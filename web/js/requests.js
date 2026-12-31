@@ -45,16 +45,10 @@ export function seerrSettings(changed) {
       message.textContent = e.message;
     }
   };
-  // TV: the keyboard opens with OK only. Opened by the focus, it kept the arrows for itself.
-  input.readOnly = !!native();
-  input.addEventListener("blur", () => (input.readOnly = !!native()));
   input.addEventListener("keydown", (ev) => {
     if (ev.key !== "Enter") return;
     ev.preventDefault();
-    if (!input.readOnly) return void connect();
-    input.blur(); // the keyboard only comes with a new focus
-    input.readOnly = false;
-    input.focus();
+    connect();
   });
   return [
     h("h3", "Demandes (Seerr)"),

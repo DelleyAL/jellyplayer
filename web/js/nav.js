@@ -164,6 +164,29 @@ function reveal(el) {
 
 const KEYS = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
 
+/** TV: the keyboard opens with OK only. Opened by the focus, it kept the arrows for itself. A
+ *  field is read-only until OK; Android then opens its keyboard by itself. */
+export function keyboardOnOk(doc = document) {
+  const isField = (el) => el?.tagName === "INPUT";
+  doc.addEventListener("focusin", ({ target, relatedTarget: from }) => {
+    // From a field being typed in: its keyboard went on to the next one and stays open.
+    if (isField(target)) target.readOnly = !(isField(from) && !from.readOnly);
+  });
+  doc.addEventListener("keydown", (ev) => {
+    const el = ev.target;
+    if (!isField(el)) return;
+    if (ev.key === "ArrowUp" || ev.key === "ArrowDown") el.readOnly = true; // the keyboard is closed
+    if (ev.key !== "Enter") return;
+    const fields = [...(el.form?.elements || [])].filter(isField);
+    const next = fields[fields.indexOf(el) + 1];
+    if (!el.readOnly && !next) return void (el.readOnly = true); // done typing: the page acts
+    ev.preventDefault(); // a form is sent from its last field only
+    ev.stopPropagation();
+    if (el.readOnly) el.readOnly = false;
+    else next.focus();
+  }, true);
+}
+
 /** `root` holds everything reachable, `start` where the focus begins when nothing has it. */
 export function installNav({ onBack, root = () => document.querySelector("#page") || document.body, start = root }) {
   // Where the focus was, in the page: its row may disappear (empty once loaded).

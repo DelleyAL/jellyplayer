@@ -8,7 +8,7 @@ import { renderFavorites, renderGenre, renderLibrary, renderPerson, renderSearch
 import { renderHome } from "./home.js";
 import { fmtTime, resumeSeconds } from "./labels.js";
 import { alreadyChosen, refreshMe, renderLogin, showProfiles } from "./login.js";
-import { installNav } from "./nav.js";
+import { installNav, keyboardOnOk } from "./nav.js";
 import { isIOS, native, playItem } from "./player.js";
 import { several } from "./profiles.js";
 import { findSeerr, renderDiscover, renderRequest, renderRequests } from "./requests.js";
@@ -116,6 +116,7 @@ function start() {
 
 if (native()) {
   document.body.classList.add("tv");
+  keyboardOnOk();
   // A 1080p TV counts as 960 px wide: everything looked zoomed in. Lay out on 1280 px.
   document.querySelector('meta[name="viewport"]').content = "width=1280";
 }

@@ -82,9 +82,11 @@ Based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The notes of 
 - Immediate pause when clicking on the video; « Changement de langue… » while the audio track changes.
 
 ### Fixed
-- TV: « Activer les demandes », in the settings, can be reached with the arrows. The remote jumped over it, and
-  the keyboard opened by itself on the address of Seerr: it now opens with OK. Phone and TV: after
-  « Activer » or « Désactiver les demandes », the settings stay at the same place instead of going back to the top.
+- TV: « Activer les demandes », in the settings, can be reached with the arrows. The remote jumped over it.
+  Phone and TV: after « Activer » or « Désactiver les demandes », the settings stay at the same place instead of
+  going back to the top.
+- TV: in every field (sign-in, search, requests, address of Seerr), the keyboard opens with OK only. It opened by
+  itself and kept the arrows. Its validation key goes on to the next field, or closes it.
 - TV and phone: « Épisode suivant » goes straight to the next episode, on a black screen while it loads: the
   title page is no longer seen in between. PC, phone and TV: « Retour » then shows the page of the
   episode being watched, not of the first one played.

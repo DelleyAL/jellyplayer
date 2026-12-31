@@ -360,7 +360,8 @@ Screen**. The app then opens in full screen. Jellyfin already allows calls from 
 The `android-tv/` folder is an app for Android TV and Google TV boxes, made on a Swisscom Box (Android
 TV 12).
 
-- **Interface**: the web version above, included in the app and driven by the remote.
+- **Interface**: the web version above, included in the app and driven by the remote. In a
+  field, OK opens the keyboard.
 - **Playback**: native, with ExoPlayer (and libVLC as a fallback), which reads **the original file** as
   on PC: HEVC, DTS, TrueHD, PGS… decoded by the box, with nothing asked of the server.
 - **Remote during playback**: OK = pause; ← / → = −10 s / +30 s, the presses add up (3 times → = +1:30);

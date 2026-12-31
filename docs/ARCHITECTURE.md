@@ -183,8 +183,9 @@ JavaScript modules loaded as is by the browser, from `web/js/app.js`:
   picture comes, the app tries the next mode and remembers the one that works, per film or series. If the
   chosen audio track cannot be played, `playingAudio()` gives the one really played: it is the one shown
   in the menu and sent to Jellyfin.
-- The keyboard of the box opens as soon as a field has the focus, and then takes the arrows. The address of
-  Seerr, in the middle of the settings, is therefore read-only until OK is pressed on it (`seerrSettings`).
+- The keyboard of the box opens as soon as a field has the focus, and then takes the arrows. Every field is
+  therefore read-only until OK is pressed on it (`keyboardOnOk`, `nav.js`). The validation key of the keyboard
+  goes on to the next field of the form; from the last one, it sends the form and the keyboard closes.
 - `HevcHeaders` fixes on the fly the header of HEVC videos with 16 B-frames: the Swisscom box's decoder
   gives no picture otherwise.
 - `Scrub` and `Previews`: moving in the film with the remote, and small pictures.
