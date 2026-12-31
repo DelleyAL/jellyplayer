@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { AuthError, JellyfinClient, JellyfinError, NotFoundError, normalizeUrl } from "../js/api.js";
 import * as L from "../js/labels.js";
-import { directionalDistance, glide, sameLine } from "../js/nav.js";
+import { directionalDistance, glide, nextTo, sameLine } from "../js/nav.js";
 import { buildProfile, playMethod, probeCodecs } from "../js/profile.js";
 
 const MIN = 60 * 10_000_000;
@@ -224,6 +224,32 @@ test("remote: up from the enlarged banner button reaches the bar, not its neighb
   assert.equal(directionalDistance(resume, infos, "down"), Infinity);
   assert.ok(directionalDistance(resume, bar, "up") < Infinity);
   assert.ok(directionalDistance(resume, infos, "right") < Infinity);
+});
+
+test("remote: a wide field does not hide the small button under it", () => {
+  const rect = (left, top, width, height) => ({ left, top, width, height });
+  // the settings page of the TV, around the address of Seerr
+  const field = ["field", rect(64, 335, 512, 49)];
+  const enable = ["enable", rect(64, 398, 200, 47)];
+  const add = ["add", rect(64, 581, 157, 47)];
+  const leave = ["leave", rect(232, 581, 156, 47)];
+  const all = [field, enable, add, leave];
+  const from = ([name, r], dir, usable) => nextTo(r, all.filter(([n]) => n !== name), dir, usable)?.[0];
+  assert.equal(from(field, "down"), "enable");
+  assert.equal(from(leave, "up"), "enable");
+  assert.equal(from(add, "up"), "enable");
+  assert.equal(from(enable, "up"), "field");
+  assert.equal(from(enable, "down"), "add");
+  assert.equal(from(add, "right"), "leave");
+  assert.equal(from(field, "up"), undefined);
+  assert.equal(from(field, "down", (n) => n !== "enable"), "leave"); // hidden: does not count
+});
+
+test("remote: a button aside is not in the way", () => {
+  const rect = (left, top, width, height) => ({ left, top, width, height });
+  const aside = ["aside", rect(300, 60, 50, 40)];
+  const below = ["below", rect(0, 120, 100, 40)];
+  assert.equal(nextTo(rect(0, 0, 100, 40), [aside, below], "down")[0], "below");
 });
 
 test("TV scroll: one movement, never backwards, whatever the presses and the frame rate", () => {

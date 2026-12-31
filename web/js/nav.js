@@ -53,6 +53,27 @@ export function sameLine(a, b) {
   return a.top < b.top + b.height && b.top < a.top + a.height;
 }
 
+/** Where the remote goes from rect `from`: the nearest of `list` ([element, rect]) in direction
+ *  `dir`, or null. Up and down never jump over what lies straight in the way: the middle of a
+ *  small button can be far from the middle of a wide field, and a button further down nearer. */
+export function nextTo(from, list, dir, usable = () => true) {
+  const sideways = dir === "left" || dir === "right";
+  const near = list
+    .filter(([, r]) => !sideways || sameLine(from, r))
+    .map((c) => [directionalDistance(from, c[1], dir), c])
+    .filter(([d]) => d < Infinity)
+    .sort((a, b) => a[0] - b[0])
+    .map(([, c]) => c);
+  let best = near.find(([el]) => usable(el)) || null;
+  if (!best || sideways) return best;
+  const inTheWay = ([el, r]) => {
+    const passed = dir === "down" ? r.top + r.height <= best[1].top : r.top >= best[1].top + best[1].height;
+    return passed && r.left < from.left + from.width && from.left < r.left + r.width && usable(el);
+  };
+  for (let c = near.find(inTheWay); c; c = near.find(inTheWay)) best = c;
+  return best;
+}
+
 // TV: one continuous movement follows the remote, a press only changes where it goes. The
 // browser's own smooth scroll starts again at each press, and on a slow box from a position
 // already out of date: the picture jumped backwards.
@@ -170,17 +191,7 @@ export function installNav({ onBack, root = () => document.querySelector("#page"
       return;
     }
     const from = here ? { ...place, top: place.top - scrollY } : active.getBoundingClientRect();
-    let best = null;
-    let bestD = Infinity;
-    for (const [el, r] of list) {
-      if (el === active) continue;
-      if ((dir === "left" || dir === "right") && !sameLine(from, r)) continue;
-      const d = directionalDistance(from, r, dir);
-      if (d < bestD && shown(el)) {
-        bestD = d;
-        best = [el, r];
-      }
-    }
+    const best = nextTo(from, list.filter(([el]) => el !== active), dir, shown);
     if (!best) return;
     const [el, r] = best;
     place = { page: location.hash, left: r.left, top: r.top + scrollY, width: r.width, height: r.height };
