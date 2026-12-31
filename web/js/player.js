@@ -49,7 +49,7 @@ let sleepDeadline = 0;
 /** Plays `item` (Movie / Episode). `opts`: {startSeconds, audioIndex, subtitleIndex,
  *  mediaSourceId, skipIntro, picked, kept}; picked: what was changed by hand on the title's page
  *  (["audio", "subtitle"]); kept: see seriesTracks, asked to the server when absent.
- *  `app`: {client, prefs, back(), openItem(item), replace(route)}. */
+ *  `app`: {client, prefs, back(), playNext(id, next, opts)}. */
 export async function playItem(app, item, opts = {}) {
   const { client, prefs } = app;
   if (native()) return playNative(app, item, opts);
@@ -369,7 +369,7 @@ export async function playItem(app, item, opts = {}) {
   async function playNext() {
     const next = nextUp;
     await stop({ watched: true });
-    goNext(app, next, tracks.kept);
+    goNext(app, item, next, tracks.kept);
   }
 
   async function stop({ watched } = {}) {
@@ -382,8 +382,8 @@ export async function playItem(app, item, opts = {}) {
     video.pause();
     video.removeAttribute("src");
     video.load();
-    document.body.classList.remove("playing");
     await tracks?.saved(); // the page shown next reads it
+    document.body.classList.remove("playing");
   }
 
   async function onEnded() {
@@ -391,7 +391,7 @@ export async function playItem(app, item, opts = {}) {
     if (sleepAt === SLEEP_END) return app.back();
     const next = nextUp || (await findNext(client, item));
     if (!next) return app.back();
-    offerNext(app, next, root, tracks.kept);
+    offerNext(app, item, next, root, tracks.kept);
   }
 
   video.addEventListener("pause", () => report((b) => client.reportProgress(b)));
@@ -486,18 +486,19 @@ async function findNext(client, item) {
 }
 
 /** Where it was left, or from the start when it was already watched (as on the PC). */
-function goNext(app, next, kept) {
+function goNext(app, item, next, kept) {
   const startSeconds = isPlayed(next) ? 0 : resumeSeconds(next);
   // A resumed episode is already past its opening.
-  app.replace(`#/play/${next.Id}`, { startSeconds, skipIntro: startSeconds === 0, kept });
+  native()?.showLoading(true); // hides the page until the next player is open
+  app.playNext(item.Id, next.Id, { startSeconds, skipIntro: startSeconds === 0, kept });
 }
 
-function offerNext(app, next, root, kept) {
+function offerNext(app, item, next, root, kept) {
   let left = NEXT_COUNTDOWN_S;
   const label = h("span", `Épisode suivant dans ${left} s`);
   const go = () => {
     clearInterval(t);
-    goNext(app, next, kept);
+    goNext(app, item, next, kept);
   };
   const cancel = () => {
     clearInterval(t);
@@ -521,12 +522,16 @@ function offerNext(app, next, root, kept) {
 /** TV app: the native player (libVLC) reads the original file with the same rules. */
 async function playNative(app, item, opts) {
   const { client, prefs } = app;
+  // « Retour » while the server is still answering: the player must not open later.
+  let left = false;
+  app.stopPlayback = () => (left = true);
   const full = item.MediaSources ? item : await client.item(item.Id);
   const streams = full.MediaSources?.[0]?.MediaStreams || [];
   const tracks = await seriesChoice(client, full, opts);
   const { audioIndex, subtitleIndex } = pickStreams(streams, prefs, opts, tracks);
   const mediaSourceId = opts.mediaSourceId || full.MediaSources?.[0]?.Id;
   const [segments, next] = await Promise.all([client.mediaSegments(item.Id).catch(() => []), findNext(client, full)]);
+  if (left) return;
   native().play(
     JSON.stringify({
       server: client.baseUrl,
@@ -561,8 +566,7 @@ async function playNative(app, item, opts) {
       await tracks.saved(); // the page shown next reads it
       return app.back();
     }
-    if (result.next) return goNext(app, next, tracks.kept);
-    offerNext(app, next, document.querySelector("#page"), tracks.kept);
+    if (result.next) return goNext(app, item, next, tracks.kept);
+    offerNext(app, item, next, document.querySelector("#page"), tracks.kept);
   };
-  return () => {};
 }

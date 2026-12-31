@@ -5,12 +5,15 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.graphics.Color;
 import android.net.Uri;
 import android.net.http.HttpResponseCache;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -18,6 +21,8 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.TextView;
 
 import androidx.webkit.WebViewAssetLoader;
 
@@ -49,6 +54,7 @@ public class MainActivity extends Activity {
     private static final long IMAGE_CACHE_BYTES = 200L * 1024 * 1024;
 
     private WebView web;
+    private TextView loading; // from one episode to the next: hides the page
     private volatile String server = "";
     private Seerr seerr;
     private String[] update; // {address, checksum} waiting for the permission to install
@@ -66,7 +72,17 @@ public class MainActivity extends Activity {
             WebView.setWebContentsDebuggingEnabled(true); // debug builds only
         seerr = new Seerr(getSharedPreferences("seerr", MODE_PRIVATE));
         web = new WebView(this);
-        setContentView(web);
+        loading = new TextView(this);
+        loading.setText("Chargement…"); // as in the player
+        loading.setTextColor(getColor(R.color.text));
+        loading.setTextSize(20);
+        loading.setGravity(Gravity.CENTER);
+        loading.setBackgroundColor(Color.BLACK);
+        loading.setVisibility(View.GONE);
+        FrameLayout screen = new FrameLayout(this);
+        screen.addView(web);
+        screen.addView(loading);
+        setContentView(screen);
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -145,6 +161,26 @@ public class MainActivity extends Activity {
         web.saveState(out);
     }
 
+    private void showLoading(boolean on) {
+        loading.setVisibility(on ? View.VISIBLE : View.GONE);
+    }
+
+    /** The next player is open (or the app was left): the page can come back underneath. */
+    @Override
+    protected void onStop() {
+        super.onStop();
+        showLoading(false);
+    }
+
+    /** Behind the loading screen, the page gets no key but Back. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        boolean hidden = loading.getVisibility() == View.VISIBLE;
+        if (hidden && event.getKeyCode() == KeyEvent.KEYCODE_BACK) showLoading(false);
+        else if (hidden && !event.isSystem()) return true;
+        return super.dispatchKeyEvent(event);
+    }
+
     /** Back key: the page goes back (closes a menu, previous page); at home, quit. */
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
@@ -167,10 +203,12 @@ public class MainActivity extends Activity {
         if (requestCode != PLAY_REQUEST) return;
         boolean ended = data != null && data.getBooleanExtra(PlayerActivity.EXTRA_ENDED, false);
         String itemId = data != null ? data.getStringExtra(PlayerActivity.EXTRA_ITEM_ID) : null;
+        boolean next = data != null && data.getBooleanExtra(PlayerActivity.EXTRA_NEXT, false);
+        showLoading(next); // now: the page would be seen before it hears of it
         JSONObject result = new JSONObject();
         try {
             result.put("ended", ended);
-            result.put("next", data != null && data.getBooleanExtra(PlayerActivity.EXTRA_NEXT, false));
+            result.put("next", next);
             result.put("itemId", itemId);
             if (data != null && data.hasExtra(PlayerActivity.EXTRA_AUDIO))
                 result.put("audioIndex", data.getIntExtra(PlayerActivity.EXTRA_AUDIO, -1));
@@ -181,7 +219,9 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) {
             // cannot happen with these values
         }
-        web.evaluateJavascript("window.jellyNativeDone && jellyNativeDone(" + result + ")", null);
+        web.evaluateJavascript("window.jellyNativeDone ? (jellyNativeDone(" + result + "), true) : false", heard -> {
+            if (!"true".equals(heard)) showLoading(false); // the page was loaded again meanwhile
+        });
     }
 
     // -- « Mettre à jour » -----------------------------------------------------------------------
@@ -237,6 +277,12 @@ public class MainActivity extends Activity {
                 i.putExtra(PlayerActivity.EXTRA_REQUEST, json);
                 startActivityForResult(i, PLAY_REQUEST);
             });
+        }
+
+        /** Black screen over the page, from one episode to the next. */
+        @JavascriptInterface
+        public void showLoading(boolean on) {
+            runOnUiThread(() -> MainActivity.this.showLoading(on));
         }
 
         @JavascriptInterface
