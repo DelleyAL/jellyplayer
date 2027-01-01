@@ -6,16 +6,20 @@ import { changeProfile, connectTV, renderLogin, signOut } from "./login.js";
 import { native } from "./player.js";
 import { several } from "./profiles.js";
 import { app, page, save, store } from "./state.js";
-import { shell } from "./shell.js";
+import { markNav, shell } from "./shell.js";
 import { h, setTitle } from "./ui.js";
 import { findUpdate, offerUpdate } from "./update.js";
 
 export function renderSettings() {
   setTitle("Réglages");
   // Drawn again after each choice: the remote stays on the same button.
-  const redraw = (focus) => {
+  const redraw = (focus, bars = false) => {
     save();
     const y = scrollY;
+    if (bars) {
+      shell();
+      markNav();
+    }
     renderSettings();
     scrollTo(0, y);
     page().querySelector(`[data-key="${focus}"]`)?.focus({ preventScroll: true });
@@ -72,7 +76,9 @@ export function renderSettings() {
       h("p.meta.small", "Choisis les rangées affichées et leur ordre."),
       homeEditor,
       seerrSettings(() => {
-        shell(); // the « Demandes » tab comes or goes
+        // The « Demandes » tab comes or goes.
+        if (location.hash === "#/settings") return redraw("seerr", true);
+        shell(); // Seerr answered late: another page is open
         app.route();
       }),
       h("h3", "Profils"),

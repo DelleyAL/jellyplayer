@@ -26,7 +26,7 @@ export async function findSeerr() {
 
 /** Settings: the address of Seerr on this device; `changed()` once it is saved. */
 export function seerrSettings(changed) {
-  const input = h("input", { inputmode: "url", autocapitalize: "off", autocorrect: "off", spellcheck: "false", "aria-label": "Adresse de Seerr", value: store.seerrUrl || guessAddress(store.serverUrl, !!native()) });
+  const input = h("input", { inputmode: "url", enterkeyhint: "go", autocapitalize: "off", autocorrect: "off", spellcheck: "false", "aria-label": "Adresse de Seerr", value: store.seerrUrl || guessAddress(store.serverUrl, !!native()) });
   const message = h("p.meta.small");
   const set = (url) => {
     store.seerrUrl = url;
@@ -45,14 +45,19 @@ export function seerrSettings(changed) {
       message.textContent = e.message;
     }
   };
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    connect();
+  });
   return [
     h("h3", "Demandes (Seerr)"),
     h("p.meta.small", "Pour demander un film ou une série qui n'est pas dans la médiathèque."),
     canRequest() ? h("p.meta", `Connecté à ${store.seerrUrl}`) : input,
     message,
     h("div.buttons", canRequest()
-      ? h("button", { on: { click: () => set("") } }, "Désactiver les demandes")
-      : h("button", { on: { click: connect } }, "Activer les demandes")),
+      ? h("button", { "data-key": "seerr", on: { click: () => set("") } }, "Désactiver les demandes")
+      : h("button", { "data-key": "seerr", on: { click: connect } }, "Activer les demandes")),
   ];
 }
 

@@ -213,7 +213,7 @@ Menu **☰ → « Réglages… »**:
 
 1. In Jellyfin, Quick Connect must be on (it is by default), and Seerr must use this Jellyfin.
 2. Give the address of Seerr: on the PC in **Réglages → Demandes**; on the TV in **Réglages → Demandes
-   (Seerr)**, once per device.
+   (Seerr)**, once per device (OK on the address to change it, then **Activer les demandes**).
 3. On the phone, the web server must pass Seerr on: see the commented part of
    [web/nginx.conf](web/nginx.conf). The app then finds it by itself.
 
@@ -360,7 +360,8 @@ Screen**. The app then opens in full screen. Jellyfin already allows calls from 
 The `android-tv/` folder is an app for Android TV and Google TV boxes, made on a Swisscom Box (Android
 TV 12).
 
-- **Interface**: the web version above, included in the app and driven by the remote.
+- **Interface**: the web version above, included in the app and driven by the remote. In a
+  field, OK opens the keyboard.
 - **Playback**: native, with ExoPlayer (and libVLC as a fallback), which reads **the original file** as
   on PC: HEVC, DTS, TrueHD, PGS… decoded by the box, with nothing asked of the server.
 - **Remote during playback**: OK = pause; ← / → = −10 s / +30 s, the presses add up (3 times → = +1:30);
