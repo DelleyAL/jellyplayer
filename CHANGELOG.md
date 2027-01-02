@@ -82,6 +82,8 @@ Based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The notes of 
 - Immediate pause when clicking on the video; « Changement de langue… » while the audio track changes.
 
 ### Fixed
+- iPad: films and episodes with English subtitles play again. Safari refused the whole video; the subtitles
+  now come 1 second after the start.
 - iPad, iPhone and browser: a video the device cannot read no longer stops on « Lecture impossible dans ce
   navigateur », or plays its sound without a picture. The app tries the copied video, then the one converted by
   the server. When nothing works, the resume position is kept.

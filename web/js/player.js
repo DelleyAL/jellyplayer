@@ -41,6 +41,10 @@ export function isIOS() {
 }
 
 const isIPhone = () => /iPhone|iPod/.test((globalThis.navigator || {}).userAgent || "");
+const isIPad = () => isIOS() && !isIPhone();
+
+/** Seconds an iPad must have played before it is given the subtitles: see giveSubtitles. */
+const SUBTITLES_AFTER_S = 1;
 
 const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
 const speedLabel = (x) => (x === 1 ? "Normale" : `${String(x).replace(".", ",")}×`);
@@ -75,6 +79,9 @@ export async function playItem(app, item, opts = {}) {
   let mode = DIRECT; // what worked is kept when the stream is opened again (other track)
   let startAt = null; // where the stream being opened will start; null once it is open
   let pictureBy = null; // no picture at this position: the browser plays the sound alone
+  let subtitles = []; // the <track> of the stream open
+  let heldFor = null; // iPad: seconds still to play before the video is given them; null: done
+  let lastTime = 0;
   let timer = null;
   let stopped = false;
   let segments = [];
@@ -229,18 +236,20 @@ export async function playItem(app, item, opts = {}) {
 
     video.replaceChildren();
     const names = new Map(subtitleOptions(source).map((o) => [o.index, o.label]));
-    for (const s of source.MediaStreams || []) {
-      if (s.Type !== "Subtitle" || s.DeliveryMethod !== "External" || !s.DeliveryUrl) continue;
-      video.append(
-        h("track", {
+    subtitles = (source.MediaStreams || [])
+      .filter((s) => s.Type === "Subtitle" && s.DeliveryMethod === "External" && s.DeliveryUrl)
+      .map((s) => ({
+        index: s.Index,
+        el: h("track", {
           kind: "subtitles",
           src: client.absolute(s.DeliveryUrl),
           srclang: s.Language || "und",
           label: names.get(s.Index) || s.Language || `Piste ${s.Index}`, // shown in the iPhone's menu
-          "data-index": s.Index,
         }),
-      );
-    }
+      }));
+    heldFor = isIPad() ? SUBTITLES_AFTER_S : null;
+    lastTime = startSeconds;
+    if (heldFor === null) video.append(...subtitles.map((s) => s.el));
     video.crossOrigin = "anonymous";
     video.src = url;
     // HLS from the server starts at StartTimeTicks only for the first segment request;
@@ -281,9 +290,24 @@ export async function playItem(app, item, opts = {}) {
 
   function showSubtitle(index) {
     for (const t of video.textTracks) t.mode = "disabled";
-    if (index == null) return;
-    const el = [...video.querySelectorAll("track")].find((t) => Number(t.dataset.index) === index);
+    if (index == null || heldFor !== null) return; // later: giveSubtitles
+    const el = subtitles.find((s) => s.index === index)?.el;
     if (el) el.track.mode = "showing";
+  }
+
+  /** Safari on iPad (27.2) refuses the whole video (error 4) when an English <track> is there while
+   *  it opens, whatever the file; once the video plays, it takes them all. */
+  function giveSubtitles() {
+    if (heldFor === null || startAt !== null) return;
+    const step = video.currentTime - lastTime;
+    lastTime = video.currentTime;
+    if (step > 0 && step < SUBTITLES_AFTER_S) heldFor -= step; // not a jump
+    if (heldFor > 0) return;
+    heldFor = null;
+    video.append(...subtitles.map((s) => s.el));
+    showSubtitle(session.subtitleIndex);
+    // The browser then turns on one in the language of the device by itself: ours again, alone.
+    setTimeout(() => !stopped && showSubtitle(session.subtitleIndex), 100);
   }
 
   async function pickAudio() {
@@ -312,7 +336,7 @@ export async function playItem(app, item, opts = {}) {
     if (v === undefined || v === session.subtitleIndex) return;
     tracks.keep({ subtitle: memo(source.MediaStreams || [], v) });
     const stream = (source.MediaStreams || []).find((s) => s.Index === v);
-    if (v === null || (stream && !isImageSubtitle(stream) && video.querySelector(`track[data-index="${v}"]`))) {
+    if (v === null || (stream && !isImageSubtitle(stream) && subtitles.some((s) => s.index === v))) {
       session.subtitleIndex = v;
       showSubtitle(v);
       showPicks();
@@ -447,6 +471,7 @@ export async function playItem(app, item, opts = {}) {
   video.addEventListener("seeked", () => report((b) => client.reportProgress(b)));
   video.addEventListener("timeupdate", updateSkip);
   video.addEventListener("timeupdate", checkPicture);
+  video.addEventListener("timeupdate", giveSubtitles);
   video.addEventListener("ended", onEnded);
   video.addEventListener("error", () => {
     if (!session || stopped || startAt !== null) return; // while it opens: see load
