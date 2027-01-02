@@ -64,6 +64,9 @@ Based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The notes of 
 - MIT license.
 
 ### Changed
+- PC, phone and TV: the subtitle menu has one line per language. « Français » subtitles
+  everything; « Aucun » only the parts in another language, in French, whatever the audio (when the file
+  has them). The automatic subtitles follow when the audio is changed.
 - The documentation, the changelog and the issue and pull request templates are in English. The interface
   stays in French.
 - Public repository, `main` protected by a pull request and a green CI.

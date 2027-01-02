@@ -207,7 +207,7 @@ def test_forced_detected_from_title_and_no_subtitles_mode() -> None:
     ]
     assert tr.choose_streams(streams, "vf") == (1, 3)
     assert tr.choose_streams(streams, "vo") == (2, 3)  # no full French: forced ones
-    assert tr.choose_streams(streams, "vo", "none") == (2, None)
+    assert tr.choose_streams(streams, "vo", "none") == (2, 3)
 
 
 def test_subtitles_chosen_by_hand_come_before_the_preference() -> None:
@@ -222,15 +222,32 @@ def test_subtitles_chosen_by_hand_come_before_the_preference() -> None:
         return tr.choose_streams(among, "vf", "none", {"subtitle": kept})[1]
 
     assert choose(tr.memo(streams, 4)) == 4
-    assert choose(tr.memo(streams, 3)) == 3
-    assert choose(tr.memo(streams, 2)) == 2
+    assert choose(tr.memo(streams, 3)) == 4  # a language is kept, not one of its tracks
+    assert choose(tr.memo(streams, 2)) == 2  # as « Aucun » was kept by older versions
     assert choose(sub(9, "en")) == 5  # « en » is « eng »
-    assert choose(sub(9, "ger")) is None  # not in this episode: the usual rule
-    # turned off by hand: even the automatic ones
-    assert tr.choose_streams(streams, "vf", "auto") == (1, 2)
-    assert tr.choose_streams(streams, "vf", "auto", {"subtitle": None}) == (1, None)
+    assert choose(sub(9, "ger")) == 2  # not in this episode: the usual rule
+    # « Aucun »: only the parts in another language, whatever the audio
+    assert choose(None) == 2
+    assert choose(None, [audio, sub(4, "fra")]) is None
+    assert choose(None, [{**audio, "Language": "eng"}, *streams[1:]]) == 2
+    assert tr.subtitle_memo(streams, 2) is None
+    assert tr.subtitle_memo(streams, None) is None
+    assert tr.subtitle_memo(streams, 4) == {"Language": "fra"}
     assert tr.memo(streams, None) is None
     assert tr.memo(streams, 3) == {"Language": "fre", "Title": "SDH", "IsHearingImpaired": True}
+
+
+def test_subtitles_follow_the_audio() -> None:
+    french, english = 1, 2  # MULTI: #3 forced French, #5 full French, #6 English
+    assert tr.subtitle_for(MULTI, french) == 3
+    assert tr.subtitle_for(MULTI, english) == 5
+    assert tr.subtitle_for(MULTI, french, "none") == 3
+    assert tr.subtitle_for(MULTI, english, "none") == 3
+    for audio in (french, english):
+        assert tr.subtitle_for(MULTI, audio, "none", {"subtitle": {"Language": "fre"}}) == 5
+        assert tr.subtitle_for(MULTI, audio, "none", {"subtitle": {"Language": "eng"}}) == 6
+    forced = {"subtitle": {"Language": "fre", "IsForced": True}}
+    assert tr.subtitle_for(MULTI, english, "none", forced) == 3
 
 
 def test_language_chosen_by_hand_comes_before_the_preference() -> None:

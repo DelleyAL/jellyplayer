@@ -72,13 +72,16 @@ class SettingsDialog(QDialog):
         self.subtitles = QComboBox()
         self.subtitles.addItem("Aucun", "none")
         self.subtitles.addItem(
-            "Automatiques (forcés français en VF, français complets en VO)", "auto"
+            "Automatiques (en français quand le son ne l'est pas)", "auto"
         )
         self.subtitles.setCurrentIndex(max(self.subtitles.findData(prefs.get("subtitles")), 0))
         subs = QVBoxLayout()
         subs.setSpacing(4)
         subs.addWidget(self.subtitles)
-        hint = QLabel("Les pistes restent modifiables sur chaque fiche, et dans la vidéo (# et j).")
+        hint = QLabel(
+            "Les passages dans une autre langue que le film restent sous-titrés en français. "
+            "Les pistes restent modifiables sur chaque fiche, et dans la vidéo (# et j)."
+        )
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
         subs.addWidget(hint)

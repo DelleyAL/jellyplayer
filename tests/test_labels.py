@@ -80,19 +80,26 @@ def test_audio_names_are_french_without_codec_noise() -> None:
     ]
 
 
-def test_subtitle_names_regions_and_duplicates() -> None:
+def test_subtitle_menu_has_one_line_per_language() -> None:
     assert lb.subtitle_options(SOURCE) == [
-        ("Aucun", None),
-        ("Français — complet — externe", 0),  # « complet »: a forced French track exists
-        ("Français — forcé", 5),
-        ("Français (Canada) — complet", 7),  # region shown: two French variants
-        ("Anglais — SDH — texte", 8),  # same name otherwise: text / image
-        ("Anglais — SDH — image", 9),
-        ("Chinois (1)", 10),
-        ("Chinois (2)", 11),
-        ("Russe — forcé", 6),
+        ("Aucun", 5),  # only the parts in another language, in French
+        ("Français", 0),  # the full text track, not the forced one nor « Canadian »
+        ("Anglais — SDH", 8),  # text before image
+        ("Chinois", 10),
+        ("Russe — forcé", 6),  # the only one
     ]
-    assert lb.secondary_subtitles(SOURCE) == set()  # only 3 other-language tracks
+    assert lb.secondary_subtitles(SOURCE) == set()  # only 2 other languages
+
+
+def test_french_forced_subtitles_alone_are_what_aucun_shows() -> None:
+    source = {"MediaStreams": [
+        {"Index": 1, "Type": "Audio", "Language": "eng"},
+        {"Index": 2, "Type": "Subtitle", "Language": "fre", "IsForced": True},
+        {"Index": 3, "Type": "Subtitle"},
+        {"Index": 4, "Type": "Subtitle"},
+    ]}
+    # unknown: maybe not the same language, both stay
+    assert lb.subtitle_options(source) == [("Aucun", 2), ("Inconnu (1)", 3), ("Inconnu (2)", 4)]
 
 
 def test_many_languages_go_under_other_languages() -> None:

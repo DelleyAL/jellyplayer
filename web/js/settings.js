@@ -67,6 +67,7 @@ export function renderSettings() {
       h("div.buttons", opt("lang", "vf", "VF (français)"), opt("lang", "vo", "VO (version originale)")),
       h("h3", "Sous-titres"),
       h("div.buttons", opt("subtitles", "auto", "Automatiques"), opt("subtitles", "none", "Jamais par défaut")),
+      h("p.meta.small", "Les passages dans une autre langue que le film restent sous-titrés en français."),
       videoModes.length ? [
         h("h3", "Lecteur vidéo"),
         h("p.meta.small", "Laisse sur « Automatique » : la box choisit ce qui marche. À changer seulement si l'image d'un film a un problème."),

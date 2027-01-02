@@ -3,10 +3,10 @@
 import { cardCtx, playTitle, startPlay, surpriseMe } from "./actions.js";
 import {
   audioOptions, cast, endsAt, episodeCode, fmtTime, isFavorite,
-  isPlayed, itemTint, peopleLine, PLAYABLE_TYPES, remainingLabel, resumeSeconds, subtitleOptions,
+  isPlayed, itemTint, peopleLine, PLAYABLE_TYPES, remainingLabel, resumeSeconds,
   tagline, techChips, trailers,
 } from "./labels.js";
-import { autoStreams, seriesChoice } from "./player.js";
+import { autoStreams, autoSubtitle, seriesChoice, subtitleLines } from "./player.js";
 import { onError } from "./shell.js";
 import { app, page, session, setTint } from "./state.js";
 import { card, choose, h, imageRef, lazyImg, metaRow, row, setTitle, toast } from "./ui.js";
@@ -35,11 +35,11 @@ export async function renderItem(id) {
   const picked = new Set(); // changed by hand here
   const trackRow = h("div.track-picks");
   if (playable && source) {
-    [picks.audioIndex, picks.subtitleIndex] = autoStreams(
-      source.MediaStreams || [], app.prefs, (await seriesChoice(c, item)).kept,
-    );
+    const streams = source.MediaStreams || [];
+    const { kept } = await seriesChoice(c, item);
+    [picks.audioIndex, picks.subtitleIndex] = autoStreams(streams, app.prefs, kept);
     const audio = audioOptions(source);
-    const subs = subtitleOptions(source);
+    const subs = subtitleLines(source);
     const label = (list, index) => (list.find((o) => o.index === index) || list[0] || {}).label || "—";
     const audioBtn = h("button.pick", { on: { click: async () => {
       const v = await choose("Audio", audio.map((o) => ({ label: o.label, value: o.index, checked: o.index === picks.audioIndex })));
@@ -47,6 +47,9 @@ export async function renderItem(id) {
       picks.audioIndex = v;
       picked.add("audio");
       audioBtn.lastChild.textContent = label(audio, v);
+      if (picked.has("subtitle")) return;
+      picks.subtitleIndex = autoSubtitle(streams, v, app.prefs, kept);
+      subBtn.lastChild.textContent = label(subs, picks.subtitleIndex);
     } } }, h("small", "Audio"), h("span", label(audio, picks.audioIndex)));
     const subBtn = h("button.pick", { on: { click: async () => {
       const main = subs.filter((o) => !o.secondary);

@@ -54,13 +54,8 @@ test("french track names, no codec names", () => {
     ],
   };
   assert.deepEqual(audioOptions(source).map((o) => o.label), ["Français — 5.1", "Anglais — 7.1 DTS-HD"]);
-  assert.deepEqual(subtitleOptions(source).map((o) => o.label), [
-    "Aucun",
-    "Français — forcé",
-    "Français — complet",
-    "Anglais — SDH",
-    "Russe — forcé",
-  ]);
+  const lines = [["Français", 4], ["Anglais — SDH", 5], ["Russe — forcé", 6]]; // one per language
+  assert.deepEqual(subtitleOptions(source).map((o) => [o.label, o.index]), [["Aucun", 3], ...lines]); // « Aucun »: the parts in another language
 });
 
 test("many other languages are secondary, image subtitles flagged", () => {
@@ -71,9 +66,11 @@ test("many other languages are secondary, image subtitles flagged", () => {
   assert.equal(opts.find((o) => o.index === 2).image, true);
 });
 
-test("duplicate names get text / image", () => {
-  const source = { MediaStreams: [s(1, "eng"), s(2, "eng", { Codec: "PGSSUB" })] };
-  assert.deepEqual(subtitleOptions(source).slice(1).map((o) => o.label), ["Anglais — texte", "Anglais — image"]);
+test("one line per language: text before image, « Aucun » never an image in a browser", () => {
+  const source = { MediaStreams: [a(0, "fre"), s(1, "eng", { Codec: "PGSSUB" }), s(2, "eng"), s(3, "fre", { Codec: "PGSSUB", IsForced: true })] };
+  const menu = (images) => subtitleOptions(source, images).map((o) => [o.label, o.index]);
+  assert.deepEqual(menu(true), [["Aucun", 3], ["Anglais", 2]]);
+  assert.deepEqual(menu(false), [["Aucun", null], ["Anglais", 2]]);
 });
 
 test("VF: French audio, French forced subtitles only", () => {

@@ -9,6 +9,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from jellyplayer.api import ticks_to_seconds
+from jellyplayer.tracks import best_subtitle, is_forced, off_subtitle
 
 Item = dict[str, Any]
 Stream = dict[str, Any]
@@ -434,11 +435,8 @@ _REGIONS: list[tuple[tuple[str, ...], str]] = [
     (("united kingdom", "british", "en-gb"), "Royaume-Uni"),
 ]
 
-_FORCED_WORDS = ("forced", "forcé", "force", "signs", "songs", "panneaux", "edits")
 _SDH_WORDS = ("sdh", "hearing", "malentendant", "cc", "hi)", "[hi]", "(hi")
 _COMMENTARY_WORDS = ("comment",)
-_FULL_WORDS = ("full", "complet", "complete", "dialogue")
-_IMAGE_CODECS = {"pgssub", "hdmv_pgs_subtitle", "pgs", "dvdsub", "dvd_subtitle", "vobsub"}
 
 
 def _title(stream: Stream) -> str:
@@ -461,10 +459,6 @@ def track_region(stream: Stream) -> str:
         if _has(title, words):
             return region
     return ""
-
-
-def is_forced_track(stream: Stream) -> bool:
-    return bool(stream.get("IsForced")) or _has(_title(stream), _FORCED_WORDS)
 
 
 def is_sdh_track(stream: Stream) -> bool:
@@ -508,7 +502,7 @@ def _audio_format(stream: Stream) -> str:
     return ""
 
 
-def _base_label(stream: Stream, show_region: bool, show_full: bool) -> str:
+def _base_label(stream: Stream, show_region: bool) -> str:
     kind = stream.get("Type")
     name = _language(stream) or ("Langue inconnue" if kind == "Audio" else "Inconnu")
     region = track_region(stream) if show_region else ""
@@ -524,45 +518,29 @@ def _base_label(stream: Stream, show_region: bool, show_full: bool) -> str:
     else:
         if _has(_title(stream), _COMMENTARY_WORDS):
             bits.append("commentaire")
-        elif is_forced_track(stream):
+        elif is_forced(stream):
             bits.append("forcé")
-        elif show_full:
-            bits.append("complet")
         if is_sdh_track(stream):
             bits.append("SDH")
-        if stream.get("IsExternal"):
-            bits.append("externe")
     return " — ".join([name, *bits])
 
 
 def _labels(streams: list[Stream]) -> dict[int, str]:
     """French name of each stream (same type), made unique within the list."""
     regions: dict[str, set[str]] = {}
-    forced_langs: set[str] = set()
     for s in streams:
         regions.setdefault(_lang_key(s), set()).add(track_region(s))
-        if s.get("Type") == "Subtitle" and is_forced_track(s):
-            forced_langs.add(_lang_key(s))
     labels: dict[int, str] = {}
     for s in streams:
         key = _lang_key(s)
-        labels[int(s["Index"])] = _base_label(
-            s, show_region=len(regions[key]) > 1, show_full=key in forced_langs
-        )
-    # Still the same name: say text / image for subtitles, then number them.
+        labels[int(s["Index"])] = _base_label(s, show_region=len(regions[key]) > 1)
+    # Still the same name: number them.
     by_label: dict[str, list[Stream]] = {}
     for s in streams:
         by_label.setdefault(labels[int(s["Index"])], []).append(s)
     for label, group in by_label.items():
         if len(group) < 2:
             continue
-        if group[0].get("Type") == "Subtitle":
-            kinds = {(s.get("Codec") or "").lower() in _IMAGE_CODECS for s in group}
-            if len(kinds) > 1:
-                for s in group:
-                    image = (s.get("Codec") or "").lower() in _IMAGE_CODECS
-                    labels[int(s["Index"])] = f"{label} — {'image' if image else 'texte'}"
-                continue
         for n, s in enumerate(group, 1):
             labels[int(s["Index"])] = f"{label} ({n})"
     return labels
@@ -596,14 +574,27 @@ def audio_options(source: dict[str, Any]) -> list[tuple[str, int]]:
     return [(labels[int(s["Index"])], int(s["Index"])) for s in streams]
 
 
+def _subtitle_lines(source: dict[str, Any]) -> list[Stream]:
+    """One track per language, the best one. Not the French one when it is what « Aucun »
+    already shows. Tracks without a language stay apart: nothing tells what they are."""
+    groups: dict[str, list[Stream]] = {}
+    for s in _streams(source, "Subtitle"):
+        groups.setdefault(_language(s) or f"#{s['Index']}", []).append(s)
+    off = off_subtitle(source.get("MediaStreams") or [])
+    best = [b for group in groups.values() if (b := best_subtitle(group)) is not None]
+    return [s for s in best if s["Index"] != off]
+
+
 def subtitle_options(source: dict[str, Any]) -> list[tuple[str, int | None]]:
-    """'Aucun' (None) first, then French, English, the audio languages, then the others
-    (`secondary_subtitles`) in alphabetical order."""
-    streams = _streams(source, "Subtitle")
+    """The subtitle menu, one line per language. 'Aucun' first: its index is the track of the parts
+    in another language, if any (`off_subtitle`). Then French, English, the audio languages, and
+    the others (`secondary_subtitles`) in alphabetical order."""
+    streams = _subtitle_lines(source)
     labels = _labels(streams)
     main = _main_languages(source)
     streams.sort(key=lambda s: _sort_key(s, main))
-    opts: list[tuple[str, int | None]] = [("Aucun", None)]
+    off = off_subtitle(source.get("MediaStreams") or [])
+    opts: list[tuple[str, int | None]] = [("Aucun", off)]
     opts += [(labels[int(s["Index"])], int(s["Index"])) for s in streams]
     return opts
 
@@ -613,7 +604,8 @@ def secondary_subtitles(source: dict[str, Any]) -> set[int]:
 
     Empty when there are only a few of them (no point in hiding 2 tracks)."""
     main = _main_languages(source)
-    others = {int(s["Index"]) for s in _streams(source, "Subtitle") if _language(s) not in main}
+    lines = _subtitle_lines(source)
+    others = {int(s["Index"]) for s in lines if _language(s) not in main}
     return others if len(others) > 3 else set()
 
 

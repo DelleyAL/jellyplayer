@@ -309,7 +309,6 @@ function trackRegion(s) {
   return "";
 }
 
-const isForcedTrack = (s) => !!s.IsForced || has(title(s), FORCED_WORDS);
 export const isSdhTrack = (s) => !!s.IsHearingImpaired || has(title(s), SDH_WORDS);
 export const isImageSubtitle = (s) => IMAGE_CODECS.has((s.Codec || "").toLowerCase());
 const language = (s) => languageName(s.Language);
@@ -334,7 +333,7 @@ function audioFormat(s) {
   return "";
 }
 
-function baseLabel(s, showRegion, showFull) {
+function baseLabel(s, showRegion) {
   let name = language(s) || (s.Type === "Audio" ? "Langue inconnue" : "Inconnu");
   const region = showRegion ? trackRegion(s) : "";
   if (region) name = `${name} (${region})`;
@@ -345,37 +344,26 @@ function baseLabel(s, showRegion, showFull) {
     if (fmt) bits.push(fmt);
   } else {
     if (has(title(s), COMMENTARY_WORDS)) bits.push("commentaire");
-    else if (isForcedTrack(s)) bits.push("forcé");
-    else if (showFull) bits.push("complet");
+    else if (isForced(s)) bits.push("forcé");
     if (isSdhTrack(s)) bits.push("SDH");
-    if (s.IsExternal) bits.push("externe");
   }
   return [name, ...bits].join(" — ");
 }
 
 function labelsOf(streams) {
   const regions = {};
-  const forcedLangs = new Set();
   for (const s of streams) {
     (regions[langKey(s)] ||= new Set()).add(trackRegion(s));
-    if (s.Type === "Subtitle" && isForcedTrack(s)) forcedLangs.add(langKey(s));
   }
   const labels = {};
   for (const s of streams) {
     const k = langKey(s);
-    labels[s.Index] = baseLabel(s, regions[k].size > 1, forcedLangs.has(k));
+    labels[s.Index] = baseLabel(s, regions[k].size > 1);
   }
   const byLabel = {};
   for (const s of streams) (byLabel[labels[s.Index]] ||= []).push(s);
   for (const [label, group] of Object.entries(byLabel)) {
     if (group.length < 2) continue;
-    if (group[0].Type === "Subtitle") {
-      const kinds = new Set(group.map(isImageSubtitle));
-      if (kinds.size > 1) {
-        for (const s of group) labels[s.Index] = `${label} — ${isImageSubtitle(s) ? "image" : "texte"}`;
-        continue;
-      }
-    }
     group.forEach((s, n) => (labels[s.Index] = `${label} (${n + 1})`));
   }
   return labels;
@@ -413,17 +401,26 @@ export function audioOptions(source) {
   return streams.map((s) => ({ label: labels[s.Index], index: s.Index }));
 }
 
-/** [{label, index, secondary, image}]: « Aucun » first, then French, English, the audio
- *  languages, then the others (secondary when there are more than 3 of them). */
-export function subtitleOptions(source) {
-  const streams = streamsOf(source, "Subtitle");
+/** [{label, index, secondary, image}], the subtitle menu, one line per language (its best
+ *  track). « Aucun » first: its index is the track of the parts in another language, if any (`offSubtitle`). Then French, English, the audio languages, then the others
+ *  (secondary when there are more than 3 of them). `images` false: « Aucun » never shows an image
+ *  track (a browser cannot). */
+export function subtitleOptions(source, images = true) {
+  const groups = new Map();
+  for (const s of streamsOf(source, "Subtitle")) {
+    // Without a language they stay apart: nothing tells what they are.
+    const key = language(s) || `#${s.Index}`;
+    groups.set(key, [...(groups.get(key) || []), s]);
+  }
+  const all = source.MediaStreams || [];
+  const off = offSubtitle(all);
+  const streams = [...groups.values()].map(bestSubtitle).filter((s) => s.Index !== off);
   const labels = labelsOf(streams);
   const main = mainLanguages(source);
   streams.sort((a, b) => cmp(sortKey(a, main), sortKey(b, main)));
-  const others = streams.filter((s) => !main.has(language(s)));
-  const hide = others.length > 3;
+  const hide = streams.filter((s) => !main.has(language(s))).length > 3;
   return [
-    { label: "Aucun", index: null, secondary: false, image: false },
+    { label: "Aucun", index: images ? off : offSubtitle(textOnly(all)), secondary: false, image: false },
     ...streams.map((s) => ({
       label: labels[s.Index],
       index: s.Index,
@@ -530,29 +527,40 @@ export function sameLanguageAudio(streams, like) {
   return chosen ? chosen.Index : null;
 }
 
-const isForced = (s) => !!s.IsForced || /forced|forcé/.test((s.Title || "").toLowerCase());
+const isForced = (s) => !!s.IsForced || FORCED_WORDS.some((w) => (s.Title || "").toLowerCase().includes(w));
+export const textOnly = (streams) => streams.filter((s) => !isImageSubtitle(s));
+const frenchSubtitles = (streams) => byType(streams, "Subtitle").filter((s) => FRENCH.has(lang(s)) && !isCommentary(s));
 
-export function chooseSubtitle(streams, audioIndex) {
-  const audio = streams.find((s) => s.Index === audioIndex);
-  const frenchSubs = byType(streams, "Subtitle").filter((s) => FRENCH.has(lang(s)) && !isCommentary(s));
-  const forced = frenchSubs.filter(isForced);
-  let chosen;
-  if (!audio || FRENCH.has(lang(audio))) chosen = first(forced);
-  else {
-    const full = frenchSubs.filter((s) => !isForced(s)).sort((a, b) => !!a.IsHearingImpaired - !!b.IsHearingImpaired);
-    chosen = full[0] || first(forced);
-  }
-  return chosen ? chosen.Index : null;
+/** The one to offer among the subtitles of one language: a full track before a forced one, text
+ *  before image, hearing-impaired then commentary last. */
+function bestSubtitle(subtitles) {
+  const rank = (s) => [isCommentary(s), isForced(s), isImageSubtitle(s), !!s.IsHearingImpaired, !s.IsDefault, s.Index || 0];
+  return [...subtitles].sort((a, b) => cmp(rank(a), rank(b)))[0] || null;
 }
 
-/** Index of the subtitles most like `like`, chosen in another episode: same language, and
- *  forced or not as it was. null when this file has none. */
+function frenchAudio(streams, audioIndex) {
+  const audio = streams.find((s) => s.Index === audioIndex);
+  return !audio || FRENCH.has(lang(audio));
+}
+
+/** Index of what « Aucun » shows, whatever the audio: the French forced subtitles, that is only the
+ *  parts in another language than the film's, in the language of the app; or null. */
+export function offSubtitle(streams) {
+  return bestSubtitle(frenchSubtitles(streams).filter(isForced))?.Index ?? null;
+}
+
+/** Index of the automatic subtitles: with French audio, as « Aucun »; else full French ones, or the
+ *  forced ones. Never those of a commentary. */
+export function chooseSubtitle(streams, audioIndex) {
+  if (frenchAudio(streams, audioIndex)) return offSubtitle(streams);
+  return bestSubtitle(frenchSubtitles(streams))?.Index ?? null;
+}
+
+/** Index of the subtitles in the language of `like`, chosen in another episode. null when this
+ *  file has none. */
 export function sameSubtitle(streams, like) {
   const known = [FRENCH, ENGLISH].find((names) => names.has(lang(like))) || new Set([lang(like)]);
-  const distance = (s) =>
-    4 * ((s.Title || "") !== (like.Title || "")) + 2 * isCommentary(s) + (!!s.IsHearingImpaired !== !!like.IsHearingImpaired);
-  const same = byType(streams, "Subtitle").filter((s) => known.has(lang(s)) && isForced(s) === isForced(like));
-  return same.sort((a, b) => distance(a) - distance(b))[0]?.Index ?? null;
+  return bestSubtitle(byType(streams, "Subtitle").filter((s) => known.has(lang(s))))?.Index ?? null;
 }
 
 /** The track `index` as it is kept for the series; null for no subtitles. */
@@ -562,13 +570,27 @@ export function memo(streams, index) {
   return Object.fromEntries(["Language", "Title", "IsForced", "IsHearingImpaired"].filter((k) => s[k]).map((k) => [k, s[k]]));
 }
 
-/** [audio, subtitle] indexes. `kept`: tracks chosen by hand for this series, see `memo`
- *  ({audio, subtitle}, either may be missing). They come before the preference;
- *  `subtitle: null` means no subtitles. */
+/** The same for subtitles: null also for what « Aucun » shows. */
+export function subtitleMemo(streams, index) {
+  return index === offSubtitle(streams) ? null : memo(streams, index);
+}
+
+/** Index of the subtitles to show with this audio; see `chooseStreams`. */
+export function subtitleFor(streams, audioIndex, subtitles = "auto", kept = null) {
+  const off = offSubtitle(streams);
+  const like = kept?.subtitle;
+  // Forced French: how « Aucun » was kept by older versions.
+  if (like === null || (like && off !== null && isForced(like) && FRENCH.has(lang(like)))) return off;
+  const same = like ? sameSubtitle(streams, like) : null;
+  if (same !== null) return same;
+  return subtitles === "none" ? off : chooseSubtitle(streams, audioIndex);
+}
+
+/** [audio, subtitle] indexes. `subtitles` "none": « Aucun » by default, which still shows the
+ *  parts in another language (`offSubtitle`). `kept`: tracks chosen by hand for this series, see `memo`
+ *  ({audio, subtitle}, either may be missing). They come before the preference; `subtitle: null`
+ *  means « Aucun ». */
 export function chooseStreams(streams, pref, subtitles = "auto", kept = null) {
   const audio = sameLanguageAudio(streams, kept?.audio) ?? chooseAudio(streams, pref);
-  if (kept?.subtitle === null) return [audio, null];
-  const same = kept?.subtitle ? sameSubtitle(streams, kept.subtitle) : null;
-  if (same !== null) return [audio, same];
-  return [audio, subtitles === "none" ? null : chooseSubtitle(streams, audio)];
+  return [audio, subtitleFor(streams, audio, subtitles, kept)];
 }

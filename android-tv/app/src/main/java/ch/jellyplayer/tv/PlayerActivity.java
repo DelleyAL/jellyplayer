@@ -439,20 +439,33 @@ public class PlayerActivity extends Activity {
             Integer wanted = audioIndex;
             audioIndex = player.playingAudio();
             log.add("audio " + wanted + " not playable, playing " + audioIndex);
-            String label = trackLabel(req.optJSONArray("audio"), audioIndex);
+            JSONObject heard = audioOption(audioIndex);
+            String label = heard == null ? null : heard.optString("label");
             Toast.makeText(this, "Langue choisie non lisible sur la box"
                     + (label != null ? ", lecture en : " + label : ""), Toast.LENGTH_LONG).show();
+            subtitleIndex = subtitleAfterAudio();
         }
         player.selectSubtitle(subtitleIndex);
     }
 
-    /** French name the page gave to the stream {@code index}, or null. */
-    private static String trackLabel(JSONArray opts, Integer index) {
+    /** What the page says of the audio {@code index} (its name, the subtitles that go with it), or null. */
+    private JSONObject audioOption(Integer index) {
+        JSONArray opts = req.optJSONArray("audio");
         for (int i = 0; index != null && opts != null && i < opts.length(); i++) {
             JSONObject o = opts.optJSONObject(i);
-            if (o != null && !o.isNull("index") && o.optInt("index") == index) return o.optString("label");
+            if (o != null && !o.isNull("index") && o.optInt("index") == index) return o;
         }
         return null;
+    }
+
+    private static Integer index(JSONObject o, String key) {
+        return o.isNull(key) ? null : (Integer) o.optInt(key);
+    }
+
+    /** The subtitles that go with the audio now playing; those chosen in the menu stay. */
+    private Integer subtitleAfterAudio() {
+        JSONObject audio = audioOption(audioIndex);
+        return audio == null || pickedSubtitle ? subtitleIndex : index(audio, "subtitleIndex");
     }
 
     private long positionMs() {
@@ -647,9 +660,10 @@ public class PlayerActivity extends Activity {
         for (int i = 0; i < opts.length(); i++) {
             JSONObject o = opts.optJSONObject(i);
             labels[i] = o.optString("label");
-            values[i] = o.isNull("index") ? null : o.optInt("index");
+            values[i] = index(o, "index");
             if ((values[i] == null && current == null) || (values[i] != null && values[i].equals(current))) checked = i;
         }
+        if (!audio && current == null) checked = 0; // nothing shown: « Aucun »
         ui.removeCallbacks(hideOverlay);
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(audio ? "Audio" : "Sous-titres")
@@ -657,12 +671,15 @@ public class PlayerActivity extends Activity {
                     d.dismiss();
                     Integer v = values[which];
                     if (audio) {
-                        if (v != null && player.selectAudio(v)) audioIndex = pickedAudio = v;
-                        else Toast.makeText(this, "Piste non lisible avec ce lecteur", Toast.LENGTH_LONG).show();
+                        if (v != null && player.selectAudio(v)) {
+                            audioIndex = pickedAudio = v;
+                            Integer next = subtitleAfterAudio();
+                            subtitleIndex = player.selectSubtitle(next) ? next : null;
+                        } else Toast.makeText(this, "Piste non lisible avec ce lecteur", Toast.LENGTH_LONG).show();
                     } else {
                         boolean shown = player.selectSubtitle(v);
                         subtitleIndex = shown ? v : null;
-                        if (shown || v == null) pickedSubtitle = true;
+                        if (shown || which == 0) pickedSubtitle = true; // 0: « Aucun »
                     }
                     report("/Sessions/Playing/Progress");
                     showOverlay();

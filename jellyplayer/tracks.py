@@ -194,49 +194,69 @@ def same_language_audio(streams: list[Stream], like: Stream | None) -> int | Non
     return int(chosen["Index"]) if chosen is not None else None
 
 
-def _is_forced(s: Stream) -> bool:
+# In the title of a track that only has the foreign-language parts or the signs.
+FORCED_WORDS = ("forced", "forcé", "force", "signs", "songs", "panneaux", "edits")
+IMAGE_CODECS = {"pgssub", "hdmv_pgs_subtitle", "pgs", "dvdsub", "dvd_subtitle", "vobsub"}
+
+
+def is_forced(s: Stream) -> bool:
     title = (s.get("Title") or "").lower()
-    return bool(s.get("IsForced")) or "forced" in title or "forcé" in title
+    return bool(s.get("IsForced")) or any(w in title for w in FORCED_WORDS)
+
+
+def best_subtitle(subtitles: list[Stream]) -> Stream | None:
+    """The one to offer among the subtitles of one language: a full track before a forced one,
+    text before image, hearing-impaired then commentary last."""
+
+    def rank(s: Stream) -> tuple[bool, bool, bool, bool, bool, int]:
+        return (
+            _is_commentary(s),
+            is_forced(s),
+            (s.get("Codec") or "").lower() in IMAGE_CODECS,
+            bool(s.get("IsHearingImpaired")),
+            not s.get("IsDefault"),
+            int(s.get("Index", 0)),
+        )
+
+    return min(subtitles, key=rank) if subtitles else None
+
+
+def _french_subtitles(streams: list[Stream]) -> list[Stream]:
+    return [s for s in _by_type(streams, "Subtitle")
+            if _lang(s) in FRENCH and not _is_commentary(s)]  # fmt: skip
+
+
+def _french_audio(streams: list[Stream], audio_index: int | None) -> bool:
+    audio = next((s for s in streams if s.get("Index") == audio_index), None)
+    return audio is None or _lang(audio) in FRENCH
+
+
+def _index(s: Stream | None) -> int | None:
+    return int(s["Index"]) if s is not None else None
+
+
+def off_subtitle(streams: list[Stream]) -> int | None:
+    """Jellyfin Index of what « Aucun » shows, whatever the audio: the French forced subtitles,
+    that is only the parts in another language than the film's, in the language of the app."""
+    return _index(best_subtitle([s for s in _french_subtitles(streams) if is_forced(s)]))
 
 
 def choose_subtitle(streams: list[Stream], audio_index: int | None) -> int | None:
-    """Jellyfin Index of the subtitles to show with `audio_index`, None for none.
+    """Jellyfin Index of the automatic subtitles with `audio_index`, None for none.
 
-    French audio: only French forced subtitles (foreign-language parts), else none.
-    Other audio: full French subtitles (not forced, hearing-impaired last), else the
-    French forced ones, else none. Never the subtitles of a commentary.
+    French audio: as « Aucun », only the parts in another language. Other audio: full French
+    subtitles, else the forced ones. Never the subtitles of a commentary.
     """
-    audio = next((s for s in streams if s.get("Index") == audio_index), None)
-    french_subs = [
-        s for s in _by_type(streams, "Subtitle") if _lang(s) in FRENCH and not _is_commentary(s)
-    ]
-    forced = [s for s in french_subs if _is_forced(s)]
-    if audio is None or _lang(audio) in FRENCH:
-        chosen = _first(forced)
-    else:
-        full = [s for s in french_subs if not _is_forced(s)]
-        full.sort(key=lambda s: bool(s.get("IsHearingImpaired")))
-        chosen = (full[0] if full else None) or _first(forced)
-    return int(chosen["Index"]) if chosen is not None else None
+    if _french_audio(streams, audio_index):
+        return off_subtitle(streams)
+    return _index(best_subtitle(_french_subtitles(streams)))
 
 
 def same_subtitle(streams: list[Stream], like: Stream) -> int | None:
-    """Jellyfin Index of the subtitles most like `like`, chosen in another episode: same
-    language, and forced or not as it was. None when this file has none."""
+    """Jellyfin Index of the subtitles in the language of `like`, chosen in another episode.
+    None when this file has none."""
     known = next((names for names in (FRENCH, ENGLISH) if _lang(like) in names), {_lang(like)})
-    same = [
-        s for s in _by_type(streams, "Subtitle")
-        if _lang(s) in known and _is_forced(s) == _is_forced(like)
-    ]
-
-    def distance(s: Stream) -> tuple[bool, bool, bool]:
-        return (
-            (s.get("Title") or "") != (like.get("Title") or ""),
-            _is_commentary(s),
-            bool(s.get("IsHearingImpaired")) != bool(like.get("IsHearingImpaired")),
-        )
-
-    return int(min(same, key=distance)["Index"]) if same else None
+    return _index(best_subtitle([s for s in _by_type(streams, "Subtitle") if _lang(s) in known]))
 
 
 # What is kept of a track chosen by hand, to find the same one in another episode.
@@ -249,6 +269,29 @@ def memo(streams: list[Stream], index: int | None) -> Stream | None:
     return {k: stream[k] for k in MEMO if stream.get(k)} if stream is not None else None
 
 
+def subtitle_memo(streams: list[Stream], index: int | None) -> Stream | None:
+    """The same for subtitles: None also for what « Aucun » shows."""
+    return None if index == off_subtitle(streams) else memo(streams, index)
+
+
+def subtitle_for(
+    streams: list[Stream],
+    audio_index: int | None,
+    subtitles: str = "auto",
+    kept: Mapping[str, Stream | None] | None = None,
+) -> int | None:
+    """Jellyfin Index of the subtitles to show with `audio_index`; see `choose_streams`."""
+    off = off_subtitle(streams)
+    if kept and "subtitle" in kept:
+        like = kept["subtitle"]
+        # Forced French: how « Aucun » was kept by older versions.
+        if like is None or (off is not None and is_forced(like) and _lang(like) in FRENCH):
+            return off
+        if (same := same_subtitle(streams, like)) is not None:
+            return same
+    return off if subtitles == "none" else choose_subtitle(streams, audio_index)
+
+
 def choose_streams(
     streams: list[Stream],
     pref: str,
@@ -257,20 +300,12 @@ def choose_streams(
 ) -> tuple[int | None, int | None]:
     """(audio, subtitle) Jellyfin indexes for the language preference "vf" or "vo".
 
-    `subtitles="none"` never selects subtitles (they stay available in the details page
-    and in mpv with the j key). `kept`: tracks chosen by hand for this series, see `memo`
+    `subtitles="none"`: « Aucun » by default, which still shows the parts in another language
+    (`off_subtitle`). `kept`: tracks chosen by hand for this series, see `memo`
     ({"audio": …, "subtitle": …}, either may be missing). They come before the preference;
-    `"subtitle": None` means no subtitles.
+    `"subtitle": None` means « Aucun ».
     """
-    kept = kept or {}
-    audio = same_language_audio(streams, kept.get("audio"))
+    audio = same_language_audio(streams, (kept or {}).get("audio"))
     if audio is None:
         audio = choose_audio(streams, pref)
-    if "subtitle" in kept:
-        if (like := kept["subtitle"]) is None:
-            return audio, None
-        if (same := same_subtitle(streams, like)) is not None:
-            return audio, same
-    if subtitles == "none":
-        return audio, None
-    return audio, choose_subtitle(streams, audio)
+    return audio, subtitle_for(streams, audio, subtitles, kept)

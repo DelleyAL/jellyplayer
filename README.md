@@ -50,9 +50,11 @@ shared with the other Jellyfin apps.
   series, for each profile and on every device. If an episode does not have them, the automatic choice
   takes over and the menu shows the track really played.
 - Automatic choice of the tracks: **VO** (original audio) or **VF** (French audio, else English);
-  no subtitles, or automatic ones (forced French with VF, full French with VO).
+  no subtitles, or automatic ones (full French when the audio is not French).
+- One line per language in the subtitle menu. « Aucun » still shows, in French, the parts in another
+  language than the film's, when the file has them; « Français » shows everything.
 - Tracks can be changed on each title's page before playback, and during playback. The app builds
-  readable names (« Français — forcé », « Anglais — SDH », « Anglais — 7.1 DTS-HD »…), French and
+  readable names (« Français », « Anglais — SDH », « Anglais — 7.1 DTS-HD »…), French and
   English first, the others under « Autres langues… » when there are many.
 - External subtitles (.srt, .ass…). Embedded text subtitles are preloaded, so changing them is
   instant.
