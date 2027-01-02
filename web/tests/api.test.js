@@ -188,6 +188,12 @@ test("playbackInfo: direct play can be refused to get another audio track", asyn
   assert.equal(bodies[1].AudioStreamIndex, 2);
 });
 
+test("profile: 10-bit H.264 is only left as it is where it can be read", () => {
+  const limits = (codecs) => buildProfile(codecs).CodecProfiles.flatMap((c) => c.Conditions.map((x) => [c.Codec, x.Property, x.Value]));
+  assert.deepEqual(limits({ h264: true, aac: true }), [["h264", "VideoBitDepth", "8"]]);
+  assert.deepEqual(limits({ h264: true, h264TenBit: true, aac: true }), []);
+});
+
 test("fileAudioIndex: the audio a <video> plays from the original file", () => {
   const streams = [
     { Type: "Subtitle", Index: 0, IsExternal: true },

@@ -311,7 +311,7 @@ export class JellyfinClient {
   // -- playback -----------------------------------------------------------------------
   /** POST /Items/{id}/PlaybackInfo with this device's profile: the server says whether
    *  the original file plays as is, or gives an HLS url (container change, video copied). */
-  playbackInfo(itemId, { profile, mediaSourceId, audioIndex, subtitleIndex, startTicks, directPlay = true } = {}) {
+  playbackInfo(itemId, { profile, mediaSourceId, audioIndex, subtitleIndex, startTicks, directPlay = true, copyVideo = true } = {}) {
     return this.request("POST", `/Items/${itemId}/PlaybackInfo`, {
       params: { userId: this.requireUser() },
       json: {
@@ -326,7 +326,7 @@ export class JellyfinClient {
         EnableDirectPlay: directPlay,
         EnableDirectStream: true,
         EnableTranscoding: true,
-        AllowVideoStreamCopy: true,
+        AllowVideoStreamCopy: copyVideo,
         AllowAudioStreamCopy: true,
       },
     });

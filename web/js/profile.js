@@ -7,8 +7,25 @@
 //   (cheap). HEVC is listed in the HLS codecs so it is copied, not converted to H.264.
 // - Text subtitles are converted by the server to WebVTT files (cheap). Image subtitles (PGS) would have to be
 //   burnt into the video (heavy): they are offered with a warning only.
+// - A browser may refuse what it said it could play: nextMode gives the next thing to try, and only
+//   then, as a last resort, is the video converted.
 
 const MAX_BITRATE = 200_000_000;
+
+/** Ways to play a file, from the lightest for the server: the original file (or what the server
+ *  chooses from the profile), the video copied to HLS, the video converted to H.264. */
+export const DIRECT = "direct";
+export const COPY = "copy";
+export const CONVERT = "convert";
+
+/** What to try when `source`, asked for with `mode`, could not be played; null: nothing is left. */
+export function nextMode(mode, source) {
+  if (mode === CONVERT) return null;
+  return source.TranscodingUrl ? CONVERT : COPY;
+}
+
+/** What every browser plays, for CONVERT. */
+export const SAFE_CODECS = { h264: true, aac: true };
 
 function canPlay(video, type) {
   try {
@@ -24,6 +41,7 @@ export function probeCodecs(video) {
   const audio = (c) => canPlay(video, `audio/mp4; codecs="${c}"`);
   return {
     h264: mp4("avc1.640029"),
+    h264TenBit: mp4("avc1.6e0033"), // not on iPhone and iPad
     hevc: mp4("hvc1.2.4.L153.B0") || mp4("hev1.2.4.L153.B0"),
     av1: mp4("av01.0.08M.10"),
     aac: audio("mp4a.40.2"),
@@ -65,7 +83,16 @@ export function buildProfile(codecs) {
       },
     ],
     ContainerProfiles: [],
-    CodecProfiles: [],
+    // The bit depth, not the profile's name: the server would copy the video all the same.
+    CodecProfiles: codecs.h264TenBit
+      ? []
+      : [
+          {
+            Type: "Video",
+            Codec: "h264",
+            Conditions: [{ Condition: "LessThanEqual", Property: "VideoBitDepth", Value: "8", IsRequired: false }],
+          },
+        ],
     // WebVTT only: <track> (and the iPhone's own player) reads nothing else. Listing SRT or
     // ASS made the server send them as they are, and the subtitles stayed empty; with VTT
     // alone it converts every text subtitle to VTT (cheap, the video is untouched).
