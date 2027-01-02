@@ -173,6 +173,9 @@ JavaScript modules loaded as is by the browser, from `web/js/app.js`:
   converted to H.264 and AAC (`AllowVideoStreamCopy: false`). The same goes for an error while playing, and for
   sound without picture after 1 s. A lost connection changes nothing. The mode that works is kept for the
   other tracks of the title. The PC (mpv) and the TV (`Engine`) never need it.
+- Safari on iPad (seen on 27.2) refuses any video, even converted, that has an English `<track>` while it
+  opens. There, `giveSubtitles` (`player.js`) adds the subtitles once the video has played for 1 s; elsewhere
+  they are there from the start.
 - `css/app.css` serves the three screens: `body.tv` for the box, `body.ios` for phone and tablet. The
   order matters: a rule further down replaces a similar one above.
 
