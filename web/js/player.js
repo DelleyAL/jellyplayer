@@ -19,11 +19,17 @@ import {
   skipButtons,
   subtitleOptions,
 } from "./labels.js";
-import { buildProfile, playedAudioIndex, playMethod, probeCodecs } from "./profile.js";
+import { buildProfile, CONVERT, DIRECT, nextMode, playedAudioIndex, playMethod, probeCodecs, SAFE_CODECS } from "./profile.js";
 import { choose, h, setTitle, toast } from "./ui.js";
 
 const PROGRESS_EVERY_MS = 10_000;
 const NEXT_COUNTDOWN_S = 10;
+
+/** The browser refuses the stream: another mode may work. */
+class UnreadableError extends Error {}
+
+/** A connection lost is no reason to make the server convert the video. */
+const unreadable = (video) => video.error?.code !== 2; // MEDIA_ERR_NETWORK
 
 export const native = () => globalThis.JellyNative || null;
 
@@ -61,11 +67,14 @@ export async function playItem(app, item, opts = {}) {
   const video = h("video", { controls: true, autoplay: true, preload: "auto" });
   video.playsInline = true;
   video.setAttribute("webkit-playsinline", "");
-  const profile = buildProfile(probeCodecs(video));
+  const ownProfile = buildProfile(probeCodecs(video));
   setTitle(playbackTitle(item));
 
   let session = null; // {itemId, mediaSourceId, playSessionId, playMethod, audioIndex, subtitleIndex}
   let source = null;
+  let mode = DIRECT; // what worked is kept when the stream is opened again (other track)
+  let startAt = null; // where the stream being opened will start; null once it is open
+  let pictureBy = null; // no picture at this position: the browser plays the sound alone
   let timer = null;
   let stopped = false;
   let segments = [];
@@ -143,12 +152,30 @@ export async function playItem(app, item, opts = {}) {
   // answering stops this playback instead of letting it start later behind the page.
   app.stopPlayback = stop;
 
-  const position = () => video.currentTime || 0;
+  const position = () => startAt ?? (video.currentTime || 0);
   const body = () => ({ ...session, positionTicks: secondsToTicks(position()), isPaused: video.paused });
   const report = (fn) => session && fn(body()).catch(() => {});
 
-  async function load({ startSeconds, audioIndex, subtitleIndex, mediaSourceId }) {
+  /** Opens the stream, in the next mode as long as the browser refuses it. */
+  async function load(wanted) {
+    for (;;) {
+      try {
+        return await open(wanted);
+      } catch (e) {
+        const next = e instanceof UnreadableError && !stopped && nextMode(mode, source);
+        if (!next) throw e;
+        mode = next;
+        await report((b) => client.reportStopped(b)); // the server gives up the stream refused
+        if (stopped) return;
+      }
+    }
+  }
+
+  async function open({ startSeconds, audioIndex, subtitleIndex, mediaSourceId }) {
     status.textContent = "Chargement…";
+    startAt = startSeconds;
+    pictureBy = null;
+    const profile = mode === CONVERT ? buildProfile(SAFE_CODECS) : ownProfile;
     const ask = (directPlay) =>
       client.playbackInfo(item.Id, {
         profile,
@@ -157,9 +184,10 @@ export async function playItem(app, item, opts = {}) {
         subtitleIndex: subtitleIndex ?? -1,
         startTicks: secondsToTicks(startSeconds),
         directPlay,
+        copyVideo: mode !== CONVERT,
       });
     const pick = (i) => (i.MediaSources || []).find((s) => !mediaSourceId || s.Id === mediaSourceId) || i.MediaSources?.[0];
-    let info = await ask(true);
+    let info = await ask(mode === DIRECT);
     if (stopped) return;
     source = pick(info);
     // A <video> on the original file plays the file's default audio: another audio track
@@ -176,7 +204,7 @@ export async function playItem(app, item, opts = {}) {
       const label = audioOptions(source).find((o) => o.index === audio)?.label;
       toast(`Langue choisie non lisible ici${label ? `, lecture en : ${label}` : ""}`, 6000);
     }
-    const method = playMethod(source);
+    const method = mode === CONVERT ? "Transcode" : playMethod(source);
     const url = source.TranscodingUrl ? client.absolute(source.TranscodingUrl) : client.streamUrl(item.Id, source.Id);
     if (source.TranscodingUrl && !profile.TranscodingProfiles.length) throw new Error("Format non lisible ici");
     session = {
@@ -224,7 +252,8 @@ export async function playItem(app, item, opts = {}) {
       };
       const ko = () => {
         cleanup();
-        reject(new Error("Lecture impossible dans ce navigateur"));
+        const message = "Lecture impossible dans ce navigateur";
+        reject(unreadable(video) ? new UnreadableError(message) : new Error(message));
       };
       const cleanup = () => {
         video.removeEventListener("loadedmetadata", ok);
@@ -235,6 +264,8 @@ export async function playItem(app, item, opts = {}) {
     });
     if (stopped) return;
     if (startSeconds) video.currentTime = startSeconds;
+    startAt = null;
+    pictureBy = startSeconds + 1;
     showSubtitle(session.subtitleIndex);
     showPicks();
     status.textContent = "";
@@ -293,6 +324,7 @@ export async function playItem(app, item, opts = {}) {
 
   async function restart(streams) {
     const at = position();
+    startAt = at;
     await report((b) => client.reportStopped(b));
     try {
       await load({ ...streams, startSeconds: at, mediaSourceId: session.mediaSourceId });
@@ -300,6 +332,22 @@ export async function playItem(app, item, opts = {}) {
     } catch (e) {
       status.textContent = e.message;
     }
+  }
+
+  /** The stream opened, then could not be decoded: goes on from there in the next mode, if any. */
+  function recover() {
+    const next = nextMode(mode, source);
+    if (!next) return false;
+    mode = next;
+    restart({ audioIndex: session.audioIndex, subtitleIndex: session.subtitleIndex });
+    return true;
+  }
+
+  /** A browser that cannot decode the video may play the sound alone, without any error. */
+  function checkPicture() {
+    if (pictureBy === null || video.currentTime < pictureBy) return;
+    pictureBy = null;
+    if (!video.videoWidth) recover();
   }
 
   let speed = 1;
@@ -398,9 +446,11 @@ export async function playItem(app, item, opts = {}) {
   video.addEventListener("play", () => report((b) => client.reportProgress(b)));
   video.addEventListener("seeked", () => report((b) => client.reportProgress(b)));
   video.addEventListener("timeupdate", updateSkip);
+  video.addEventListener("timeupdate", checkPicture);
   video.addEventListener("ended", onEnded);
   video.addEventListener("error", () => {
-    if (session) status.textContent = "Erreur de lecture";
+    if (!session || stopped || startAt !== null) return; // while it opens: see load
+    if (!unreadable(video) || !recover()) status.textContent = "Erreur de lecture";
   });
   window.addEventListener("pagehide", stop);
 
