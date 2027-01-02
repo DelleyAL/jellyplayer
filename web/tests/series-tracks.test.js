@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
 import { JellyfinClient } from "../js/api.js";
-import { autoStreams, playItem, seriesChoice } from "../js/player.js";
+import { autoStreams, autoSubtitle, playItem, seriesChoice } from "../js/player.js";
 
 afterEach(() => delete globalThis.JellyNative);
 
@@ -55,8 +55,12 @@ test("image subtitles without asking: on the TV only, text ones elsewhere", () =
   const kept = { subtitle: { Language: "fre" } };
   assert.deepEqual(autoStreams([audio, sub(2, "PGSSUB"), sub(3, "subrip")], prefs, kept), [1, 3]);
   assert.deepEqual(autoStreams([audio, sub(2, "PGSSUB")], prefs, kept), [1, null]);
+  const french = { Index: 1, Type: "Audio", Language: "fre" };
+  const forced = { ...sub(2, "PGSSUB"), IsForced: true };
+  assert.equal(autoSubtitle([french, forced], 1, prefs, {}), null);
   globalThis.JellyNative = {};
   assert.deepEqual(autoStreams([audio, sub(2, "PGSSUB")], prefs, kept), [1, 2]);
+  assert.equal(autoSubtitle([french, forced], 1, prefs, {}), 2);
 });
 
 test("TV: what was chosen in the native player goes to the next episode and to the server", async () => {
@@ -75,6 +79,8 @@ test("TV: what was chosen in the native player goes to the next episode and to t
   const app = { client, prefs: { lang: "vf", subtitles: "none" }, back: () => went.push("back"), playNext: (id, next, opts) => went.push([id, next, opts.kept]) };
   await playItem(app, item);
   assert.deepEqual([sent.audioIndex, sent.subtitleIndex], [1, null]);
+  // the box follows the audio without knowing the rules
+  assert.deepEqual(sent.audio.map((o) => [o.index, o.subtitleIndex]), [[1, null], [2, null]]);
   await jellyNativeDone({ itemId: "e1", ended: true, next: true, audioIndex: 2, subtitleIndex: 3 });
   const kept = { audio: { Language: "jpn" }, subtitle: { Language: "fre" } };
   assert.deepEqual(went, [["e1", "e2", kept]]);

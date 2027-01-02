@@ -219,6 +219,14 @@ def test_subtitle_names_and_order_are_the_same() -> None:
         assert labels.secondary_subtitles(source) == {o["index"] for o in web if o["secondary"]}
 
 
+def test_kept_subtitles_are_the_same() -> None:
+    rng = random.Random(4)
+    lists = [make_source(rng)["MediaStreams"] for _ in range(CASES)]
+    args = [[s, rng.choice([None, rng.randrange(len(s))])] for s in lists]
+    for a, web in zip(args, js([("subtitleMemo", a) for a in args]), strict=True):
+        assert tracks.subtitle_memo(*a) == web, a
+
+
 @pytest.mark.parametrize("pref", ["vf", "vo"])
 @pytest.mark.parametrize("subtitles", ["auto", "none"])
 def test_chosen_tracks_are_the_same(pref: str, subtitles: str) -> None:

@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 )
 
 from jellyplayer.api import JellyfinError
-from jellyplayer.tracks import choose_streams
+from jellyplayer.tracks import choose_streams, subtitle_for
 from jellyplayer.ui import theme
 from jellyplayer.ui.cards import (
     PERSON,
@@ -452,6 +452,7 @@ class DetailsPage(InfoPage):
         self.extra.addLayout(form)
         self.extra.addWidget(self.tracks_status)
         self.source_combo.currentIndexChanged.connect(self._fill_tracks)
+        self.audio_combo.currentIndexChanged.connect(self._audio_picked)
         session.prefs_changed.connect(self._fill_tracks)  # Réglages: VF/VO, subtitles
 
         self._render_state()
@@ -535,12 +536,31 @@ class DetailsPage(InfoPage):
     def _fill_tracks(self, *_: Any) -> None:
         src = self._source()
         self._render_tech(tech_chips(src))
+        self.audio_combo.blockSignals(True)  # filled below: nobody picked anything
         self.audio_combo.clear()
         self.subtitle_combo.clear()
         if src is None:
+            self.audio_combo.blockSignals(False)
             return
         for label, index in audio_options(src):
             self.audio_combo.addItem(label, index)
+        prefs = self.session.cfg.prefs
+        lang = "vf" if prefs.get("lang") == "vf" else "vo"
+        audio, sub = choose_streams(
+            src.get("MediaStreams") or [], lang, self._subtitles_pref(), self._kept
+        )
+        a = self.audio_combo.findData(audio)
+        self.audio_combo.setCurrentIndex(max(a, 0))
+        self._fill_subtitles(src)
+        self._show_subtitle(sub)
+        self._shown = (self.audio_combo.currentData(), self.subtitle_combo.currentData())
+        self.audio_combo.setEnabled(self.audio_combo.count() > 1)
+        self.audio_combo.blockSignals(False)
+
+    def _subtitles_pref(self) -> str:
+        return "auto" if self.session.cfg.prefs.get("subtitles") == "auto" else "none"
+
+    def _fill_subtitles(self, src: Item) -> None:
         secondary = secondary_subtitles(src)
         header_added = False
         for label, sub_index in subtitle_options(src):
@@ -551,19 +571,20 @@ class DetailsPage(InfoPage):
                 header = self.subtitle_combo.model().item(self.subtitle_combo.count() - 1)
                 header.setEnabled(False)
             self.subtitle_combo.addItem(label, sub_index)
-        prefs = self.session.cfg.prefs
-        lang = "vf" if prefs.get("lang") == "vf" else "vo"
-        subtitles = "auto" if prefs.get("subtitles") == "auto" else "none"
-        audio, sub = choose_streams(
-            src.get("MediaStreams") or [], lang, subtitles, self._kept
-        )
-        a = self.audio_combo.findData(audio)
-        self.audio_combo.setCurrentIndex(max(a, 0))
-        s = self.subtitle_combo.findData(sub) if sub is not None else 0
-        self.subtitle_combo.setCurrentIndex(max(s, 0))
-        self._shown = (self.audio_combo.currentData(), self.subtitle_combo.currentData())
-        self.audio_combo.setEnabled(self.audio_combo.count() > 1)
         self.subtitle_combo.setEnabled(self.subtitle_combo.count() > 1)
+
+    def _show_subtitle(self, index: int | None) -> None:
+        s = self.subtitle_combo.findData(index) if index is not None else 0
+        self.subtitle_combo.setCurrentIndex(max(s, 0))
+
+    def _audio_picked(self, *_: Any) -> None:
+        """Another audio: the automatic subtitles follow it, those picked here stay."""
+        src = self._source()
+        if src is None or "subtitle" in self._picked():
+            return
+        streams, audio = src.get("MediaStreams") or [], self.audio_combo.currentData()
+        self._show_subtitle(subtitle_for(streams, audio, self._subtitles_pref(), self._kept))
+        self._shown = (self._shown[0], self.subtitle_combo.currentData())
 
     # -- state ------------------------------------------------------------------------
 

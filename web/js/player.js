@@ -13,11 +13,15 @@ import {
   memo,
   metaLine,
   nextEpisode,
+  offSubtitle,
   playbackTitle,
   previewPictures,
   resumeSeconds,
   skipButtons,
+  subtitleFor,
+  subtitleMemo,
   subtitleOptions,
+  textOnly,
 } from "./labels.js";
 import { buildProfile, CONVERT, DIRECT, nextMode, playedAudioIndex, playMethod, probeCodecs, SAFE_CODECS } from "./profile.js";
 import { choose, h, setTitle, toast } from "./ui.js";
@@ -148,7 +152,7 @@ export async function playItem(app, item, opts = {}) {
   function showPicks() {
     if (!source || !session) return;
     const a = audioOptions(source).find((o) => o.index === session.audioIndex);
-    const t = subtitleOptions(source).find((o) => o.index === session.subtitleIndex);
+    const t = subtitleLines(source).find((o) => o.index === session.subtitleIndex);
     audioValue.textContent = a ? a.label : "—";
     subValue.textContent = t ? t.label : "Aucun";
   }
@@ -235,16 +239,19 @@ export async function playItem(app, item, opts = {}) {
     }
 
     video.replaceChildren();
-    const names = new Map(subtitleOptions(source).map((o) => [o.index, o.label]));
+    const [{ index: off }, ...lines] = subtitleLines(source);
+    const names = new Map(lines.map((o) => [o.index, o.label]));
     subtitles = (source.MediaStreams || [])
       .filter((s) => s.Type === "Subtitle" && s.DeliveryMethod === "External" && s.DeliveryUrl)
+      // One per language, as in the menu: the iPhone's own player lists them all.
+      .filter((s) => names.has(s.Index) || s.Index === subtitleIndex || s.Index === off)
       .map((s) => ({
         index: s.Index,
         el: h("track", {
           kind: "subtitles",
           src: client.absolute(s.DeliveryUrl),
           srclang: s.Language || "und",
-          label: names.get(s.Index) || s.Language || `Piste ${s.Index}`, // shown in the iPhone's menu
+          label: names.get(s.Index) || "Passages en langue étrangère", // shown in the iPhone's menu
         }),
       }));
     heldFor = isIPad() ? SUBTITLES_AFTER_S : null;
@@ -315,13 +322,13 @@ export async function playItem(app, item, opts = {}) {
     const opts = audioOptions(source).map((o) => ({ label: o.label, value: o.index, checked: o.index === session.audioIndex }));
     const v = await choose("Audio", opts);
     if (v === undefined || v === session.audioIndex) return;
-    await restart({ audioIndex: v, subtitleIndex: session.subtitleIndex });
+    await restart({ audioIndex: v, subtitleIndex: autoSubtitle(source.MediaStreams, v, prefs, tracks.kept) });
     if (session.audioIndex === v) tracks.keep({ audio: memo(source.MediaStreams, v) });
   }
 
   async function pickSubtitle() {
     if (!source) return;
-    const all = subtitleOptions(source);
+    const all = subtitleLines(source);
     const main = all.filter((o) => !o.secondary);
     const others = all.filter((o) => o.secondary);
     const toOpt = (o) => ({
@@ -334,7 +341,7 @@ export async function playItem(app, item, opts = {}) {
     if (others.length) opts.push({ header: true, label: "Autres langues" }, ...others.map(toOpt));
     const v = await choose("Sous-titres", opts);
     if (v === undefined || v === session.subtitleIndex) return;
-    tracks.keep({ subtitle: memo(source.MediaStreams || [], v) });
+    tracks.keep({ subtitle: subtitleMemo(source.MediaStreams || [], v) });
     const stream = (source.MediaStreams || []).find((s) => s.Index === v);
     if (v === null || (stream && !isImageSubtitle(stream) && subtitles.some((s) => s.index === v))) {
       session.subtitleIndex = v;
@@ -539,9 +546,19 @@ export async function seriesChoice(client, item, opts = {}) {
 /** [audio, subtitle] chosen without asking. In a browser an image subtitle (PGS) would make the
  *  server convert the video: only text ones there. The TV app shows them all. */
 export function autoStreams(streams, prefs, kept) {
-  const usable = native() ? streams : streams.filter((s) => !isImageSubtitle(s));
-  return chooseStreams(usable, prefs.lang, prefs.subtitles, kept);
+  const audio = chooseStreams(streams, prefs.lang, prefs.subtitles, kept)[0];
+  return [audio, autoSubtitle(streams, audio, prefs, kept)];
 }
+
+/** The subtitles that go with this audio, chosen the same way. */
+export function autoSubtitle(streams, audioIndex, prefs, kept) {
+  const index = subtitleFor(streams, audioIndex, prefs.subtitles, kept);
+  if (native() || !streams.some((s) => s.Index === index && isImageSubtitle(s))) return index;
+  return offSubtitle(textOnly(streams));
+}
+
+/** The subtitle menu, as this device can show it. */
+export const subtitleLines = (source) => subtitleOptions(source, !!native());
 
 /** The tracks to play: those of `opts`, else the automatic choice. */
 function pickStreams(streams, prefs, opts, tracks) {
@@ -549,7 +566,7 @@ function pickStreams(streams, prefs, opts, tracks) {
   const { audioIndex = audio, subtitleIndex = subtitle, picked = [] } = opts;
   const changes = {};
   if (picked.includes("audio")) changes.audio = memo(streams, audioIndex);
-  if (picked.includes("subtitle")) changes.subtitle = memo(streams, subtitleIndex);
+  if (picked.includes("subtitle")) changes.subtitle = subtitleMemo(streams, subtitleIndex);
   if (picked.length) tracks.keep(changes);
   return { audioIndex, subtitleIndex };
 }
@@ -601,7 +618,8 @@ async function playNative(app, item, opts) {
   let left = false;
   app.stopPlayback = () => (left = true);
   const full = item.MediaSources ? item : await client.item(item.Id);
-  const streams = full.MediaSources?.[0]?.MediaStreams || [];
+  const source = full.MediaSources?.[0] || {};
+  const streams = source.MediaStreams || [];
   const tracks = await seriesChoice(client, full, opts);
   const { audioIndex, subtitleIndex } = pickStreams(streams, prefs, opts, tracks);
   const mediaSourceId = opts.mediaSourceId || full.MediaSources?.[0]?.Id;
@@ -624,18 +642,22 @@ async function playNative(app, item, opts) {
       subtitleIndex,
       streams,
       // French track names for the native menus (same as the PC app)
-      audio: audioOptions(full.MediaSources?.[0] || {}),
-      subtitles: subtitleOptions(full.MediaSources?.[0] || {}),
+      // and, for each audio, the subtitles that go with it.
+      audio: audioOptions(source).map((o) => ({
+        ...o,
+        subtitleIndex: autoSubtitle(streams, o.index, prefs, tracks.kept),
+      })),
+      subtitles: subtitleLines(source),
       segments: skipButtons(segments, ticksToSeconds(full.RunTimeTicks), !!next, opts.skipIntro),
     }),
   );
   // The native player calls window.jellyNativeDone({itemId, ended, next, audioIndex,
   // subtitleIndex}) when it closes; `next`: « Épisode suivant » was pressed, no countdown needed;
-  // the indexes: only what was chosen by hand in its menus (subtitles off: null).
+  // the indexes: only what was chosen by hand in its menus (« Aucun »: null).
   globalThis.jellyNativeDone = async (result) => {
     const changes = {};
     if (result?.audioIndex !== undefined) changes.audio = memo(streams, result.audioIndex);
-    if (result?.subtitleIndex !== undefined) changes.subtitle = memo(streams, result.subtitleIndex);
+    if (result?.subtitleIndex !== undefined) changes.subtitle = subtitleMemo(streams, result.subtitleIndex);
     if (Object.keys(changes).length) tracks.keep(changes);
     if (!result || !result.ended || !next) {
       await tracks.saved(); // the page shown next reads it

@@ -530,6 +530,8 @@ class ControlsOverlay(Overlay):
             group.setExclusive(True)
             is_subs = title == "Sous-titres"
             secondary = getattr(tm, "secondary", frozenset()) if is_subs else frozenset()
+            if current is None:  # no subtitles at all: « Aucun », whatever it usually shows
+                current = options[0][1] if is_subs else None
             others: QMenu | None = None
             for label, index in options:
                 target = menu

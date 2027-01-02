@@ -313,12 +313,36 @@ def test_episode_page_starts_with_the_tracks_kept_for_the_series(
     page.play_button.click()
     page.subtitle_combo.setCurrentIndex(0)
     page.play_button.click()
-    assert [(r.subtitle_index, r.picked) for r in asked] == [(0, ()), (None, ("subtitle",))]
+    assert [(r.subtitle_index, r.picked) for r in asked] == [(0, ()), (4, ("subtitle",))]
     # changed while watching (here, or on another device): the page follows
     client.tracks[episode["SeriesId"]] = {"audio": {"Language": "fre"}, "subtitle": None}
     page.refresh()
     wait_until(lambda: workers.pending_count() == 0)
-    assert (page.audio_combo.currentData(), page.subtitle_combo.currentData()) == (2, None)
+    assert (page.audio_combo.currentData(), page.subtitle_combo.currentData()) == (2, 4)
+
+
+def test_subtitles_follow_the_audio_on_the_page(
+    opened: Any, wait_until: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shell, client = opened
+    page = details(shell, wait_until, client.movies[2])
+    asked: list[Any] = []
+    monkeypatch.setattr(shell.session, "play", lambda r: asked.append(r) or True)
+
+    def pick(combo: Any, index: int | None) -> None:
+        combo.setCurrentIndex(0 if index is None else combo.findData(index))
+        page.play_button.click()
+
+    pick(page.audio_combo, 2)
+    assert page.subtitle_combo.currentText() == "Aucun"
+    pick(page.subtitle_combo, 0)  # everything in French
+    pick(page.audio_combo, 3)
+    pick(page.subtitle_combo, None)
+    pick(page.audio_combo, 2)
+    assert [(r.audio_index, r.subtitle_index) for r in asked] == [
+        (2, 4), (2, 0), (3, 0), (3, 4), (2, 4)]
+    assert asked[0].picked == ("audio",)  # the subtitles only followed
+    assert asked[1].picked == ("audio", "subtitle")
 
 
 def test_title_without_any_file(

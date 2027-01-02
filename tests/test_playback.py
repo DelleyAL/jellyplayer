@@ -146,8 +146,8 @@ def test_run_playback_uses_static_stream_header_and_auto_tracks() -> None:
     assert "static=true" in url and f"/Videos/{movie['Id']}/stream" in url
     assert headers == ['Authorization: MediaBrowser Token="tok"']
     assert kw["start"] == 60.0 and kw["title"] == movie["Name"]
-    # defaults: VO (English = 2nd mpv audio), no subtitles
-    assert play.mpv.aid == 2 and play.mpv.sid == "no"
+    # defaults: VO (English = 2nd mpv audio), only the parts in another language
+    assert play.mpv.aid == 2 and play.mpv.sid == 1
     # the external .srt is loaded with sub-add
     assert play.mpv.commands[0][0] == "sub-add"
     names = [c[0] for c in client.calls if c[0].startswith("report_")]
@@ -204,6 +204,48 @@ def test_tracks_chosen_by_hand_are_kept_for_the_series() -> None:
     run_playback(client, following, play=play)  # type: ignore[arg-type]
     assert play.mpv.aid == 2  # English, not the French of the preference
     assert following.kept == first.kept  # and for the one after
+
+
+@pytest.mark.parametrize(
+    ("kept", "before", "after"), [({}, 4, 0), ({"subtitle": None}, 4, 4),
+                                  ({"subtitle": {"Language": "fre"}}, 0, 0)],
+)
+def test_subtitles_follow_the_audio_changed_during_playback(
+    kept: dict[str, Any], before: int, after: int
+) -> None:
+    client = FakeClient()
+    ep = episodes_of(client)[0]  # audio #2 French, #3 English; French subtitles #0, #4 forced
+    client.tracks[ep["SeriesId"]] = dict(kept)
+    menus: list[Any] = []
+    handle = PlayerHandle()
+    sent: list[tuple[Any, ...]] = []
+    handle.command = lambda *a: sent.append(a)  # type: ignore[method-assign]
+    sids = {0: 3, 4: 1}  # Jellyfin index -> mpv sid
+
+    class SwitchPlay(FakePlay):
+        def __call__(self, url: str, headers: list[str], **kw: Any) -> PlaybackState:
+            def select(aid: int, sid: int | None) -> PlaybackState:
+                for t in self.mpv.track_list:
+                    if t["type"] in ("audio", "sub"):
+                        t["selected"] = t["id"] == (aid if t["type"] == "audio" else sid)
+                return PlaybackState(tracks=self.mpv.track_list)
+
+            kw["on_loaded"](self.mpv)
+            kw["on_event"](Event.LOADED, select(1, sids[before]))
+            kw["on_event"](Event.TRACK, select(2, sids[before]))  # English, picked in the menu
+            kw["on_event"](Event.TRACK, select(2, sids[before]))  # mpv is slow to follow
+            kw["on_event"](Event.TRACK, select(2, sids[after]))
+            return PlaybackState()
+
+    req = PlayRequest(item=ep, auto_tracks=True, lang="vf", subtitles="auto")
+    run_playback(client, req, handle, SwitchPlay(),  # type: ignore[arg-type]
+                 on_tracks=lambda menu, _switch: menus.append(menu))
+    assert sent == ([("set", "sid", str(sids[after]))] if before != after else [])
+    assert [(m.audio_index, m.subtitle_index) for m in menus] == [
+        (2, before), (3, after), (3, after), (3, after)]
+    assert [m.subtitles[0][1] for m in menus] == [4, 4, 4, 4]  # « Aucun »
+    # the subtitles were not picked by hand
+    assert client.tracks[ep["SeriesId"]] == {**kept, "audio": {"Language": "eng"}}
 
 
 def test_subtitles_changed_during_playback_are_kept_even_turned_off() -> None:

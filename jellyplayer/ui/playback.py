@@ -28,6 +28,8 @@ from jellyplayer.tracks import (
     memo,
     mpv_track_id,
     selected_jellyfin_index,
+    subtitle_for,
+    subtitle_memo,
 )
 from jellyplayer.ui.labels import (
     audio_options,
@@ -82,7 +84,7 @@ class TrackMenu:
     """Audio and subtitle choices of the playing file, with Jellyfin's labels."""
 
     audio: list[tuple[str, int]]
-    subtitles: list[tuple[str, int | None]]  # ("Aucun", None) first
+    subtitles: list[tuple[str, int | None]]  # « Aucun » first, see labels.subtitle_options
     audio_index: int | None = None  # selected Jellyfin stream indexes
     subtitle_index: int | None = None
     # Subtitles in other languages, grouped under « Autres langues… ».
@@ -251,7 +253,10 @@ def run_playback(
     changes: dict[str, Any] = {}
 
     def by_hand(kind: str, index: int | None) -> None:
-        changes[kind] = memo(streams, index)
+        if kind == "subtitle":
+            changes[kind] = subtitle_memo(streams, index)
+        else:
+            changes[kind] = memo(streams, index)
         req.kept = {**(req.kept or {}), kind: changes[kind]}
 
     for kind, index in (("audio", audio_index), ("subtitle", subtitle_index)):
@@ -289,11 +294,23 @@ def run_playback(
         else None
     )
     state = PlaybackState(position=req.start)
-    menu = TrackMenu(
-        audio_options(src), subtitle_options(src), secondary=frozenset(secondary_subtitles(src))
-    )
+    shown: tuple[int | None, int | None] = (None, None)  # audio and subtitle, as last seen
+    leaving: int | None = None  # the subtitle mpv still shows after we asked for another one
+    following = False
+
+    def follow_audio(switch: TrackSwitch, audio: int, subtitle: int | None) -> int | None:
+        """Another audio: the subtitles that go with it, in the language chosen by hand if any."""
+        nonlocal leaving, following
+        wanted = subtitle_for(streams, audio, req.subtitles, req.kept)
+        sid = switch.mpv_id(wanted) if wanted is not None else "no"
+        if handle is None or wanted == subtitle or sid is None:
+            return subtitle
+        leaving, following = subtitle, True
+        handle.command("set", "sid", str(sid))
+        return wanted
 
     def on_event(event: Event, st: PlaybackState) -> None:
+        nonlocal shown, following
         reporter(event, st)
         if event is Event.LOADED and prefetch is not None:
             prefetch.start()
@@ -301,22 +318,29 @@ def run_playback(
             return
         audio = selected_jellyfin_index(streams, st.tracks, "audio", external)
         subtitle = selected_jellyfin_index(streams, st.tracks, "sub", external)
+        switch = TrackSwitch(streams, external, st)
+        if following:
+            if subtitle == leaving:  # mpv has not changed it yet
+                subtitle = shown[1]
+            else:
+                following = False
         if event is Event.TRACK and audio is not None:  # from our menu or mpv's own keys
-            if audio != menu.audio_index:
-                by_hand("audio", audio)
-            if subtitle != menu.subtitle_index:
+            if subtitle != shown[1]:
                 by_hand("subtitle", subtitle)
-        menu.audio_index, menu.subtitle_index = audio, subtitle
+            if audio != shown[0]:
+                by_hand("audio", audio)
+                subtitle = follow_audio(switch, audio, subtitle)
+        shown = (audio, subtitle)
         if on_tracks is not None:
             on_tracks(
                 TrackMenu(
-                    menu.audio,
-                    menu.subtitles,
-                    menu.audio_index,
-                    menu.subtitle_index,
-                    menu.secondary,
+                    audio_options(src),
+                    subtitle_options(src),
+                    audio,
+                    subtitle,
+                    frozenset(secondary_subtitles(src)),
                 ),
-                TrackSwitch(streams, external, st),
+                switch,
             )
 
     embedded = req.wid is not None or req.render_host is not None

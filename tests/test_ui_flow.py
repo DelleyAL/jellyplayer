@@ -112,9 +112,9 @@ def test_home_library_details_play_and_mark_played(
     assert page.play_button.text() == "▶  Reprendre à 0:33:00"
     assert page.restart_button.isVisible()
     assert page.audio_combo.currentData() == 3  # VO (English) by default
-    assert page.subtitle_combo.currentData() is None  # no subtitles by default
-    assert page.subtitle_combo.itemText(1) == "Français — complet — externe"
-    assert page.subtitle_combo.itemText(2) == "Français — forcé"
+    assert page.subtitle_combo.currentText() == "Aucun"  # by default
+    combo = page.subtitle_combo
+    assert [combo.itemText(i) for i in range(combo.count())] == ["Aucun", "Français"]
 
     # Choose English audio + external subtitles, resume.
     page.audio_combo.setCurrentIndex(page.audio_combo.findData(3))

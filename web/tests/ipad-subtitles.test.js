@@ -117,6 +117,15 @@ test("iPad: a subtitle the browser turns on by itself goes away", async (t) => {
   assert.deepEqual(modes(), ["disabled", "disabled"]);
 });
 
+test("iPhone: one subtitle per language, and the parts in another language with French audio", async (t) => {
+  device(...IPHONE);
+  const before = SOURCE.MediaStreams;
+  t.after(() => (SOURCE.MediaStreams = before));
+  SOURCE.MediaStreams = [{ Index: 2, Type: "Audio", Language: "fre" }, { ...subtitle(3, "fre"), IsForced: true }, subtitle(4, "fre"), { ...subtitle(5, "fre"), IsHearingImpaired: true }];
+  await start(t);
+  assert.deepEqual(modes(), ["showing", "disabled"]); // #3 and #4, not #5
+});
+
 test("iPhone: the subtitles are there from the start", async (t) => {
   device(...IPHONE);
   await start(t);
