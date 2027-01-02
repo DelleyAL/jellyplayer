@@ -8,7 +8,7 @@
 A [Jellyfin](https://jellyfin.org) player for PC, phone, tablet and Android TV boxes. On PC
 ([libmpv](https://mpv.io)) and on the TV box, it plays **everything in Direct Play**: the original
 file is sent as is, the server never transcodes. On iPhone and iPad, the video is copied as is
-([details](#iphone-and-ipad-web-version)).
+whenever they can read it ([details](#iphone-and-ipad-web-version)).
 
 Jellyfin's web player makes the server transcode as soon as the browser does not know a format
 (HEVC, AV1, DTS, TrueHD, PGS subtitles…). On a modest server, playback stutters. JellyPlayer decodes
@@ -328,6 +328,10 @@ with a keyboard or a remote (arrows, OK, Back).
 video as is** (HEVC included) into an HLS stream and only converts the sound if needed: this is light,
 nothing like a video transcode. Jellyfin's dashboard then says "Direct Stream". Only picture subtitles
 (PGS) need the video to be encoded again: the app never picks them by itself and warns first.
+
+**When the device cannot read the video** (10-bit H.264, for instance), the app tries by itself the original
+file, then the copied video, and as a last resort asks the server to convert it to H.264. A message says so:
+on a modest server, playback may then stutter.
 
 **Bottom bar.** On an iPad it always shows all its tabs. On a phone, or in a narrow Split View, it rests as
 two round buttons: the current tab, which opens the bar, and the search.

@@ -82,6 +82,9 @@ Based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The notes of 
 - Immediate pause when clicking on the video; « Changement de langue… » while the audio track changes.
 
 ### Fixed
+- iPad, iPhone and browser: a video the device cannot read no longer stops on « Lecture impossible dans ce
+  navigateur », or plays its sound without a picture. The app tries the copied video, then the one converted by
+  the server. When nothing works, the resume position is kept.
 - TV: « Activer les demandes », in the settings, can be reached with the arrows. The remote jumped over it.
   Phone and TV: after « Activer » or « Désactiver les demandes », the settings stay at the same place instead of
   going back to the top.

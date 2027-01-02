@@ -5,7 +5,7 @@
 | App | Code | Playback |
 | --- | --- | --- |
 | PC (Windows, Mac, Linux) | `jellyplayer/`, Python and PySide6 | libmpv, original file |
-| Phone, tablet, browser | `web/`, JavaScript without dependency or build step | the browser's player; MKV: video copied to HLS by the server |
+| Phone, tablet, browser | `web/`, JavaScript without dependency or build step | the browser's player; MKV: video copied to HLS by the server, converted only if the browser refuses it |
 | Android TV box | `android-tv/`, Java; its interface is `web/`, copied into the app | ExoPlayer, libVLC as a fallback, original file |
 
 Track names and the VF / VO choice exist in Python (`ui/labels.py`, `tracks.py`) and in JavaScript
@@ -168,6 +168,11 @@ JavaScript modules loaded as is by the browser, from `web/js/app.js`:
 - From one episode to the next, `app.playNext` replaces the address and remembers the episode the player was
   opened on (`session.followed`): « Retour » turns the page of that one into the page of the last episode
   (`returnFromPlayer`). On the PC, `Shell._follow` replaces the page under the player.
+- A browser may refuse what `canPlayType` announced. `load` (`player.js`) then opens the stream again at the
+  same place in the next mode (`nextMode`, `profile.js`): the original file, the video copied to HLS, the video
+  converted to H.264 and AAC (`AllowVideoStreamCopy: false`). The same goes for an error while playing, and for
+  sound without picture after 1 s. A lost connection changes nothing. The mode that works is kept for the
+  other tracks of the title. The PC (mpv) and the TV (`Engine`) never need it.
 - `css/app.css` serves the three screens: `body.tv` for the box, `body.ios` for phone and tablet. The
   order matters: a rule further down replaces a similar one above.
 
